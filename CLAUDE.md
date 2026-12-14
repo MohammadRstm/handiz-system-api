@@ -1,5 +1,9 @@
 # CLAUDE.md — ID InDetails API
 
+> **This is the Handiz system** (`handiz-system-api`), the demo app on `https://system.handiz.org`, forked from
+> ID-Indetails-api on 14 Dec 2026. It deploys to the demo server only. How changes move between it and ID InDetails:
+> [docs/upstream.md](docs/upstream.md). Everything below was written for ID and applies here unless that doc says otherwise.
+
 Section 0 is what the project is and what to read first. Sections 1 to 10 are the development rules for all work on
 this backend; when a rule conflicts with speed or convenience, the rule wins.
 

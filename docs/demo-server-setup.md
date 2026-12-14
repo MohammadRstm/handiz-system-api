@@ -1,8 +1,13 @@
 # Setting up the public demo server
 
-Once, before the first demo deployment. Afterwards every release is **Actions → Deploy** with `target` `demo` or `both`
-([deployment.md](deployment.md)), and a new lead is `demo-load.sh` ([demo.md](demo.md#loading-a-lead)). How the demo
-works is in [demo.md](demo.md).
+Once, before the first demo deployment. Afterwards every release is **Actions → Deploy** in this repository, `target`
+`demo` ([deployment.md](deployment.md)), and a new lead is `demo-load.sh` ([demo.md](demo.md#loading-a-lead)). How the
+demo works is in [demo.md](demo.md).
+
+**The Handiz system's demo runs on a shared server** ([On a shared server](#on-a-shared-server)): the user `handizsys`,
+the folder `/opt/apps/handiz-system` and the server's own nginx, with no Caddy. Steps 1 to 6 below describe a server of
+its own (the user `deploy`, the folder `/opt/id-indetails`, Caddy); on a shared server read them with that section's
+changes.
 
 The demo is set up like production ([server-setup.md](server-setup.md)): the same user, folder, Docker and keys, with its
 own settings. The steps marked **(server)** are typed on the demo server over SSH; **(your PC)** in **cmd** on Windows.
@@ -54,17 +59,18 @@ mkdir -p incoming
 
 ## 3. GitHub settings (browser)
 
-In **ID-Indetails-api → Settings → Environments → New environment `demo`**, as `production` in
+In **handiz-system-api → Settings → Environments → New environment `demo`**, as `production` in
 [server-setup.md](server-setup.md#5-github-settings-browser) step 5: required reviewers (you), deployment branch
 `master`, and the secrets `DEPLOY_HOST`, `DEPLOY_USER` (`deploy`), `DEPLOY_SSH_KEY` (the demo key's private half) and
-`DEPLOY_KNOWN_HOSTS` (the demo server's `ssh-keyscan` line). `CLIENT_REPO_TOKEN` is already there.
+`DEPLOY_KNOWN_HOSTS` (the demo server's `ssh-keyscan` line). The client repository is public, so no token is needed to
+read it.
 
 For the lead's website, the same `demo` environment in **bad-website → Settings → Environments**, with the same four
 secrets.
 
 ## 4. The first deployment (browser)
 
-**Actions → Deploy → Run workflow** with `target` **demo**, `master` and `main`. Approve it.
+In handiz-system-api, **Actions → Deploy → Run workflow** with `target` **demo**, `master` and `main`. Approve it.
 
 There is no lead yet, so the demo starts on an empty database. Open `https://<demo domain>`: it asks for the access code.
 
@@ -93,11 +99,12 @@ domain, and load the lead again.
 
 When its domain resolves: set `WEBSITE_DOMAIN` in the demo's `.env`, run **Deploy** (`demo`) so Caddy gets its
 certificate (on a shared server, certbot already has it), then run the website repository's **Publish** workflow, which
-sets `WEBSITE_TAG` and starts it.
+sets `WEBSITE_TAG` and starts it. For BAD, run Publish on `main` with ref **`1929e6b`**: that commit reads this API's
+public website endpoints, and `main` doesn't.
 
 ## Day to day
 
-- **A release:** Deploy with `target` `both` (or `demo`). The lead's clean copy is migrated with it.
+- **A release:** Deploy with `target` `demo`. The lead's clean copy is migrated with it.
 - **A reset:** the **Reset demo** button on the sign-in page, or wait for the night (`DEMO_RESET_HOUR_UTC`).
 - **A new lead:** prepare its data locally, then step 5 again.
 - **The demo's emails:** `https://<demo domain>/mail`, once the access code is entered.

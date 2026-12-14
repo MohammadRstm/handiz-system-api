@@ -116,10 +116,10 @@ CI's three jobs run side by side.
 
 Actions → **Deploy** → Run workflow:
 
-- `target`: `production` (the default), `demo` (the public demo server, [demo.md](demo.md)) or `both`. The images are
-  built once and the same ones go to each server.
+- `target`: `demo` (the public demo server, [demo.md](demo.md)), the only one in the Handiz system. ID InDetails's
+  production deploys from ID-Indetails-api, never from here.
 - `api_ref` and `client_ref` are the branch, tag or commit to build (default `master` and `main`).
-- Approve the run when the `production` (or `demo`) environment asks.
+- Approve the run when the `demo` environment asks.
 
 The workflow:
 

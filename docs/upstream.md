@@ -1,0 +1,49 @@
+# The Handiz system and ID InDetails
+
+This repository is **the Handiz system**: the demo app that shows what the company can build, on
+`https://system.handiz.org`. It started on 14 Dec 2026 as a fork of
+[ID-Indetails-api](https://github.com/MohammadRstm/ID-Indetails-api) with its whole history, and its client is
+[handiz-system-client](https://github.com/MohammadRstm/handiz-system-client) (forked from ID-Indetails-client the same
+day). Because the history is shared, changes can move between the two systems in either direction.
+
+- **ID InDetails** keeps running on its own server from its own repositories; nothing here deploys there.
+- **The Handiz system** deploys to the demo server only (**Actions → Deploy**, `docs/demo-server-setup.md`).
+- Changes made here stay here unless they are sent to ID on purpose, and ID's changes arrive only when merged in.
+
+## Taking ID's changes (ID → Handiz)
+
+In a local checkout whose `upstream` remote is ID (`git remote add upstream https://github.com/MohammadRstm/ID-Indetails-api.git`):
+
+```bash
+git fetch upstream
+git checkout -b MR-Merge-ID-<date> origin/master
+git merge upstream/master          # resolve conflicts, keeping the Handiz system's own changes
+git push -u origin MR-Merge-ID-<date>
+```
+
+Open a PR to `master`, let CI pass, merge, then run **Deploy**. The client is the same with `main` and
+ID-Indetails-client. Only changes made since the last merge come in.
+
+- **Migrations:** when both sides added migrations, the EF model snapshot (`IdIndetailsDbContextModelSnapshot.cs`) is
+  where they meet: keep both sides' entities. CI's "migrations apply" step checks the result.
+- **The workflows and image names** here are the Handiz system's own (`handiz-system-*` images, deploy to the demo
+  only, no load tests or Dependabot). Keep them when ID changes the same files.
+
+## Sending a change to ID (Handiz → ID)
+
+In an ID checkout: `git remote add handiz https://github.com/MohammadRstm/handiz-system-api.git`, then
+
+```bash
+git fetch handiz
+git checkout -b MR-<what> origin/master
+git cherry-pick <commit>...        # only the commits ID wants
+```
+
+and open a normal PR in ID-Indetails-api.
+
+## What stays where
+
+- The demo-mode code (`Demo:Enabled`, the access code, Sign in as, Reset demo, the made-up Meta and analytics) is in
+  both repositories. It is off in ID unless its `.env` turns it on, which it never does.
+- BAD's public website is its own repository, `bad-website`, published to the demo server by its own Publish workflow
+  from commit `1929e6b` (the version that reads this API's public website endpoints).

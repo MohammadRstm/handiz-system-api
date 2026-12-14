@@ -1,6 +1,6 @@
-# Deploys the API and the client to production, the public demo server, or both. Started by hand only (Actions →
-# Deploy → Run workflow), and each server's environment (production, demo) can ask a reviewer to approve before anything
-# reaches it.
+# The Handiz system (the demo app, forked from ID-Indetails-api; docs/upstream.md): deploys this API and the
+# handiz-system-client to the demo server only. ID's own production is deployed from ID-Indetails-api, never from here.
+# Started by hand only (Actions → Deploy → Run workflow); the demo environment can ask a reviewer to approve first.
 #
 # - Normal: give the API and client refs (branch, tag or commit). Both are built once, tagged with their commit
 #   (sha-<7>) and pushed to GHCR, then deployed to each chosen server.
@@ -16,8 +16,8 @@ on:
       target:
         description: Where to deploy
         type: choice
-        options: [production, demo, both]
-        default: production
+        options: [demo]
+        default: demo
       api_ref:
         description: API branch, tag or commit to build
         default: master
@@ -78,7 +78,7 @@ jobs:
           target: runtime
           no-cache-filters: runtime
           push: true
-          tags: ${{ env.REGISTRY }}/id-indetails-api:${{ steps.tag.outputs.tag }}
+          tags: ${{ env.REGISTRY }}/handiz-system-api:${{ steps.tag.outputs.tag }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -92,7 +92,7 @@ jobs:
           target: migrations
           no-cache-filters: migrations
           push: true
-          tags: ${{ env.REGISTRY }}/id-indetails-migrations:${{ steps.tag.outputs.tag }}
+          tags: ${{ env.REGISTRY }}/handiz-system-migrations:${{ steps.tag.outputs.tag }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ steps.tag.outputs.tag }}
@@ -109,12 +109,11 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
-      # The client repository is private: a read-only token for it alone (CLIENT_REPO_TOKEN).
+      # The Handiz system's own client (public)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: MohammadRstm/ID-Indetails-client
+          repository: MohammadRstm/handiz-system-client
           ref: ${{ inputs.client_ref }}
-          token: ${{ secrets.CLIENT_REPO_TOKEN }}
           persist-credentials: false
 
       - id: tag
@@ -133,9 +132,9 @@ jobs:
         with:
           context: .
           push: true
-          tags: ${{ env.REGISTRY }}/id-indetails-client:${{ steps.tag.outputs.tag }}
+          tags: ${{ env.REGISTRY }}/handiz-system-client:${{ steps.tag.outputs.tag }}
           labels: |
-            org.opencontainers.image.source=https://github.com/MohammadRstm/ID-Indetails-client
+            org.opencontainers.image.source=https://github.com/MohammadRstm/handiz-system-client
             org.opencontainers.image.version=${{ steps.tag.outputs.tag }}
 
   deploy:
@@ -164,7 +163,7 @@ jobs:
       CLIENT_TAG: ${{ inputs.client_tag || needs.publish-client.outputs.tag }}
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/id-indetails' }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/apps/handiz-system' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -224,9 +223,9 @@ jobs:
             echo "### Deploy to $TARGET: ${{ job.status }}"
             echo "| | Image |"
             echo "|---|---|"
-            echo "| API | \`$REGISTRY/id-indetails-api:$API_TAG\` |"
-            echo "| Migrations | \`$REGISTRY/id-indetails-migrations:$API_TAG\` |"
-            echo "| Client | \`$REGISTRY/id-indetails-client:$CLIENT_TAG\` |"
+            echo "| API | \`$REGISTRY/handiz-system-api:$API_TAG\` |"
+            echo "| Migrations | \`$REGISTRY/handiz-system-migrations:$API_TAG\` |"
+            echo "| Client | \`$REGISTRY/handiz-system-client:$CLIENT_TAG\` |"
             echo ""
             echo "To roll back, run Deploy again with an earlier api_tag / client_tag."
           } >> "$GITHUB_STEP_SUMMARY"

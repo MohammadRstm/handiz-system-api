@@ -51,7 +51,7 @@ services:
 
   # Applies the migrations of the API version being deployed, then exits. Run by the deploy before the API starts.
   migrations:
-    image: ghcr.io/mohammadrstm/id-indetails-migrations:${API_TAG:?}
+    image: ghcr.io/mohammadrstm/handiz-system-migrations:${API_TAG:?}
     profiles: [migrate]
     logging: *logging
     cap_drop: [ALL]
@@ -66,7 +66,7 @@ services:
         condition: service_healthy
 
   api:
-    image: ghcr.io/mohammadrstm/id-indetails-api:${API_TAG:?}
+    image: ghcr.io/mohammadrstm/handiz-system-api:${API_TAG:?}
     restart: unless-stopped
     logging: *api-logging
     read_only: true
@@ -157,7 +157,7 @@ services:
         condition: service_healthy
 
   web:
-    image: ghcr.io/mohammadrstm/id-indetails-client:${CLIENT_TAG:?}
+    image: ghcr.io/mohammadrstm/handiz-system-client:${CLIENT_TAG:?}
     restart: unless-stopped
     logging: *logging
     read_only: true

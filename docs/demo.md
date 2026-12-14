@@ -2,8 +2,13 @@
 
 Setting one up: [demo-server-setup.md](demo-server-setup.md).
 
-A second, separate server runs the same images as production with a lead's demo data, for pitching the system to new
-companies. Every update deployed to production can go to the demo too; only the data differs. The first lead is BAD.
+The Handiz system runs on `https://system.handiz.org` with a lead's demo data, for pitching the system to new companies.
+It is built and deployed from this repository and handiz-system-client only; ID InDetails's production never runs it
+([upstream.md](upstream.md)). The first lead is BAD.
+
+It sits on a **shared server** next to other apps ([demo-server-setup.md](demo-server-setup.md#on-a-shared-server)):
+the user `handizsys`, the folder `/opt/apps/handiz-system`, no Caddy, and the server's own nginx in front of the
+system, the lead's website and Mailpit on local ports.
 
 ## The switch
 
@@ -31,23 +36,31 @@ With it on:
   `demo/presentation.json` under the uploads folder (`FileStorage:RootPath`), so it is loaded and reset with them;
   `404` when the lead has none. The sign-in page starts it (or Alt+Shift+P anywhere). Its shape is the client's
   `src/demo/presentation/script.ts`.
-- Caddy sends `X-Robots-Tag: noindex, nofollow` on the system and the website (`ROBOTS_TAG`).
+- The server's nginx sends `X-Robots-Tag: noindex, nofollow` on the system and the website
+  (`deploy/nginx-demo.conf.example`; on a server of its own, Caddy does with `ROBOTS_TAG`).
 
 The only outside services the demo uses are the AI ones, each with the demo's own key and spend limit: Anthropic for
 Proton (with web search on, `PROTON_WEB_ENABLED`), OpenAI for Proton's voice, Exa and Lead Search's Anthropic key.
 
 ## Its settings
 
-The demo server's `.env` starts from `deploy/.env.demo.example`. `COMPOSE_FILE` names both compose files, and
-`WEBSITE_IMAGE` runs the lead's own website instead of the company's.
+The demo server's `.env` starts from `deploy/.env.demo.example`, with its shared-server lines: `COMPOSE_FILE` names
+`docker-compose.prod.yml`, `docker-compose.demo.yml` and `docker-compose.host-proxy.yml`, the local ports and
+`PROXY_SUBNET` are set, and `WEBSITE_IMAGE` runs the lead's own website instead of the company's. The compose project is
+still named `id-indetails`, so the containers are `id-indetails-*`. To run `docker compose` by hand there, load the
+running tags first: `set -a; . ./deployed.env; set +a`.
 
 ## Deploying
 
-Actions → **Deploy** with `target` `demo` (or `both`): the same images as production, through the `demo` GitHub
-environment (its own `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and `DEPLOY_PATH`). The
-workflow copies the demo's own files too, and `deploy.sh` sees the demo by its `.env` (`COMPOSE_FILE`): it puts the
+In this repository, Actions → **Deploy** (`target` `demo`, the only one; `api_ref` `master`, `client_ref` `main`). It
+builds the `handiz-system-api`, `handiz-system-migrations` and `handiz-system-client` images and deploys them through
+this repository's `demo` environment (its own `DEPLOY_HOST`, `DEPLOY_USER` `handizsys`, `DEPLOY_SSH_KEY`,
+`DEPLOY_KNOWN_HOSTS` and the variable `DEPLOY_PATH` `/opt/apps/handiz-system`). A rollback passes `api_tag` and
+`client_tag` and builds nothing. The workflow copies the demo's own files too, and `deploy.sh` sees the demo by its `.env` (`COMPOSE_FILE`): it puts the
 lead's clean copy back, migrates it, saves it again, and starts Mailpit and the reset container. The lead's website is
-published by its own repository's workflow (`bad-website`), into `WEBSITE_TAG`.
+published by its own repository's **Publish** workflow (`bad-website`), into `WEBSITE_TAG`, always from commit
+`1929e6b`: that is the version that reads this API's public website endpoints, while `bad-website`'s `main` reads a
+separate API and breaks on the demo.
 
 ## Access code
 
@@ -60,12 +73,13 @@ it: `/health`, `/api/health`, `GET /api/demo`, the code's own endpoints, the com
   Secure, SameSite=Strict, the whole site) for `Demo:AccessDays` (30); wrong, `401 demo_access_code_wrong`. Case, spaces
   and dashes don't matter. The cookie is an HMAC (the JWT signing key) over its end and the code in force, so when the
   code changes, every old cookie stops working; nothing is stored per browser.
-- `GET /api/demo` says `access: true` once the cookie is valid. `GET /api/demo/access/check` answers 204 or 401, for Caddy.
+- `GET /api/demo` says `access: true` once the cookie is valid. `GET /api/demo/access/check` answers 204 or 401, for the proxy in front.
 - The code is `Demo:AccessCode` (`DEMO_ACCESS_CODE` in the server's `.env`, at least 12 characters; the API refuses to
   start without it), and nothing else: there is no "forgot the code". To change it, edit the `.env` and deploy; every
   browser then has to enter the new one. Read it on the server with `grep DEMO_ACCESS_CODE= .env`.
-- Mailpit's inbox is at `/mail`, behind the same cookie (`deploy/caddy-demo/mail.caddy`, Caddy's `forward_auth` on
-  `/api/demo/access/check`), so the demo's emails can be shown in a pitch.
+- Mailpit's inbox is at `/mail`, behind the same cookie (nginx's `auth_request` on `/api/demo/access/check`,
+  `deploy/nginx-demo.conf.example`; `deploy/caddy-demo/mail.caddy` on a server with Caddy), so the demo's emails can be
+  shown in a pitch.
 
 ## Sign in as
 
@@ -93,7 +107,8 @@ A lead is prepared locally like the BAD demo: a database, its uploads (with its 
 1. On the PC: `.\deploy\demo-export-lead.ps1 -Database bad_demo -FilesPath <...\App_Data\files> -PortalPath
    <...\App_Data\portal-content>` dumps the database from the local MySQL container (no database name, so it loads into
    the demo's) and copies the folders into `demo-lead\incoming`.
-2. Copy `incoming` to `/opt/id-indetails/incoming` on the demo server.
+2. Copy `incoming` to `/opt/apps/handiz-system/incoming` on the demo server.
 3. On the server: `./demo-load.sh` loads it, migrates it to the running version, saves it as the clean copy and
-   restarts the API. `incoming` can be emptied after.
+   restarts the API. Empty `incoming` afterwards. `demo-reset.sh` empties the database before restoring, so an older
+   lead loads cleanly.
 

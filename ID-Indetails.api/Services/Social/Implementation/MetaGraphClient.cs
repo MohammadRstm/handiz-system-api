@@ -198,6 +198,8 @@ public sealed partial class MetaGraphClient(HttpClient http, IOptions<MetaOption
             ["thumb_offset"] = request.ThumbOffsetMs?.ToString(System.Globalization.CultureInfo.InvariantCulture),
             // a reel also shows among the account's posts, as one made in the app does
             ["share_to_feed"] = request.Reel ? "true" : null,
+            // Instagram's "AI info" label; on a carousel it goes on the whole post, never on its items
+            ["is_ai_generated"] = request.AiGenerated ? "true" : null,
         };
         using var json = await PostAsync($"{Uri.EscapeDataString(instagramAccountId)}/media", Settings.AccessToken, form, cancellationToken);
         return Required(json.RootElement, "id");

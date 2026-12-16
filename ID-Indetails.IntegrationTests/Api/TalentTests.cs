@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.DTO.Response.Auth;
 using ID_Indetails.api.DTO.Response.Common;
@@ -8,6 +9,8 @@ using ID_Indetails.api.DTO.Response.Notifications;
 using ID_Indetails.api.DTO.Response.Talent;
 using ID_Indetails.api.DTO.Response.Website;
 using ID_Indetails.api.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
@@ -165,6 +168,42 @@ public class TalentTests(ApiFactory api) : IClassFixture<ApiFactory>
         await (await Client.GetAsync($"{Public}/careers/{slug}")).ShouldFailWithAsync(404, ErrorCodes.NotFound);
         (await Client.DeleteAsync($"/api/talent/jobs/{draft.Summary.Id}", staff.AccessToken)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await (await Client.GetAsync($"/api/talent/jobs/{draft.Summary.Id}", staff.AccessToken)).ShouldFailWithAsync(404, ErrorCodes.NotFound);
+    }
+
+    private string Origin => api.Services.GetRequiredService<IOptions<WebsiteOptions>>().Value.Origin;
+
+    private async Task<PublicWebsitePage> PageAsync(string path)
+        => await (await Client.GetAsync($"{Public}/page?path={Uri.EscapeDataString(path)}")).ReadAsync<PublicWebsitePage>();
+
+    [Fact]
+    public async Task Crawlers_read_the_careers_pages_and_a_job_leaves_them_when_it_closes()
+    {
+        var staff = await TalentStaffAsync();
+        var job = await CreateJobAsync(staff);
+        var slug = job.Summary.Slug;
+
+        var careers = await PageAsync("/careers");
+        careers.Status.ShouldBe(200);
+        careers.Head.ShouldContain("<title>Careers · ID-Indetails</title>");
+        careers.Body.ShouldContain($"<a href=\"/careers/{slug}\">{job.Summary.Title}</a>");
+
+        var page = await PageAsync($"/careers/{slug}");
+        page.Status.ShouldBe(200);
+        page.Head.ShouldContain($"<title>{job.Summary.Title} · Careers · ID-Indetails</title>");
+        page.Head.ShouldContain($"<link rel=\"canonical\" href=\"{Origin}/careers/{slug}\">");
+        page.Head.ShouldContain("\"@type\":\"JobPosting\"");
+        page.Body.ShouldContain("<h2>What you need</h2><ul><li>3 years of residential design</li></ul>");
+
+        var sitemap = await (await Client.GetAsync($"{Public}/sitemap.xml")).Content.ReadAsStringAsync();
+        sitemap.ShouldContain($"<loc>{Origin}/careers/{slug}</loc>");
+        (await (await Client.GetAsync($"{Public}/llms.txt")).Content.ReadAsStringAsync()).ShouldContain($"({Origin}/careers/{slug})");
+
+        await Client.PostEmptyAsync($"/api/talent/jobs/{job.Summary.Id}/close", staff.AccessToken);
+        var closed = await PageAsync($"/careers/{slug}");
+        closed.Status.ShouldBe(404);
+        closed.Head.ShouldContain("<title>Job closed · ID-Indetails</title>");
+        (await PageAsync("/careers")).Body.ShouldNotContain($"/careers/{slug}\"");
+        (await (await Client.GetAsync($"{Public}/sitemap.xml")).Content.ReadAsStringAsync()).ShouldNotContain($"/careers/{slug}<");
     }
 
     [Fact]

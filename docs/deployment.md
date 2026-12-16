@@ -68,6 +68,9 @@ The API refuses to start in Production with development settings:
 - With `Social:Meta:Enabled` true, the Meta app's ID and secret, the access token and the Facebook Page's ID are
   required (`META_ENABLED`, `META_APP_ID`, `META_APP_SECRET`, `META_ACCESS_TOKEN`, `META_PAGE_ID`; off by default, see
   [social-media.md](social-media.md#setting-it-up)).
+- With `Social:Higgsfield:Enabled` true, Higgsfield's key id and secret are required (`HIGGSFIELD_ENABLED`,
+  `HIGGSFIELD_KEY_ID`, `HIGGSFIELD_KEY_SECRET`, and `HIGGSFIELD_MONTHLY_CAP_USD`, 50 by default; off by default, see
+  [social-media.md](social-media.md#made-with-higgsfield)). It needs the content store. The demo may use it with its own key ([demo.md](demo.md#higgsfield)).
 - With `Research:Exa:Enabled` true, `Research:Exa:ApiKey` is required (`RESEARCH_EXA_ENABLED`, `RESEARCH_EXA_API_KEY`;
   off by default). Lead Search's Anthropic key is `LEAD_SEARCH_ANTHROPIC_API_KEY`; without it its searches can't
   start. See [research.md](research.md#keys-and-settings).

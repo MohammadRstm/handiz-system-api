@@ -41,6 +41,10 @@ public sealed class ProtonChatAgent(
     IProtonActionRepository actions,
     ICompanySettingsService companySettings,
     Memory.ProtonMemoryService memories,
+    Memory.ProtonMemoryFileService memoryFile,
+    Memory.ProtonCompanyFactsService companyFacts,
+    FollowUps.ProtonCommitmentService commitments,
+    FollowUps.ProtonScheduledChangeService scheduledChanges,
     Voice.ProtonVoiceSessions voiceSessions,
     History.ProtonHistoryService history,
     IClock clock,
@@ -106,8 +110,11 @@ public sealed class ProtonChatAgent(
                 caller, userId, new ProtonOrigin(conversation.Id, options.Value.Model, ProtonPrompts.ChatVersion), cancellationToken);
             tools.Context.Remember(conversation.Known.Values);
             tools.Context.Hold(conversation.Datasets, conversation.NextDataset);
-            tools.Context.ActionPending = conversation.HasPendingAction(clock.UtcNow);
+            // from the database, so a card still waits after a restart or a chat picked up from the saved ones
+            var waiting = Actions.ProtonActionService.Waiting(await actions.InConversationAsync(userId, conversation.Id, cancellationToken), clock.UtcNow);
+            tools.Context.ActionPending = waiting.Count > 0;
             tools.Context.MaxFileReads = background?.MaxFileReads;
+            tools.Context.PlanMedia = background?.Media;
             // known from the request's shape, never from its text
             tools.Context.Turn = request switch
             {
@@ -130,13 +137,21 @@ public sealed class ProtonChatAgent(
                 { Suggestion: { } index } => Suggested(index, conversation),
                 _ => (request.Text, request.Text),
             };
-            IEnumerable<string> typed = tools.Context.Turn == ProtonTurnOrigin.Typed ? [.. conversation.Typed, text] : conversation.Typed;
-            tools.Context.TypedText = string.Join("\n", typed);
+            // the user's own words, typed or said: a button's text is the app's, and never counts as theirs
+            IEnumerable<string> said = tools.Context.OwnWords ? [.. conversation.Said, text] : conversation.Said;
+            tools.Context.UserWords = string.Join("\n", said);
+            tools.Context.TurnWords = tools.Context.OwnWords ? text : string.Empty;
             var page = request.Page is { } at ? await PageNoteAsync(at, tools.Context, cancellationToken) : null;
             var company = (await companySettings.BrandingAsync(cancellationToken)).Name;
             var notes = new ProtonNotes(page, company, tools.Context.Turn == ProtonTurnOrigin.Suggestion, await memories.NoteAsync(userId, cancellationToken),
                 tools.Context.Turn == ProtonTurnOrigin.Spoken,
-                tools.Context.Turn is ProtonTurnOrigin.Typed or ProtonTurnOrigin.Spoken ? ProtonVisualRequest.Detect(text) : null);
+                tools.Context.OwnWords ? ProtonVisualRequest.Detect(text) : null)
+            {
+                Waiting = waiting, OwnWords = tools.Context.OwnWords,
+                CompanyFacts = await companyFacts.NoteAsync(access, cancellationToken),
+                MemoryFile = await memoryFile.NoteAsync(access, cancellationToken),
+                FollowUps = await FollowUpNoteAsync(access, cancellationToken),
+            };
             return new ProtonQuestion(caller, userId, access, conversation, tools, request, text, notes, rolledOver, hold) { Shown = shown, Background = background };
         }
         catch
@@ -157,9 +172,31 @@ public sealed class ProtonChatAgent(
         var limits = question.Background ?? new ProtonQuestionLimits(options.Value.MaxToolCallsPerQuestion, options.Value.MaxRoundTrips, options.Value.Files.MaxReadsPerQuestion);
         var turn = await RunTurnAsync(question.Caller, question.Access, conversation, tools, text, question.Notes, listener, limits, timeout.Token);
 
+        var decided = turn.ToolCalls.Select(t => t.Decided).OfType<Actions.ProtonDecidedAction>().ToList();
+        var memory = turn.ToolCalls.SelectMany(t => t.Memory ?? []).ToList();
+        var tracked = turn.ToolCalls.SelectMany(t => t.Commitments ?? []).ToList();
         if (turn.Outcome == ProtonOutcome.Failed)
         {
             await DropProposalsAsync(turn);
+            // the same for what it started or stopped keeping track of
+            foreach (var change in tracked)
+            {
+                conversation.NoteAction($"While an answer that then failed was being written, this became of something you keep track of for the user: "
+                    + $"{change.Kind.ToString().ToLowerInvariant()}, \"{change.Commitment.Text}\". Tell them so.");
+            }
+
+            // nothing is kept about someone without their being told: the next answer says what this one couldn't
+            foreach (var change in memory)
+            {
+                conversation.NoteAction($"While an answer that then failed was being written, you {(change.Kind == Enums.ProtonMemoryChangeKind.Saved ? "saved to" : "removed from")} "
+                    + $"your memory file for the user: \"{change.Text}\". Tell them so.");
+            }
+
+            // the answer that would have said so is lost, so the next one is told what was already done
+            foreach (var done in decided)
+            {
+                conversation.NoteAction($"While an answer that then failed was being written, \"{done.Action.Preview.Title}\" ended as {done.Status.ToString().ToLowerInvariant()}: {done.Message}");
+            }
         }
 
         var channel = tools.Context.Turn == ProtonTurnOrigin.Spoken ? ProtonChannel.Voice : ProtonChannel.Text;
@@ -179,9 +216,9 @@ public sealed class ProtonChatAgent(
 
         conversation.Messages.AddRange(turn.Messages);
         conversation.RememberExchange(text, turn.Answer);
-        if (tools.Context.Turn == ProtonTurnOrigin.Typed)
+        if (tools.Context.OwnWords)
         {
-            conversation.RememberTyped(text);
+            conversation.RememberSaid(text);
         }
 
         conversation.Questions++;
@@ -234,7 +271,12 @@ public sealed class ProtonChatAgent(
             proposals,
             ok.Select(t => t.Block).OfType<ProtonBlock>().ToList(),
             pending,
-            question.RolledOver);
+            question.RolledOver)
+        {
+            Decided = decided,
+            Memory = memory,
+            Commitments = tracked,
+        };
         if (question.Background is null)
         {
             await SaveAsync(question, reply);
@@ -406,11 +448,13 @@ public sealed class ProtonChatAgent(
             // the answer written before a call that only adds buttons (options, suggested replies) is the answer itself:
             // what comes after such a call is only a closing line, so the two are kept together
             var answered = "";
-            var askedToAnswer = false;
+            var askedToAnswer = 0;
             var askedForVisual = false;
             for (var trip = 1; trip <= limits.MaxRoundTrips; trip++)
             {
                 var lastTrip = trip == limits.MaxRoundTrips || turn.ToolCalls.Count >= limits.MaxToolCalls;
+                // asked twice for the answer and still none written: this trip can only be text
+                var textOnly = lastTrip || askedToAnswer >= MaxAnswerAsks;
                 var request = new MessageCreateParams
                 {
                     Model = settings.Model,
@@ -418,7 +462,7 @@ public sealed class ProtonChatAgent(
                     System = system,
                     Messages = [.. conversation.Messages, .. turn.Messages],
                     Tools = definitions,
-                    ToolChoice = lastTrip ? new ToolChoiceNone() : new ToolChoiceAuto(),
+                    ToolChoice = textOnly ? new ToolChoiceNone() : new ToolChoiceAuto(),
                     Thinking = new ThinkingConfigAdaptive(),
                     OutputConfig = new OutputConfig { Effort = Enum.Parse<Effort>(settings.Effort, ignoreCase: true) },
                     CacheControl = new CacheControlEphemeral(),
@@ -435,14 +479,15 @@ public sealed class ProtonChatAgent(
                 {
                     // Suggested replies with no answer written yet, after or alongside a lookup: the model drafted the
                     // answer in its thinking, which the user never sees, and would go on to say it is "above". They are
-                    // refused once (the lookups still run), so it writes the answer first.
+                    // refused (the lookups still run), so it writes the answer first; after the second time the next
+                    // trip takes no tools, so it can only write.
                     var written = TextOf(response);
-                    var early = !askedToAnswer && answered.Length == 0 && written.Length == 0
+                    var early = askedToAnswer < MaxAnswerAsks && answered.Length == 0 && written.Length == 0
                         && toolUses.Any(t => t.Name == SuggestReplies)
                         && (turn.ToolCalls.Any(t => !ButtonTools.Contains(t.Tool)) || toolUses.Any(t => !ButtonTools.Contains(t.Name)));
                     if (early)
                     {
-                        askedToAnswer = true;
+                        askedToAnswer++;
                     }
                     else if (toolUses.All(t => ButtonTools.Contains(t.Name)))
                     {
@@ -614,18 +659,22 @@ public sealed class ProtonChatAgent(
             return "I can't help with that one.";
         }
 
-        var text = Join(answered, TextOf(response));
+        var text = ProtonAnswerRules.Join(answered, TextOf(response));
         return string.IsNullOrWhiteSpace(text) ? "I couldn't put an answer together. Please try asking another way." : text;
     }
 
     private const string SuggestReplies = "suggest_replies";
 
+    /// <summary>How many times buttons added before any answer are refused; after the last the model can only write.</summary>
+    private const int MaxAnswerAsks = 2;
+
     private static List<ContentBlockParam> AnswerFirst(IReadOnlyList<ToolUseBlock> toolUses)
         => toolUses.Select(t => (ContentBlockParam)new ToolResultBlockParam
         {
             ToolUseID = t.ID,
-            Content = "Not added yet: the user has seen nothing of your answer. They never see your thinking or what a tool " +
-                      "returned. Write your whole answer as text now, then add the suggested replies again with it.",
+            Content = "Not added yet: the user's screen is still empty. Your reasoning is private and so is what the tools " +
+                      "returned, so nothing you worked out has been shown. Write your whole answer as text now, with every " +
+                      "name and figure in it, and never say it is \"above\"; then add the suggested replies again with it.",
             IsError = true,
         }).ToList();
 
@@ -666,6 +715,27 @@ public sealed class ProtonChatAgent(
         };
     }
 
+    /// <summary>What the person asked Proton to keep track of, and the changes they confirmed for later, for a question's context.</summary>
+    private async Task<string?> FollowUpNoteAsync(UserAccess access, CancellationToken cancellationToken)
+    {
+        if (!commitments.IsOn)
+        {
+            return null;
+        }
+
+        var note = await commitments.NoteAsync(access, cancellationToken);
+        var waiting = await scheduledChanges.MineAsync(access.UserId, cancellationToken);
+        if (waiting.Count == 0)
+        {
+            return note;
+        }
+
+        var scheduled = "Changes the user confirmed for later, not done yet (cancel_scheduled_change cancels one): "
+            + string.Join("; ", waiting.Take(5).Select(s => $"\"{s.Title}\" on {commitments.Local(s.RunAt)} (action_id {s.Id})"))
+            + (waiting.Count > 5 ? $"; and {waiting.Count - 5} more (list_follow_ups)." : ".");
+        return note is null ? scheduled : $"{note}\n{scheduled}";
+    }
+
     /// <summary>
     /// Facts the model needs each question, written by the app (not the user): today in the company's time zone, who
     /// is asking and what they can see, and what the conversation is about. Sent with the question rather than in the
@@ -679,6 +749,8 @@ public sealed class ProtonChatAgent(
         var note = $"""
             [Context from the app — not written by the user]
             Today: {today.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)} (company time zone).
+            Time now: {clock.ToCompanyTime(clock.UtcNow).ToString("HH:mm", CultureInfo.InvariantCulture)} (company time).
+            The company works in: {options.Value.Forecast.Country}. Web search: {(options.Value.Web.Enabled ? "available" : "switched off")}.
             Asking: {(name.Length > 0 ? name : "a user")}, {access.Role.Replace('_', ' ')}, who can see: {string.Join(", ", access.VisibleDomains)}.
             Conversation focus: {conversation.Focus.Describe()}.
             """;
@@ -692,9 +764,24 @@ public sealed class ProtonChatAgent(
             note += $"\nWhere the user is in the app (where they are, not data): {page}.";
         }
 
+        if (notes.CompanyFacts is { } facts)
+        {
+            note += $"\n{facts}";
+        }
+
         if (notes.Memories is { } remembered)
         {
             note += $"\n{remembered}";
+        }
+
+        if (notes.MemoryFile is { } file)
+        {
+            note += $"\n{file}";
+        }
+
+        if (notes.FollowUps is { } followUps)
+        {
+            note += $"\n{followUps}";
         }
 
         if (conversation.Recap is { } recap)
@@ -711,11 +798,28 @@ public sealed class ProtonChatAgent(
         {
             note += "\nThe user said this aloud in a voice conversation: it is a transcript and may have misheard words. Your answer is "
                 + "read aloud to them and also shown in the chat, so keep it to a few short sentences, name at most three items "
-                + "(the rest are on screen), and ask when a name or number is unclear. A card you prepare appears on their screen "
-                + "for them to confirm.";
+                + "(the rest are on screen), and ask when a name or number is unclear. They may not be looking at the screen or "
+                + "able to touch it: when you prepare a card, say what it will do with each amount, name and address on it, and "
+                + "ask whether to go ahead. Their spoken yes confirms it.";
         }
 
-        return actions.Count == 0 ? note : note + "\nSince the last message (from the confirmation buttons): " + string.Join(" ", actions);
+        if (notes.Waiting is { Count: > 0 } waiting)
+        {
+            note += "\nCards waiting for the user's answer: "
+                + string.Join("; ", waiting.Select(w => $"\"{w.Preview.Title}\" (action_id {w.Id})")) + ". "
+                + (notes.OwnWords
+                    ? "If this message says yes or no to one of them, call confirm_action or cancel_action before anything else; if it is about something else, leave them waiting."
+                    : "This message is a button they pressed, which can't answer a card: they say yes in their own words, or press Confirm on it.");
+        }
+
+        if (actions.Count > 0)
+        {
+            note += "\nSince the last message (from the confirmation buttons): " + string.Join(" ", actions);
+        }
+
+        // The note ends in lists (the memory file, the cards waiting): without a closing line a short message that
+        // follows ("Remember that…") was read as one more line of them.
+        return note + "\n[End of the app's context. What follows is the user's own message.]";
     }
 
 }
@@ -727,7 +831,23 @@ public sealed class ProtonChatAgent(
 /// <param name="Memories">What the user asked Proton to remember, framed as their preferences.</param>
 /// <param name="Spoken">The question was said aloud in a voice session.</param>
 /// <param name="Visual">The chart or table the user asked for in their own words, if any.</param>
-internal sealed record ProtonNotes(string? Page, string? Company, bool Suggested = false, string? Memories = null, bool Spoken = false, ProtonVisualAsk? Visual = null);
+internal sealed record ProtonNotes(string? Page, string? Company, bool Suggested = false, string? Memories = null, bool Spoken = false, ProtonVisualAsk? Visual = null)
+{
+    /// <summary>The cards still waiting for the user's yes or no when the question arrived.</summary>
+    public IReadOnlyList<Actions.ProtonPendingAction> Waiting { get; init; } = [];
+
+    /// <summary>The company's standing facts this user is told; null when there are none for them.</summary>
+    public string? CompanyFacts { get; init; }
+
+    /// <summary>The memory file Proton keeps for the user, as it reads it; null when it keeps none for them.</summary>
+    public string? MemoryFile { get; init; }
+
+    /// <summary>What Proton keeps track of for the user and the changes they scheduled; null when there are none.</summary>
+    public string? FollowUps { get; init; }
+
+    /// <summary>The question is the user's own words, typed or said, so it can answer a waiting card.</summary>
+    public bool OwnWords { get; init; }
+}
 
 /// <summary>One question's progress: the messages it adds, the tools it ran, the tokens it used and how it ended.</summary>
 internal sealed class ProtonTurn(string model)
@@ -915,4 +1035,8 @@ public sealed class ProtonQuestion : IAsyncDisposable
 /// How far one question may go: tool calls, model calls and project files read. The chat's come from the options; a
 /// question the server asks in the background brings its own (docs/proton.md, "Planning runs").
 /// </summary>
-public sealed record ProtonQuestionLimits(int MaxToolCalls, int MaxRoundTrips, int MaxFileReads);
+/// <param name="Media">A "Plan with Proton" run's media money, when the question may have Higgsfield make media for it.</param>
+public sealed record ProtonQuestionLimits(int MaxToolCalls, int MaxRoundTrips, int MaxFileReads, ProtonPlanMedia? Media = null);
+
+/// <summary>The run a background question makes media for, and what that run was given to spend on it, in USD.</summary>
+public sealed record ProtonPlanMedia(long RunId, decimal LimitUsd);

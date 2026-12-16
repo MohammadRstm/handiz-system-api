@@ -12,9 +12,10 @@ public sealed record PostTargetFacts(SocialPlatform Platform, SocialPlacement Pl
 /// <summary>What the checks need to know of one picture or video in a post.</summary>
 /// <param name="Seconds">A video's length as it goes out (its cut's); null for a picture.</param>
 /// <param name="VideoFailed">Whether the video's file for a reel or a story couldn't be made.</param>
+/// <param name="Generated">Whether Higgsfield made it.</param>
 public sealed record PostMediaFacts(
     string Name, SocialAssetStatus Status, bool HasFile, int? Width, int? Height, bool HasAltText,
-    SocialAssetKind Kind = SocialAssetKind.Photo, double? Seconds = null, bool VideoFailed = false);
+    SocialAssetKind Kind = SocialAssetKind.Photo, double? Seconds = null, bool VideoFailed = false, bool Generated = false);
 
 /// <summary>What stands in the way of a post going out, and what is only worth a look.</summary>
 public sealed record PostChecks(IReadOnlyList<string> Problems, IReadOnlyList<string> Warnings);
@@ -147,8 +148,20 @@ public static partial class SocialPostRules
             : targets.Any(t => t is SocialTargetStatus.Published or SocialTargetStatus.Unknown) ? SocialPostStatus.PartlyPublished
             : SocialPostStatus.Failed;
 
+    /// <summary>Said while a post made with AI goes to Instagram without its label.</summary>
+    public const string AiLabelOffWarning =
+        "The AI label is off, though a picture was made with AI. Instagram may stop recommending this post, and the whole profile if it happens often.";
+
+    /// <summary>
+    /// Whether Instagram is told a post was made with AI: a person's choice when there is one, otherwise whenever any of
+    /// its media was made with Higgsfield (decided 15 December 2026, business-rules-review S20).
+    /// </summary>
+    public static bool AiLabelOn(bool? choice, bool anyGenerated) => choice ?? anyGenerated;
+
+    /// <param name="aiLabel">The post's AI label as a person set it; null leaves it to <see cref="AiLabelOn"/>.</param>
     public static PostChecks Check(
-        IReadOnlyList<PostTargetFacts> targets, IReadOnlyList<PostMediaFacts> media, int instagramPictures, int facebookReelSeconds = 90)
+        IReadOnlyList<PostTargetFacts> targets, IReadOnlyList<PostMediaFacts> media, int instagramPictures, int facebookReelSeconds = 90,
+        bool? aiLabel = null)
     {
         var problems = new List<string>();
         var warnings = new List<string>();
@@ -239,6 +252,12 @@ public static partial class SocialPostRules
             warnings.Add(undescribed == 1
                 ? "One picture has no description for people who can't see it."
                 : $"{undescribed} pictures have no description for people who can't see them.");
+        }
+
+        // a person took the label off a post with media Higgsfield made: allowed, with a warning while it goes to Instagram
+        if (aiLabel == false && media.Any(m => m.Generated) && targets.Any(t => t.Platform == SocialPlatform.Instagram))
+        {
+            warnings.Add(AiLabelOffWarning);
         }
 
         return new PostChecks(problems.Distinct().ToList(), warnings);

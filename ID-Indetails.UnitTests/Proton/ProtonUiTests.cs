@@ -51,10 +51,26 @@ public class ProtonUiTests
         string[] confirms = ["Complete", "Void", "Delete", "Deactivate", "Discard", "TopUp", "Permission", "Role", "Move", "Session"];
         Enum.GetNames<ProtonSurface>().ShouldAllBe(name => !confirms.Any(name.Contains));
 
-        // what emails someone needs the user's own words: the invites and the bug report
-        ProtonSurfaces.All.Where(s => s.Value.EmailsSomeone).Select(s => s.Key)
-            .ShouldBe([ProtonSurface.InvitePerson, ProtonSurface.InviteWebsiteStaff, ProtonSurface.ReportBug], ignoreOrder: true);
+        // what emails someone needs the user's own words: the invites and the windows that email the client an invoice, a
+        // plan of them, a receipt or a variation order (the bug report's form opens freely, and is filled only on a typed turn)
+        ProtonSurfaces.All.Where(s => s.Value.EmailsSomeone).Select(s => s.Key).ShouldBe(
+            [ProtonSurface.InvitePerson, ProtonSurface.InviteWebsiteStaff, ProtonSurface.SendInvoice, ProtonSurface.AutoInvoice, ProtonSurface.ViewReceipt,
+             ProtonSurface.SendDesignVo],
+            ignoreOrder: true);
         ProtonSurfaces.All.Values.Where(s => s.Endpoint is not null).ShouldAllBe(s => s.Endpoint!.Policies.Count > 0);
+    }
+
+    /// <summary>
+    /// Every page, page tab, project part and settings section has its entry in open_page's and open_record's tables: one missing would
+    /// throw, or never open, on a user's question (social_enquiries once did).
+    /// </summary>
+    [Fact]
+    public void Every_page_tab_and_part_has_its_entry()
+    {
+        OpenPageTool.KnownPages.ShouldBe(Enum.GetValues<ProtonPage>(), ignoreOrder: true);
+        OpenPageTool.KnownTabs.ShouldBe(Enum.GetValues<ProtonPageTab>(), ignoreOrder: true);
+        OpenRecordTool.KnownParts.ShouldBe(Enum.GetValues<ProtonProjectPart>(), ignoreOrder: true);
+        OpenSurfaceTool.SettingsSections.Keys.ShouldBe(Enum.GetValues<ProtonSettingsSection>(), ignoreOrder: true);
     }
 
     /// <summary>The endpoints the navigation tools name all resolve: a name that doesn't is found here, not on a user's question.</summary>

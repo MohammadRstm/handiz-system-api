@@ -108,6 +108,12 @@ services:
       Social__Meta__AppSecret: ${META_APP_SECRET:-}
       Social__Meta__AccessToken: ${META_ACCESS_TOKEN:-}
       Social__Meta__PageId: ${META_PAGE_ID:-}
+      # Higgsfield, which makes post media from library pictures: off unless switched on with its API key
+      # (docs/social-media.md, "Made with Higgsfield"). The cap is the most spent in a month, in USD.
+      Social__Higgsfield__Enabled: ${HIGGSFIELD_ENABLED:-false}
+      Social__Higgsfield__KeyId: ${HIGGSFIELD_KEY_ID:-}
+      Social__Higgsfield__KeySecret: ${HIGGSFIELD_KEY_SECRET:-}
+      Social__Higgsfield__MonthlyCapUsd: ${HIGGSFIELD_MONTHLY_CAP_USD:-50}
       # The research services' providers (docs/research.md): Exa off unless switched on with its key, and each service's
       # own Anthropic key, from its own Console workspace. Without a key a service's searches can't start.
       Research__Exa__Enabled: ${RESEARCH_EXA_ENABLED:-false}

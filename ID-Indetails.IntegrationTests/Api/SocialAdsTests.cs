@@ -277,7 +277,7 @@ public class SocialAdsTests : IClassFixture<SocialAdsApiFactory>
         overview.Advertising.ShouldBeGreaterThanOrEqualTo(20m);
         overview.Expenses.ShouldBe(
             overview.Overhead + overview.OneOffExpenses + overview.FixedSalaries + overview.PaidLeave + overview.OvertimePremium
-            + overview.AdvanceWriteOffs + overview.Advertising);
+            + overview.AdvanceWriteOffs + overview.Advertising + overview.AiMedia);
     }
 
     [Fact]

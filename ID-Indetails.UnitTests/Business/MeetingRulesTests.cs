@@ -92,4 +92,18 @@ public class MeetingRulesTests
         MeetingRules.CheckChange(managesMeetings: false, setsMeetings: true, createdById: 9, actorId: 1)!.Code.ShouldBe(ErrorCodes.Forbidden);
         MeetingRules.CheckChange(managesMeetings: false, setsMeetings: true, createdById: null, actorId: 1).ShouldNotBeNull();
     }
+
+    [Fact]
+    public void A_meetings_notes_are_written_by_whoever_set_it_its_people_and_managers()
+    {
+        long[] people = [2, 3];
+
+        MeetingRules.CheckNotes(managesMeetings: false, createdById: 1, people, actorId: 1).ShouldBeNull();
+        MeetingRules.CheckNotes(managesMeetings: false, createdById: 1, people, actorId: 3).ShouldBeNull();
+        MeetingRules.CheckNotes(managesMeetings: true, createdById: 1, people, actorId: 9).ShouldBeNull();
+        MeetingRules.CheckNotes(managesMeetings: false, createdById: 1, people, actorId: 9)!.Code.ShouldBe(ErrorCodes.Forbidden);
+        // a meeting whose setter has left is still written by its people
+        MeetingRules.CheckNotes(managesMeetings: false, createdById: null, people, actorId: 2).ShouldBeNull();
+        MeetingRules.CanWriteNotes(managesMeetings: false, createdById: null, [], actorId: 2).ShouldBeFalse();
+    }
 }

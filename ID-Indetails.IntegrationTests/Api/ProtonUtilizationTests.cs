@@ -31,10 +31,12 @@ public class ProtonUtilizationTests(ProtonApiFactory api) : IClassFixture<Proton
 
     /// <summary>
     /// Up to 45 minutes of work ending a couple of minutes ago, kept within today in Beirut so it is in this month and
-    /// on or after a person invited today joined.
+    /// on or after a person invited today joined. In the first minutes of Beirut's day no such work has ended yet, so it
+    /// waits them out first.
     /// </summary>
-    private static (string Start, string End, int Minutes) WorkToday()
+    private static async Task<(string Start, string End, int Minutes)> WorkTodayAsync()
     {
+        await PastBeirutMidnightAsync();
         var beirut = TimeZoneInfo.FindSystemTimeZoneById("Asia/Beirut");
         var now = DateTime.UtcNow;
         var end = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Utc).AddMinutes(-2);
@@ -42,6 +44,18 @@ public class ProtonUtilizationTests(ProtonApiFactory api) : IClassFixture<Proton
         var midnight = TimeZoneInfo.ConvertTimeToUtc(today.ToDateTime(TimeOnly.MinValue), beirut);
         var start = end.AddMinutes(-45) < midnight ? midnight : end.AddMinutes(-45);
         return (start.ToString("yyyy-MM-dd HH:mm:ss"), end.ToString("yyyy-MM-dd HH:mm:ss"), (int)(end - start).TotalMinutes);
+    }
+
+    /// <summary>Waits, when Beirut's day began less than 3 minutes ago, until it is 3 minutes old.</summary>
+    private static async Task PastBeirutMidnightAsync()
+    {
+        var beirut = TimeZoneInfo.FindSystemTimeZoneById("Asia/Beirut");
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, beirut));
+        var ready = TimeZoneInfo.ConvertTimeToUtc(today.ToDateTime(TimeOnly.MinValue), beirut).AddMinutes(3);
+        if (ready > DateTime.UtcNow)
+        {
+            await Task.Delay(ready - DateTime.UtcNow);
+        }
     }
 
     /// <summary>Every property name anywhere in a JSON value, nested objects and arrays included.</summary>
@@ -65,7 +79,7 @@ public class ProtonUtilizationTests(ProtonApiFactory api) : IClassFixture<Proton
                 new { amount = 1600m, currency = "USD", effectiveFrom = thisMonth.AddMonths(-1).ToString("yyyy-MM-dd") }, token))
             .IsSuccessStatusCode.ShouldBeTrue();
         var project = await Projects.CreateProjectAsync(token, DomainCodes.Design);
-        var (start, end, minutes) = WorkToday();
+        var (start, end, minutes) = await WorkTodayAsync();
         await new WorkEntryTestSteps(_steps).InsertAsync(designer.User.Id, project.Id, start, end);
 
         // an admin holds report:view by default, without financial:view

@@ -29,9 +29,14 @@ public sealed class SocialPostViews(
                 t.Account.Platform, t.Placement, t.Account.Name, t.Account.Status, SocialPostRules.CaptionOf(post.Caption, t.Caption))).ToList(),
             post.Media.Select(m => new PostMediaFacts(
                 m.Asset.Name, m.Asset.Status, m.Asset.WorkingKey is not null, m.Asset.Width, m.Asset.Height, !string.IsNullOrWhiteSpace(m.AltText),
-                m.Asset.Kind, SecondsOf(m), StateOf(m) == SocialVideoState.Failed)).ToList(),
+                m.Asset.Kind, SecondsOf(m), StateOf(m) == SocialVideoState.Failed, m.Asset.Source == SocialAssetSource.Generated)).ToList(),
             publishing.Value.InstagramPictures,
-            publishing.Value.FacebookReelSeconds);
+            publishing.Value.FacebookReelSeconds,
+            post.AiLabel);
+
+    /// <summary>Whether Instagram is told this post was made with AI.</summary>
+    public static bool AiLabelOn(SocialPost post)
+        => SocialPostRules.AiLabelOn(post.AiLabel, post.Media.Any(m => m.Asset.Source == SocialAssetSource.Generated));
 
     /// <summary>Whether a post has its time without anyone who publishes having approved it.</summary>
     public static bool WithNotice(SocialPost post) => post is { Status: SocialPostStatus.Scheduled, ApprovedById: null };
@@ -75,10 +80,13 @@ public sealed class SocialPostViews(
         var (manage, publish) = await AccessAsync(cancellationToken);
         var expiresAt = assets.PreviewLinksExpireAt();
         var names = await posts.NamesAsync(
-            new[] { post.CreatedById, post.SubmittedById ?? post.CreatedById, post.ApprovedById ?? post.CreatedById }.Distinct().ToList(), cancellationToken);
+            new[] { post.CreatedById, post.SubmittedById ?? post.CreatedById, post.ApprovedById ?? post.CreatedById, post.AiLabelSetById ?? post.CreatedById }
+                .Distinct().ToList(),
+            cancellationToken);
         PersonRefResponse? Person(long? id) => id is { } known && names.TryGetValue(known, out var name) ? new PersonRefResponse(known, name) : null;
         var checks = Check(post);
         var media = new List<SocialPostMediaResponse>(post.Media.Count);
+        var origins = await assets.OriginsAsync(post.Media.Select(m => m.Asset).ToList(), expiresAt, cancellationToken);
         foreach (var item in post.Media.OrderBy(m => m.Position))
         {
             var asset = item.Asset;
@@ -100,7 +108,8 @@ public sealed class SocialPostViews(
                 photo ? await RenderAsync(item, SocialShape.Feed, expiresAt, cancellationToken) : null,
                 photo ? await RenderAsync(item, SocialShape.Vertical, expiresAt, cancellationToken) : null,
                 asset.DurationMs / 1000d,
-                await VideoAsync(item, expiresAt, cancellationToken)));
+                await VideoAsync(item, expiresAt, cancellationToken),
+                origins.GetValueOrDefault(asset.Id)));
         }
 
         return new SocialPostResponse(
@@ -136,6 +145,7 @@ public sealed class SocialPostViews(
             post.CampaignId is { } campaignId && (await campaigns.NamesAsync([campaignId], cancellationToken)).TryGetValue(campaignId, out var campaign)
                 ? new SocialPostCampaignResponse(campaignId, campaign)
                 : null,
+            new SocialPostAiLabelResponse(AiLabelOn(post), post.AiLabel is null, Person(post.AiLabelSetById), post.AiLabelSetAt),
             expiresAt);
     }
 

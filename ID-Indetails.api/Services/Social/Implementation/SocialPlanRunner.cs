@@ -133,7 +133,14 @@ public sealed class SocialPlanRunner(
             id, run.Status, run.Campaigns.Sum(c => c.PostsScheduled), run.CostUsd);
     }
 
-    /// <summary>One campaign, asked of Proton as the person who started the run, in a scope of its own.</summary>
+    /// <summary>How one question to Proton went. <paramref name="EndsRun"/>: Proton can't be asked again in this run.</summary>
+    private sealed record Asked(SocialPlanCampaignStatus Status, string? Reply, decimal CostUsd, string? Error, bool EndsRun = false);
+
+    /// <summary>
+    /// One campaign, asked of Proton as the person who started the run, in a scope of its own. A run given money for
+    /// media first asks Proton to have Higgsfield make what the campaign's posts need, waits for it outside the model,
+    /// and then asks for the plan with what is ready.
+    /// </summary>
     private async Task<Planned> PlanAsync(SocialPlanRun run, SocialPlanRunCampaign row, CancellationToken token)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -153,59 +160,119 @@ public sealed class SocialPlanRunner(
 
         var principal = StaffPrincipal.For(user);
         using var acting = StaffPrincipal.ActAs(accessor, principal, services);
-        var agent = services.GetRequiredService<ProtonChatAgent>();
         var settings = options.Value.SocialPlanning;
-        var request = new AskProtonRequest { Text = SocialPlanRules.Request(campaign.Name, campaign.Id, run.DateFrom, run.DateTo) };
+        var limits = new ProtonQuestionLimits(settings.MaxToolCalls, settings.MaxRoundTrips, settings.MaxFileReads);
         var started = clock.UtcNow;
+        decimal cost = 0;
+        string? media = null;
 
+        var generations = services.GetRequiredService<ISocialGenerationRepository>();
+        var mediaLeft = run.MediaLimitUsd > 0 ? run.MediaLimitUsd - await generations.UsedByPlanRunAsync(run.Id, CancellationToken.None) : 0;
+        if (mediaLeft > 0)
+        {
+            var making = await AskAsync(services, principal, user.Id, run.Id, campaign.Id,
+                SocialPlanRules.MediaRequest(campaign.Name, campaign.Id, run.DateFrom, run.DateTo, mediaLeft),
+                limits with { Media = new ProtonPlanMedia(run.Id, run.MediaLimitUsd) }, token);
+            cost += making.CostUsd;
+            if (making.EndsRun || making.Status == SocialPlanCampaignStatus.Skipped)
+            {
+                return new Planned(making.Status, 0, cost, making.Error, null, making.EndsRun);
+            }
+
+            // a failed media step leaves the plan to the pictures there are
+            media = SocialPlanRules.MediaNote(await WaitForMediaAsync(generations, run.Id, started, token));
+        }
+
+        var plan = await AskAsync(services, principal, user.Id, run.Id, campaign.Id,
+            SocialPlanRules.Request(campaign.Name, campaign.Id, run.DateFrom, run.DateTo, media), limits, token);
+        cost += plan.CostUsd;
+
+        // what Proton scheduled stays scheduled, however the question ended
+        var posts = await runs.PostsScheduledAsync(row.CampaignId, user.Id, started, clock.UtcNow, CancellationToken.None);
+        return new Planned(plan.Status, posts, cost, plan.Error, plan.Reply, plan.EndsRun);
+    }
+
+    /// <summary>One question to Proton for a campaign, in the background, with the run's own limits.</summary>
+    private async Task<Asked> AskAsync(
+        IServiceProvider services, System.Security.Claims.ClaimsPrincipal principal, long userId, long runId, long campaignId,
+        string text, ProtonQuestionLimits limits, CancellationToken token)
+    {
+        var agent = services.GetRequiredService<ProtonChatAgent>();
         ProtonQuestion question;
         try
         {
-            question = await agent.PrepareBackgroundAsync(
-                principal, user.Id, request, new ProtonQuestionLimits(settings.MaxToolCalls, settings.MaxRoundTrips, settings.MaxFileReads), token);
+            question = await agent.PrepareBackgroundAsync(principal, userId, new AskProtonRequest { Text = text }, limits, token);
         }
         catch (AppException refused) when (refused.Code is ErrorCodes.ProtonBudgetUsed or ErrorCodes.ProtonAllowanceUsed or ErrorCodes.ProtonUnavailable)
         {
-            return new Planned(SocialPlanCampaignStatus.Failed, 0, 0, refused.Message, null, EndsRun: true);
+            return new Asked(SocialPlanCampaignStatus.Failed, null, 0, refused.Message, EndsRun: true);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            return new Planned(SocialPlanCampaignStatus.Skipped, 0, 0, Stopped, null);
+            return new Asked(SocialPlanCampaignStatus.Skipped, null, 0, Stopped);
         }
         catch (AppException refused)
         {
-            return new Planned(SocialPlanCampaignStatus.Failed, 0, 0, refused.Message, null);
+            return new Asked(SocialPlanCampaignStatus.Failed, null, 0, refused.Message);
         }
 
-        SocialPlanCampaignStatus status;
-        string? error = null, summary = null;
         await using (question)
         {
             try
             {
-                summary = (await agent.AnswerAsync(question, null, settings.TimeoutSeconds, token)).Reply;
-                status = SocialPlanCampaignStatus.Done;
+                var reply = (await agent.AnswerAsync(question, null, options.Value.SocialPlanning.TimeoutSeconds, token)).Reply;
+                return new Asked(SocialPlanCampaignStatus.Done, reply, question.CostUsd ?? 0, null);
             }
             catch (AppException) when (token.IsCancellationRequested)
             {
-                (status, error) = (SocialPlanCampaignStatus.Skipped, Stopped);
+                return new Asked(SocialPlanCampaignStatus.Skipped, null, question.CostUsd ?? 0, Stopped);
             }
             catch (AppException failed)
             {
                 // the chat's "try again" wording doesn't fit a run nobody watches
-                (status, error) = (SocialPlanCampaignStatus.Failed, failed.Code == ErrorCodes.ProtonUnavailable
+                return new Asked(SocialPlanCampaignStatus.Failed, null, question.CostUsd ?? 0, failed.Code == ErrorCodes.ProtonUnavailable
                     ? "Proton couldn't finish planning this campaign: it ran out of time or the model didn't answer."
                     : failed.Message);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                logger.LogError(exception, "Planning run {RunId}: campaign {CampaignId} failed.", run.Id, row.CampaignId);
-                (status, error) = (SocialPlanCampaignStatus.Failed, "Proton couldn't plan this campaign.");
+                logger.LogError(exception, "Planning run {RunId}: campaign {CampaignId} failed.", runId, campaignId);
+                return new Asked(SocialPlanCampaignStatus.Failed, null, question.CostUsd ?? 0, "Proton couldn't plan this campaign.");
             }
         }
+    }
 
-        // what Proton scheduled stays scheduled, however the question ended
-        var posts = await runs.PostsScheduledAsync(row.CampaignId, user.Id, started, clock.UtcNow, CancellationToken.None);
-        return new Planned(status, posts, question.CostUsd ?? 0, error, summary);
+    /// <summary>
+    /// Waits, outside the model, until what was asked of Higgsfield for this campaign is made, up to
+    /// <c>Proton:SocialPlanning:MediaWaitSeconds</c>; stopping the run ends the wait. Returns each job as it then stands.
+    /// </summary>
+    private async Task<IReadOnlyList<SocialPlanRules.MadeMedia>> WaitForMediaAsync(
+        ISocialGenerationRepository generations, long runId, DateTime since, CancellationToken token)
+    {
+        var settings = options.Value.SocialPlanning;
+        var until = clock.UtcNow.AddSeconds(settings.MediaWaitSeconds);
+        var jobs = await generations.OfPlanRunAsync(runId, since, CancellationToken.None);
+        while (jobs.Any(IsOpen) && clock.UtcNow < until && !token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(settings.MediaCheckSeconds), token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+
+            jobs = await generations.OfPlanRunAsync(runId, since, CancellationToken.None);
+        }
+
+        return jobs.Select(j => new SocialPlanRules.MadeMedia(
+                SocialGenerationRules.Words(j.Kind),
+                j.SourceAssetId,
+                j.Status == SocialGenerationStatus.Done ? j.ResultAssetId : null,
+                IsOpen(j) ? "still being made" : "it failed"))
+            .ToList();
+
+        static bool IsOpen(SocialGeneration job) => job.Status is SocialGenerationStatus.Queued or SocialGenerationStatus.Running;
     }
 }

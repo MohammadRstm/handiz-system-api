@@ -6,6 +6,7 @@ using static ID_Indetails.api.Business.Website.WebsiteText;
 namespace ID_Indetails.api.Business.Website;
 
 /// <summary>Everything the website shows, as its public API reads it.</summary>
+/// <param name="Jobs">The jobs taking applications, newest first, as the careers page lists them.</param>
 public sealed record PublicSite(
     IReadOnlyList<PublicWebsiteProject> Projects,
     IReadOnlyList<PublicWebsiteOffering> Services,
@@ -13,7 +14,8 @@ public sealed record PublicSite(
     string? Email,
     IReadOnlyList<PublicWebsiteSocialLink> SocialLinks,
     string? FaviconUrl,
-    bool UnderConstruction)
+    bool UnderConstruction,
+    IReadOnlyList<PublicJobSummary> Jobs)
 {
     /// <summary>The project a page without its own photo shows in link previews: the strip's first, else the first.</summary>
     public PublicWebsiteProject? Featured
@@ -35,6 +37,8 @@ public enum WebsitePageKind
     Home,
     Project,
     Studio,
+    Careers,
+    Job,
     Contact,
     Privacy,
     NotFound,
@@ -45,8 +49,12 @@ public sealed record WebsiteRoute(WebsitePageKind Kind, string? Slug = null)
 {
     private const int MaxPathLength = 512;
     private const string ProjectsPath = "/projects";
+    private const string CareersPath = "/careers";
 
-    /// <summary>/, /projects/{slug}, /studio, /contact and /privacy, with or without a final slash; /projects is the home page's grid.</summary>
+    /// <summary>
+    /// /, /projects/{slug}, /studio, /careers, /careers/{slug}, /contact and /privacy, with or without a final slash;
+    /// /projects is the home page's grid.
+    /// </summary>
     public static WebsiteRoute Of(string? path)
     {
         if (string.IsNullOrEmpty(path) || path[0] != '/' || path.Length > MaxPathLength)
@@ -55,16 +63,20 @@ public sealed record WebsiteRoute(WebsitePageKind Kind, string? Slug = null)
         }
 
         var trimmed = path.TrimEnd('/');
-        if (trimmed.StartsWith(ProjectsPath + "/", StringComparison.Ordinal))
+        foreach (var (prefix, kind) in new[] { (ProjectsPath, WebsitePageKind.Project), (CareersPath, WebsitePageKind.Job) })
         {
-            var slug = trimmed[(ProjectsPath.Length + 1)..];
-            return slug.Contains('/') ? new(WebsitePageKind.NotFound) : new(WebsitePageKind.Project, slug);
+            if (trimmed.StartsWith(prefix + "/", StringComparison.Ordinal))
+            {
+                var slug = trimmed[(prefix.Length + 1)..];
+                return slug.Contains('/') ? new(WebsitePageKind.NotFound) : new(kind, slug);
+            }
         }
 
         return trimmed switch
         {
             "" or ProjectsPath => new(WebsitePageKind.Home),
             "/studio" => new(WebsitePageKind.Studio),
+            CareersPath => new(WebsitePageKind.Careers),
             "/contact" => new(WebsitePageKind.Contact),
             "/privacy" => new(WebsitePageKind.Privacy),
             _ => new(WebsitePageKind.NotFound),
@@ -77,8 +89,9 @@ public sealed record WebsiteRoute(WebsitePageKind Kind, string? Slug = null)
 /// canonical address, preview tags and schema.org data), its text and links, and its status: 404 for an address that is
 /// no page, 503 while the website is under construction. The website's nginx puts these into the app's page, which then
 /// draws the same content (docs/website.md, "Search engines"). The texts are the website's own, kept in step with it.
+/// The careers pages are in WebsitePages.Careers.cs.
 /// </summary>
-public static class WebsitePages
+public static partial class WebsitePages
 {
     public const string SiteName = "ID-Indetails";
 
@@ -93,10 +106,11 @@ public static class WebsitePages
     private const string Language = "en";
     private const int GallerySize = 960;
 
-    public static PublicWebsitePage Build(string? path, PublicSite site, string origin)
+    /// <param name="job">The job a /careers/{slug} address names, when it is taking applications; null otherwise.</param>
+    public static PublicWebsitePage Build(string? path, PublicSite site, string origin, PublicJob? job = null)
     {
         var route = WebsiteRoute.Of(path);
-        var closed = site.UnderConstruction && route.Kind is not (WebsitePageKind.Contact or WebsitePageKind.Privacy);
+        var closed = site.UnderConstruction && !StaysOpen(route.Kind);
         var page = closed
             ? UnderConstruction()
             : route.Kind switch
@@ -106,12 +120,18 @@ public static class WebsitePages
                     ? Project(project, site, origin)
                     : NotFound(project: true),
                 WebsitePageKind.Studio => Studio(site, origin),
+                WebsitePageKind.Careers => Careers(site, origin),
+                WebsitePageKind.Job => job is not null && job.Summary.Slug == route.Slug ? Job(job, site, origin) : JobClosed(),
                 WebsitePageKind.Contact => Contact(site),
                 WebsitePageKind.Privacy => Privacy(),
                 _ => NotFound(project: false),
             };
         return new PublicWebsitePage(page.Status, Head(page, site, origin), Body(page, site));
     }
+
+    /// <summary>The pages the website keeps open while it is under construction, as its App.tsx does.</summary>
+    private static bool StaysOpen(WebsitePageKind kind)
+        => kind is WebsitePageKind.Contact or WebsitePageKind.Privacy or WebsitePageKind.Careers or WebsitePageKind.Job;
 
     public static string ProjectTitle(PublicWebsiteProject project) => $"{project.Title} · {project.TypeLabel} in {Place(project.Location)} · {SiteName}";
 
@@ -462,7 +482,7 @@ public static class WebsitePages
         var body = new StringBuilder($"<div class=\"page-text\"><header><a href=\"/\">{SiteName}</a>");
         if (!closed)
         {
-            body.Append("<nav aria-label=\"Site\"><a href=\"/studio\">Studio</a> <a href=\"/contact\">Contact</a></nav>");
+            body.Append("<nav aria-label=\"Site\"><a href=\"/studio\">Studio</a> <a href=\"/careers\">Careers</a> <a href=\"/contact\">Contact</a></nav>");
         }
 
         body.Append("</header>").Append(page.Main).Append("<footer>");
@@ -475,7 +495,7 @@ public static class WebsitePages
 
         body.Append("<nav aria-label=\"Footer\"><ul>")
             .Append(closed ? string.Empty : "<li><a href=\"/studio\">Studio</a></li>")
-            .Append("<li><a href=\"/contact\">Contact</a></li><li><a href=\"/privacy\">Privacy</a></li></ul></nav>")
+            .Append("<li><a href=\"/careers\">Careers</a></li><li><a href=\"/contact\">Contact</a></li><li><a href=\"/privacy\">Privacy</a></li></ul></nav>")
             .Append($"<p>© {SiteName}</p></footer></div>");
         return body.ToString();
     }

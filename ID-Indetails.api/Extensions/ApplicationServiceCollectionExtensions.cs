@@ -397,6 +397,28 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<ISocialPlanRunService, SocialPlanRunService>();
         services.AddScoped<ISocialPlanRunner, SocialPlanRunner>();
         services.AddHostedService<SocialPlanWorker>();
+        services.AddOptions<HiggsfieldOptions>().BindConfiguration(HiggsfieldOptions.SectionName)
+            .ValidateDataAnnotations()
+            .Validate(o => o.Problem() is null, "Social:Higgsfield needs its key id, key secret, models and result hosts when it is enabled.")
+            .ValidateOnStart();
+        // nothing about its requests is logged by the client factory: each carries the key in its Authorization header
+        services.AddHttpClient<HiggsfieldClient>((provider, client) =>
+                // each call is held to its own limit (HiggsfieldClient.SendAsync); the client's only has to outlast it
+                client.Timeout = TimeSpan.FromSeconds(provider.GetRequiredService<IOptions<HiggsfieldOptions>>().Value.TimeoutSeconds + 5))
+            .RemoveAllLoggers();
+        // made files are fetched with no key and no redirects, so a link can't lead anywhere but the allowed hosts
+        services.AddHttpClient(HiggsfieldClient.ResultsClient, client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
+        services.AddTransient<IHiggsfieldClient>(sp => sp.GetRequiredService<HiggsfieldClient>());
+        services.AddScoped<SocialMediaLinks>();
+        services.AddSingleton<SocialGenerationSignal>();
+        services.AddScoped<ISocialGenerationRepository, SocialGenerationRepository>();
+        services.AddScoped<ISocialGenerationService, SocialGenerationService>();
+        services.AddScoped<ISocialPromptRepository, SocialPromptRepository>();
+        services.AddScoped<ISocialPromptService, SocialPromptService>();
+        services.AddScoped<ISocialGenerationRunner, SocialGenerationRunner>();
+        services.AddHostedService<SocialGenerationWorker>();
         services.AddScoped<ITalentRepository, TalentRepository>();
         services.AddScoped<TalentCvStore>();
         services.AddScoped<TalentIntake>();
@@ -518,6 +540,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IMeetingReminders, MeetingReminders>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IUtilizationService, UtilizationService>();
+        services.AddScoped<IWorkloadService, WorkloadService>();
         services.AddScoped<IMonthlyReportService, MonthlyReportService>();
         services.AddScoped<IAnnualReportService, AnnualReportService>();
         services.AddScoped<ProgressEarnings>();
@@ -525,6 +548,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IMoneyRollupService, MoneyRollupService>();
         services.AddScoped<IFinanceInsightService, FinanceInsightService>();
         services.AddScoped<IDomainInsightService, DomainInsightService>();
+        services.AddScoped<ICashForecastService, CashForecastService>();
+        services.AddScoped<IPipelineService, PipelineService>();
         services.AddScoped<IDomainFinanceService, DomainFinanceService>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<IActivityFeedService, ActivityFeedService>();
@@ -541,6 +566,12 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IDocumentService, DocumentService>();
         services.AddScoped<ISiteRecordsService, SiteRecordsService>();
         services.AddScoped<ISiteLogService, SiteLogService>();
+        // nothing about its requests is logged by the client factory: each carries the key in its Authorization header
+        services.AddHttpClient(OpenAiVoiceTranscriber.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60)).RemoveAllLoggers();
+        services.AddTransient<IVoiceTranscriber, OpenAiVoiceTranscriber>();
+        services.AddSingleton<VoiceTranscriptSignal>();
+        services.AddScoped<IVoiceTranscriptRunner, VoiceTranscriptRunner>();
+        services.AddHostedService<VoiceTranscriptWorker>();
         services.AddScoped<IPocketService, PocketService>();
         services.AddScoped<IProfitFloor, ProfitFloor>();
         services.AddScoped<IBlockedChangeRecorder, BlockedChangeRecorder>();

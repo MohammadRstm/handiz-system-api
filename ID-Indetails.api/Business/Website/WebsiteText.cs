@@ -34,12 +34,15 @@ public static partial class WebsiteText
     }
 
     /// <summary>Paragraphs as HTML: a blank line starts a new one, a single line break stays one, and **words** are strong.</summary>
-    public static string Paragraphs(string text)
+    /// <param name="stress">False for text typed elsewhere than the Website area (a job's), where stars are just stars.</param>
+    public static string Paragraphs(string text, bool stress = true)
     {
         var html = new StringBuilder();
         foreach (var paragraph in BlankLines().Split(text.Trim()).Where(p => p.Trim().Length > 0))
         {
-            var lines = paragraph.Trim().Split('\n').Select(line => Stars().Replace(Encode(line.Trim()), "<strong>$1</strong>"));
+            var lines = paragraph.Trim().Split('\n')
+                .Select(line => Encode(line.Trim()))
+                .Select(line => stress ? Stars().Replace(line, "<strong>$1</strong>") : line);
             html.Append("<p>").AppendJoin("<br>", lines).Append("</p>");
         }
 

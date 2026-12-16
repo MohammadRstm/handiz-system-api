@@ -218,8 +218,9 @@ and Google needn't wait for the app to draw it. Built in `Business/Website/Websi
 public API serves, so crawlers read what visitors see.
 
 `GET /page?path=/projects/villa-rizk` answers `{ status, head, body }`:
-- **`status`:** `200`; `404` for an address that is no page (an unknown path, or a project that isn't published);
-  `503` for every page but Contact and Privacy while the website is [under construction](#under-construction). The
+- **`status`:** `200`; `404` for an address that is no page (an unknown path, a project that isn't published, or a
+  job that no longer takes applications); `503` for every page but Careers, its jobs, Contact and Privacy while the
+  website is [under construction](#under-construction). The
   website answers with it, so a missing project is a real 404, not a copy of the home page. The endpoint itself is
   always `200`.
 - **`head`:** the title, the meta description (the page's own text, plain, at most 160 characters), the canonical
@@ -227,10 +228,18 @@ public API serves, so crawlers read what visitors see.
   schema.org JSON-LD. A 404 or 503 page carries only its title, its description and `noindex`.
 - **`body`:** the page's text and links as plain HTML: the project's title as its `h1`, its description in paragraphs
   (`**bold**` as `strong`), its facts, photos and the previous and next projects; the home page's list of projects;
-  the services; the email, phones and studio addresses. The website hides it and shows it only without scripts.
+  the services; the open jobs, and a job's facts, pay, closing day, text and requirements; the email, phones and
+  studio addresses. The website hides it and shows it only without scripts.
 
 The pages, as the website reads its addresses: `/` (and `/projects`, which is the home page's grid, so its canonical is
-`/`), `/projects/{slug}`, `/studio`, `/contact`, `/privacy`, each with or without a final `/`.
+`/`), `/projects/{slug}`, `/studio`, `/careers`, `/careers/{slug}`, `/contact`, `/privacy`, each with or without a
+final `/`.
+
+**Careers** (`WebsitePages.Careers.cs`, from the [careers endpoints](talent.md#the-careers-page-no-sign-in)):
+`/careers` is "Careers · ID-Indetails" and lists the jobs taking applications; `/careers/{slug}` is
+"<job title> · Careers · ID-Indetails". A job that is closed, or was never open, is the website's "Job closed" page:
+a `404` with `noindex`, so Google drops it from its job search. Both stay open while the website is under
+construction, as they do on the website. A job's text is shown as typed: its `**` aren't bold, as on the website.
 
 **Structured data.** Every page carries a schema.org graph: the company as an `Organization` (its logo: the favicon
 chosen on the Site page, else the website's own; its email; its social links as `sameAs`; each office as a
@@ -238,13 +247,20 @@ chosen on the Site page, else the website's own; its email; its social links as 
 as other spellings of its name), the `WebSite`, the page itself, and a `BreadcrumbList`. A project's page adds a
 `CreativeWork` with its type, year, status, place (its position only when one was typed in, never a picked one) and
 every photo as an `ImageObject` credited to the company. The Studio page adds a `Service` for each service, served in
-the countries of the projects and offices.
+the countries of the projects and offices. The careers page lists its jobs as an `ItemList`. A job's page adds a
+`JobPosting` ([Google's guide](https://developers.google.com/search/docs/appearance/structured-data/job-posting)),
+the same as the website's own (`jobPosting()` in its `lib/jobs.ts`): its text and requirements as HTML, when it was
+opened, its closing day (`validThrough`, the end of that day), its contract (`FULL_TIME`, `PART_TIME`, `CONTRACTOR`,
+`INTERN`), the company as `hiringOrganization`, its city and country, or for a remote job `TELECOMMUTE` and the
+country people can apply from, its monthly pay when shown, and `directApply`.
 
-**Sitemap.** `/`, `/studio`, `/contact` and each published project, with when the project was last edited and its
-photos for Google Images. Privacy is left out; while the website is under construction only Contact is listed.
+**Sitemap.** `/`, `/studio`, `/careers`, `/contact`, each published project, with when it was last edited and its
+photos for Google Images, and each job taking applications, with when it was opened (Careers takes the newest).
+Privacy is left out; while the website is under construction only Careers, its jobs and Contact are listed.
 
 **llms.txt** ([llmstxt.org](https://llmstxt.org)): what the company does, its offices, email and social links, its
-services, and each project with a link and a line about it. Under construction, the projects are left out.
+services, each project with a link and a line about it, and each open job with its facts, pay and closing day. Under
+construction, the projects are left out.
 
 **Addresses** are built on `Website:PublicUrl` (the website's origin, like `https://id-indetails.com`), never on the
 address a request came in on. Production sets it from `WEBSITE_DOMAIN`.

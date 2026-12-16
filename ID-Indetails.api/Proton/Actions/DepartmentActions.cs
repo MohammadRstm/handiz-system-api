@@ -141,7 +141,7 @@ public sealed record DepartmentSharesInput : ProtonActionInput
 
 /// <summary>
 /// Sets each department's share of a Design project's price, through PUT /api/projects/{id}/departments/shares once
-/// confirmed. The percentages must be the user's own words, and the project's name is typed to confirm: the shares move
+/// confirmed. The percentages must be the user's own words, and the project's name is shown on the card to check: the shares move
 /// every department's budget.
 /// </summary>
 public sealed class ProposeDepartmentSharesTool(IProjectService projects, IProjectDepartmentService projectDepartments)
@@ -151,7 +151,7 @@ public sealed class ProposeDepartmentSharesTool(IProjectService projects, IProje
 
     public override string Description =>
         "Propose how a Design client project's price is split between its departments, in percent adding up to 100. The " +
-        "percentages must be ones the user typed, not worked out. It changes every department's budget. " +
+        "percentages must be ones the user gave, not worked out. It changes every department's budget. " +
         "Nothing changes until the user confirms the card.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
@@ -172,7 +172,7 @@ public sealed class ProposeDepartmentSharesTool(IProjectService projects, IProje
             throw new ProtonToolInputException("This project has no departments yet: choose them first.");
         }
 
-        MoneyText.RequireTyped(context, [.. input.Shares.Select(s => (decimal?)s.Percent)]);
+        MoneyText.RequireGiven(context, [.. input.Shares.Select(s => (decimal?)s.Percent)]);
         var shares = input.Shares.Select(s => new DepartmentShareRequest(s.DepartmentId, s.Percent / 100m)).ToList();
         ProjectDepartmentRules.CheckShares(current.Select(d => d.Id).ToList(), shares.Select(s => (s.DepartmentId, s.Share)).ToList()).ThrowIfDenied();
 

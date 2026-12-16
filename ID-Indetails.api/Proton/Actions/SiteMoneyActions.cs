@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using ID_Indetails.api.Business.Expenses;
 using ID_Indetails.api.Business.SiteExpenses;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
@@ -45,17 +46,18 @@ public sealed record AddExpenseInput : ProtonActionInput
 }
 
 /// <summary>
-/// Records a Design project expense, through POST /api/projects/{id}/expenses once confirmed. The user types the amount. An
+/// Records a Design project expense, through POST /api/projects/{id}/expenses once confirmed. The user checks the amount on the card. An
 /// Execution site keeps its costs as site expenses instead.
 /// </summary>
-public sealed class ProposeAddExpenseTool(IProjectService projects, IExpenseService expenses, IBillingSettingsService billing)
+public sealed class ProposeAddExpenseTool(
+    IProjectService projects, IExpenseService expenses, IBillingSettingsService billing, IExpenseCategoryService categories)
     : ProtonActionTool<AddExpenseInput, ExpenseArgs>
 {
     public override string Name => "propose_add_expense";
 
     public override string Description =>
         "Propose recording a cost spent on a Design project (a contractor, software, travel…) with the amount the user gave. " +
-        "The user confirms by typing the amount. An Execution site's costs are site expenses, not this.";
+        "The user checks the amount on the card before confirming. An Execution site's costs are site expenses, not this.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -66,7 +68,7 @@ public sealed class ProposeAddExpenseTool(IProjectService projects, IExpenseServ
     protected override async Task<(ExpenseArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
         AddExpenseInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        MoneyText.RequireTyped(context, input.Amount);
+        MoneyText.RequireGiven(context, input.Amount);
         var project = await projects.GetAsync(input.ProjectId, cancellationToken);
         if (project.Domain == DomainCodes.Execution)
         {
@@ -76,7 +78,8 @@ public sealed class ProposeAddExpenseTool(IProjectService projects, IExpenseServ
         var request = new CreateExpenseRequest
         {
             Label = input.Label.Trim(), Amount = input.Amount, Currency = (input.Currency ?? "USD").Trim().ToUpperInvariant(),
-            Category = MoneyText.Clean(input.Category)?.ToLowerInvariant(), SpentOn = input.SpentOn, Note = MoneyText.Clean(input.Note),
+            Category = SiteExpenseText.Category(await categories.NamesAsync(DomainCodes.Design, cancellationToken), input.Category),
+            SpentOn = input.SpentOn, Note = MoneyText.Clean(input.Note),
         };
         // the same amount spent the same day: often the same expense asked for twice; not refused, but said
         var day = request.SpentOn ?? context.Today;
@@ -114,12 +117,12 @@ public sealed record DeleteExpenseInput : ProtonActionInput
     public required long ExpenseId { get; init; }
 }
 
-/// <summary>Deletes a project expense, through DELETE /api/projects/{id}/expenses/{expenseId} once confirmed. The user types the amount.</summary>
+/// <summary>Deletes a project expense, through DELETE /api/projects/{id}/expenses/{expenseId} once confirmed. The user checks the amount on the card.</summary>
 public sealed class ProposeDeleteExpenseTool(IExpenseService expenses) : ProtonActionTool<DeleteExpenseInput, ExpenseArgs>
 {
     public override string Name => "propose_delete_expense";
 
-    public override string Description => "Propose deleting an expense recorded on a project by mistake. It can't be undone; the user types the amount.";
+    public override string Description => "Propose deleting an expense recorded on a project by mistake. It can't be undone; the user checks the amount on the card.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -230,7 +233,8 @@ public sealed record AddSiteExpensesInput : ProtonActionInput
 /// the total cost.
 /// </summary>
 public sealed class ProposeAddSiteExpensesTool(
-    IProjectService projects, ISiteExpenseService siteExpenses, IAccountLabelService labels, IBillingSettingsService billing)
+    IProjectService projects, ISiteExpenseService siteExpenses, IAccountLabelService labels, IBillingSettingsService billing,
+    IExpenseCategoryService categories)
     : ProtonActionTool<AddSiteExpensesInput, SiteExpenseArgs>
 {
     private const int Max = 20;
@@ -239,7 +243,7 @@ public sealed class ProposeAddSiteExpensesTool(
 
     public override string Description =>
         "Propose recording the costs of an Execution site: materials bought, a contractor, equipment or fees, each with its quantity " +
-        "and unit cost, or a total, in USD or LBP, optionally filed under an account label. The user confirms by typing the total cost.";
+        "and unit cost, or a total, in USD or LBP, optionally filed under an account label. The user checks the total cost on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -255,16 +259,18 @@ public sealed class ProposeAddSiteExpensesTool(
             throw new ProtonToolInputException($"Give 1 to {Max} expenses.");
         }
 
-        MoneyText.RequireTyped(context, [.. input.Items.SelectMany(i => new[] { i.UnitCost, i.Amount })]);
+        MoneyText.RequireGiven(context, [.. input.Items.SelectMany(i => new[] { i.UnitCost, i.Amount })]);
         var project = await projects.GetAsync(input.ProjectId, cancellationToken);
         var currency = SiteExpenseText.Currency(input.Currency);
         var known = await labels.ListAsync(false, cancellationToken);
+        var kinds = await categories.NamesAsync(DomainCodes.Execution, cancellationToken);
         // the cost is the app's own: quantity × unit cost when both are given, otherwise the total
         var items = input.Items.Select(i => new NewSiteExpenseRequest
         {
             Name = i.Name.Trim(), Quantity = i.Quantity, Unit = MoneyText.Clean(i.Unit), UnitCost = i.UnitCost,
             Amount = i.Amount, Supplier = MoneyText.Clean(i.Supplier), Note = MoneyText.Clean(i.Note),
-            Category = i.Category, SpentOn = i.SpentOn, Currency = currency, AccountLabelId = SiteExpenseText.LabelId(known, i.AccountLabel),
+            Category = SiteExpenseText.Category(kinds, i.Category), SpentOn = i.SpentOn, Currency = currency,
+            AccountLabelId = SiteExpenseText.LabelId(known, i.AccountLabel),
         }).ToList();
         var costs = items.Select(SiteExpenseText.CostOf).ToList();
         if (costs.Any(c => c <= 0))
@@ -315,7 +321,8 @@ public sealed record SiteExpenseStepInput : ProtonActionInput
 /// Changes or deletes a site expense, through PUT or DELETE once confirmed. Deleting can't be undone, so the user types
 /// its cost.
 /// </summary>
-public sealed class ProposeSiteExpenseStepTool(ISiteExpenseService siteExpenses, IAccountLabelService labels, IBillingSettingsService billing)
+public sealed class ProposeSiteExpenseStepTool(
+    ISiteExpenseService siteExpenses, IAccountLabelService labels, IBillingSettingsService billing, IExpenseCategoryService categories)
     : ProtonActionTool<SiteExpenseStepInput, SiteExpenseArgs>
 {
     public override string Name => "propose_site_expense_step";
@@ -350,11 +357,12 @@ public sealed class ProposeSiteExpenseStepTool(ISiteExpenseService siteExpenses,
         {
             case ProtonSiteExpenseStep.Update:
                 var m = input.Expense ?? throw new ProtonToolInputException("Say what changes on the expense.");
-                MoneyText.RequireTyped(context, m.UnitCost, m.Amount);
+                MoneyText.RequireGiven(context, m.UnitCost, m.Amount);
                 // The update replaces the whole expense, as the app's form sends it: start from the expense as it is, so
                 // a field the user didn't mention keeps its value instead of being cleared.
                 var before = SiteExpenseText.EntryOf(expense);
                 var known = await labels.ListAsync(false, cancellationToken);
+                var category = m.Category is null ? null : SiteExpenseText.Category(await categories.NamesAsync(DomainCodes.Execution, cancellationToken), m.Category);
                 var entry = before with
                 {
                     Currency = m.Currency is null ? before.Currency : SiteExpenseText.Currency(m.Currency),
@@ -369,7 +377,7 @@ public sealed class ProposeSiteExpenseStepTool(ISiteExpenseService siteExpenses,
                     UnitCost = m.UnitCost ?? before.UnitCost,
                     Supplier = m.Supplier is null ? before.Supplier : MoneyText.Clean(m.Supplier),
                     Note = m.Note is null ? before.Note : MoneyText.Clean(m.Note),
-                    Category = m.Category ?? before.Category,
+                    Category = category ?? before.Category,
                     SpentOn = m.SpentOn ?? before.SpentOn,
                 };
                 // a total given now counts; otherwise a lump-sum expense keeps its total, and quantity × unit cost works out the rest
@@ -490,6 +498,28 @@ internal static class SiteExpenseText
         => id is null ? "none" : labels.FirstOrDefault(l => l.Id == id)?.Name ?? "a label";
 
     /// <summary>
+    /// The category the user named, as the code the expense keeps: its code, or its name as the user said it; null when
+    /// they named none. Held to the service's own rule (<see cref="ExpenseCategoryRules.CheckKnown"/>) before the card is
+    /// made, so an unknown one is said now rather than refused once the user confirms.
+    /// </summary>
+    public static string? Category(IReadOnlyDictionary<string, string> categories, string? named)
+    {
+        if (MoneyText.Clean(named) is not { } wanted)
+        {
+            return null;
+        }
+
+        var code = categories.Keys.FirstOrDefault(c => c == wanted)
+            ?? categories.FirstOrDefault(c => string.Equals(c.Key, wanted, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(c.Value, wanted, StringComparison.OrdinalIgnoreCase)).Key
+            ?? wanted;
+        return ExpenseCategoryRules.CheckKnown(code, categories.Keys.ToList(), "category") is null
+            ? code
+            : throw new ProtonToolInputException(
+                $"There is no expense category called {wanted}. The categories are: {string.Join(", ", categories.Select(c => $"{c.Key} ({c.Value})"))}.");
+    }
+
+    /// <summary>
     /// A cost in another currency than USD counts only with an exchange rate in force on its day (exchange_rate_missing):
     /// said before the card is made, rather than refused once the user confirms it.
     /// </summary>
@@ -551,7 +581,7 @@ public sealed class ProposeSubmitLabourWeekTool(IProjectService projects, ILabou
     public override string Description =>
         "Propose reporting a site's ground labour for a week: workers and the day rate for each day worked, or, for a week " +
         "whose Saturday has come, the whole week as one sum with no crew. It replaces what was reported for that week. " +
-        "The user confirms by typing the week's total.";
+        "The user checks the week's total on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -569,7 +599,7 @@ public sealed class ProposeSubmitLabourWeekTool(IProjectService projects, ILabou
             throw new ProtonToolInputException("Give the week's days, or the week as one sum (lump_sum), not both.");
         }
 
-        MoneyText.RequireTyped(context, [input.LumpSum, .. days.Select(d => (decimal?)d.DailyPay)]);
+        MoneyText.RequireGiven(context, [input.LumpSum, .. days.Select(d => (decimal?)d.DailyPay)]);
         var current = await labour.GetWeekAsync(project.Id, input.WeekStart, cancellationToken);
         // the week's version as the card read it: the service refuses (409) if the week changed before Confirm
         var week = new SubmitLabourWeekRequest
@@ -633,7 +663,7 @@ public sealed class ProposeLabourDefaultsTool(IProjectService projects, ILabourS
         LabourDefaultsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var project = await projects.GetAsync(input.ProjectId, cancellationToken);
-        MoneyText.RequireTyped(context, input.DailyPay);
+        MoneyText.RequireGiven(context, input.DailyPay);
         var current = (await labour.GetDefaultsAsync(project.Id, cancellationToken)).Current;
         var defaults = new SetLabourDefaultsRequest { Workers = input.Workers, DailyPay = input.DailyPay };
         return (new LabourArgs(project.Id, null, null, defaults),

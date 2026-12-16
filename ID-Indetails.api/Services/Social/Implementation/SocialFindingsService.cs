@@ -21,7 +21,7 @@ public sealed class SocialFindingsService(ISocialAnalyticsWorkspaceService works
         return new SocialFindingsResponse(
             overview.From, overview.To, overview.Configured, overview.LastReadAt, overview.Stale,
             found.Select(f => new SocialFindingResponse(
-                f.Kind, f.Code, f.Platform, f.What, f.Why, f.Do, f.Figures.Select(x => new SocialFindingFigureResponse(x.Label, x.Value)).ToList(),
-                f.Sample, f.Confidence, f.Action, f.PostId, f.TargetId)).ToList());
+                f.Kind, f.Tone, f.Code, f.Platform, f.What, f.Why, f.Do, f.Figures.Select(x => new SocialFindingFigureResponse(x.Label, x.Value)).ToList(),
+                (f.Bars ?? []).Select(b => new SocialFindingBarResponse(b.Label, b.Value, b.Text)).ToList(), f.Sample, f.Confidence, f.Action, f.PostId, f.TargetId)).ToList());
     }
 }

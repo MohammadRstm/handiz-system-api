@@ -11,4 +11,7 @@ public interface IProtonMemoryRepository
 
     /// <summary>Removes one of the person's own memories; false when they have none with that id.</summary>
     Task<bool> DeleteAsync(long userId, long id, CancellationToken cancellationToken = default);
+
+    /// <summary>People's names by id, for who saved a company fact.</summary>
+    Task<IReadOnlyDictionary<long, string>> NamesAsync(IReadOnlyCollection<long> userIds, CancellationToken cancellationToken = default);
 }

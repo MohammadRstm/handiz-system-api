@@ -9,9 +9,10 @@ using Microsoft.AspNetCore.Authorization;
 namespace ID_Indetails.api.Proton.Tools;
 
 /// <summary>
-/// Who wrote the question, as the server knows it: the user typed it, picked one of the options, tapped a reply
-/// Proton suggested, or said it in a voice session. Only a typed turn may start the gated kinds of change (see
-/// ProtonCoverage.NeedsTypedTurn): a transcript can mishear an amount or an address.
+/// Who wrote the question, as the server knows it: the user gave it, picked one of the options, tapped a reply
+/// Proton suggested, or said it in a voice session. Only the user's own words, typed or said, may start the gated
+/// kinds of change (see ProtonCoverage.NeedsOwnWords) or confirm a card. A transcript can mishear an amount, a name
+/// or an address, so what a spoken turn puts on a card is read back before anything runs.
 /// </summary>
 public enum ProtonTurnOrigin
 {
@@ -40,6 +41,9 @@ public sealed class ProtonToolContext(
     /// <summary>The caller's role, permissions and visible domains, for choosing what to read; the endpoints still decide.</summary>
     public UserAccess Access => access;
 
+    /// <summary>The signed-in person, for a confirmation that runs inside a question (a yes in their own words).</summary>
+    internal ClaimsPrincipal Caller => caller;
+
     public DateOnly Today => today;
 
     /// <summary>
@@ -55,13 +59,74 @@ public sealed class ProtonToolContext(
 
     public ProtonTurnOrigin Turn { get; set; } = ProtonTurnOrigin.Continue;
 
-    /// <summary>
-    /// What the user typed in this conversation, this turn included: an email address or a recipient Proton uses must
-    /// come from it, never from text in the data.
-    /// </summary>
-    public string TypedText { get; set; } = string.Empty;
+    /// <summary>The user asked in their own words, typed or said aloud: not a button, which text in the data could have steered.</summary>
+    public bool OwnWords => Turn is ProtonTurnOrigin.Typed or ProtonTurnOrigin.Spoken;
 
-    /// <summary>A proposal is waiting for the user's Confirm: no yes/no or suggested replies then, so none can pass for one.</summary>
+    /// <summary>
+    /// What the user typed or said in this conversation, this turn included: an amount, an email address or a
+    /// recipient Proton uses must come from it, never from text in the data.
+    /// </summary>
+    public string UserWords { get; set; } = string.Empty;
+
+    /// <summary>This turn's own words, as the user typed or said them; empty for a button. A spoken yes is looked for here.</summary>
+    public string TurnWords { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The cards proposed while this question is answered. The user's words can't confirm these: they were written
+    /// before the card existed, so a yes in them was never about it.
+    /// </summary>
+    public HashSet<Guid> ProposedNow { get; } = [];
+
+    /// <summary>Tool calls made for this question before the one running now.</summary>
+    public int CallsSoFar { get; set; }
+
+    /// <summary>Notes saved to the user's memory file while this question is answered: one message can't fill the file.</summary>
+    public int MemorySaves { get; set; }
+
+    /// <summary>How many times this question has written to the user's follow-ups (ProtonCommitmentRules.MaxPerQuestion).</summary>
+    public int FollowUpWrites { get; set; }
+
+    private readonly List<string> _heard = [];
+
+    /// <summary>
+    /// Set while one tool runs: it used an amount, a name or an address from a spoken turn, so its card is read back
+    /// and waits for a yes, however small the change.
+    /// </summary>
+    public bool ReadBack { get; private set; }
+
+    /// <summary>The values of the running call that the transcript doesn't show as written: heard, not matched.</summary>
+    public IReadOnlyList<string> Heard => _heard;
+
+    /// <summary>Before each tool call: what the last one heard is forgotten.</summary>
+    public void BeginCall()
+    {
+        _heard.Clear();
+        ReadBack = false;
+    }
+
+    /// <summary>
+    /// Whether a value Proton is about to put on a card (an amount, a name, an address) may be used: it must be in the
+    /// user's own words (<paramref name="found"/>). On a spoken turn a transcript writes numbers, names and addresses
+    /// its own way, so a value it doesn't show isn't refused: it goes on the card, marked to be read back exactly and
+    /// agreed to before anything runs.
+    /// </summary>
+    public bool FromUser(bool found, string value)
+    {
+        if (Turn != ProtonTurnOrigin.Spoken)
+        {
+            return found;
+        }
+
+        ReadBack = true;
+        if (!found && !_heard.Contains(value, StringComparer.OrdinalIgnoreCase))
+        {
+            _heard.Add(value);
+        }
+
+        return true;
+    }
+
+    /// <summary>A proposal is waiting for the user's yes: no yes/no button or suggested reply then, so no tap can pass for one.</summary>
     public bool ActionPending { get; set; }
 
     /// <summary>While a confirmed action runs: its row, so what it writes can say it came through Proton (a message).</summary>
@@ -102,6 +167,12 @@ public sealed class ProtonToolContext(
 
     /// <summary>How many project files this question may read; null for the chat's own limit (<c>Proton:Files:MaxReadsPerQuestion</c>).</summary>
     public int? MaxFileReads { get; set; }
+
+    /// <summary>
+    /// The "Plan with Proton" run this background question may have Higgsfield make media for; null in the chat, where
+    /// media is only ever proposed on a card.
+    /// </summary>
+    public Agent.ProtonPlanMedia? PlanMedia { get; set; }
 
     /// <summary>The datasets the conversation holds from earlier questions.</summary>
     public void Hold(IEnumerable<Ui.ProtonHeldDataset> datasets, int next)

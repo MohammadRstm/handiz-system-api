@@ -9,6 +9,7 @@ What signed-in people see about themselves. These endpoints only ever return the
 | Method and path | Needs | Purpose |
 |---|---|---|
 | `GET /api/me/requirements` | `requirement:view` | The caller's open requirements, soonest deadline first. In both domains: it is the whole of an Execution employee's My work page |
+| `GET /api/me/handed-out?domain=&days=14` | `requirement:manage` | The work the caller handed out: the requirements they added and assigned to someone else, on active and on-hold projects, late first, then due soon (within 7 days), the rest open, then those done in the last `days` (1 to 90) with who ticked them. One business (`design`, `execution`) or all they see. Their own only; the Handed out page (Overview › Handed out) and Proton's `read_handed_out_work` |
 
 Rules (`Business/Requirements/MyRequirements.cs`):
 

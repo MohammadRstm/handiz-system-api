@@ -155,8 +155,8 @@ public sealed record DeactivateInput : ProtonActionInput
 
 /// <summary>
 /// Deactivates someone, through POST /api/employees/{id}/deactivate once confirmed: their sign-in is blocked, every
-/// session ends, and their employment ends on their last working day. Their history is kept. The user types the
-/// person's name to confirm.
+/// session ends, and their employment ends on their last working day. Their history is kept. The user checks the
+/// person's name on the card to confirm.
 /// </summary>
 public sealed class ProposeDeactivateEmployeeTool(IEmployeeService employees) : ProtonActionTool<DeactivateInput, AccessArgs>
 {
@@ -164,7 +164,7 @@ public sealed class ProposeDeactivateEmployeeTool(IEmployeeService employees) : 
 
     public override string Description =>
         "Propose deactivating someone who is leaving: they can't sign in from then on and their employment ends on their " +
-        "last working day; their history is kept. The user confirms by typing the person's name.";
+        "last working day; their history is kept. The user checks the person's name on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

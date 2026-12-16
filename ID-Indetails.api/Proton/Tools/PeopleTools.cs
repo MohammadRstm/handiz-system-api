@@ -2,12 +2,15 @@ using System.ComponentModel;
 using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
+using ID_Indetails.api.DTO.Request.Employees;
+using ID_Indetails.api.DTO.Request.Payroll;
 using ID_Indetails.api.DTO.Request.WorkEntries;
 using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
+using ID_Indetails.api.Services.Payroll.Abstraction;
 using ID_Indetails.api.Services.Teams.Abstraction;
 using ID_Indetails.api.Services.WorkEntries.Abstraction;
 using ID_Indetails.api.Services.WorkEntries.Implementation;
@@ -183,7 +186,9 @@ public sealed record PersonActivityRow(
     decimal ThisQuarterHours,
     decimal OvertimeHoursThisMonth,
     DateTime? LastLoggedAt,
-    ProtonNamed? FocusProject);
+    ProtonNamed? FocusProject,
+    bool Online,
+    DateTime? LastSeenAt);
 
 public sealed record PeopleActivity(int Total, int Shown, IReadOnlyList<PersonActivityRow> People);
 
@@ -194,7 +199,8 @@ public sealed class ListPeopleActivityTool(IWorkInsightsService insights, IClock
 
     public override string Description =>
         "Design people and their recent logging: hours this week, last 30 days and this quarter, when they last " +
-        "logged, and their main project of the last two weeks. Use it for 'who hasn't logged recently' and workloads.";
+        "logged, their main project of the last two weeks, and whether they are online now and when they were last " +
+        "seen in the app. Use it for 'who hasn't logged recently' and workloads.";
 
     public override string? OnlyInDomain => DomainCodes.Design;
 
@@ -229,7 +235,7 @@ public sealed class ListPeopleActivityTool(IWorkInsightsService insights, IClock
                 p.Id, p.Name, p.Position, p.TeamName, p.Role, p.Status,
                 ProtonText.Hours(p.WeekMinutes), ProtonText.Hours(p.MinutesLast30Days), ProtonText.Hours(p.QuarterMinutes),
                 ProtonText.Hours(p.OvertimeMinutesThisMonth), p.LastStartedAt,
-                p.Focus is { } f ? new ProtonNamed(f.ProjectId, f.Title) : null))
+                p.Focus is { } f ? new ProtonNamed(f.ProjectId, f.Title) : null, p.Online, p.LastSeenAt))
             .ToList();
         return new ProtonToolOutput(
             new PeopleActivity(matching.Count, rows.Count, rows),
@@ -252,4 +258,122 @@ public sealed class ListTeamsTool(ITeamService teams) : ProtonTool<NoTeamsInput>
 
     protected override async Task<ProtonToolOutput> RunAsync(NoTeamsInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => ProtonToolOutput.Of((await teams.ListAsync(cancellationToken)).Select(t => new TeamRow(t.Id, t.Name, t.Domain, t.MemberCount)).ToList());
+}
+
+public sealed record ListPeopleInput
+{
+    [Description("Name, email or position words; every word must match.")]
+    public string? Search { get; init; }
+
+    [Description("invited (not signed up yet), active or deactivated (left). Leave out for invited and active people.")]
+    public UserStatus? Status { get; init; }
+
+    [Description("super_admin, admin, employee or staff (support staff, who have no account).")]
+    public string? Role { get; init; }
+
+    [Description("Their home business: design, execution, website, social, talent or lead_search.")]
+    public string? Domain { get; init; }
+
+    [Description("A department's id, from list_teams.")]
+    public long? TeamId { get; init; }
+
+    [Description("The page of 50, from 1. Default 1.")]
+    public int? Page { get; init; }
+}
+
+/// <param name="SignInEnded">A super admin ended their sessions; they can't sign in until it is restored.</param>
+public sealed record PersonListRow(
+    long Id,
+    string Name,
+    string Role,
+    string? Domain,
+    string? Team,
+    string? Position,
+    UserStatus Status,
+    DateOnly? JoinedOn,
+    DateOnly? LeftOn,
+    bool Online,
+    DateTime? LastSeenAt,
+    bool SignInEnded);
+
+/// <summary>
+/// The people of the user's businesses, as GET /api/employees returns them (employee:view): filtered by status, role,
+/// business or department, never with their pay.
+/// </summary>
+public sealed class ListPeopleTool(IEmployeeService employees) : ProtonTool<ListPeopleInput>
+{
+    public const int PageSize = 50;
+
+    public override string Name => "list_people";
+
+    public override string Description =>
+        "The people of the businesses the user sees, 50 a page: name, role, business, department, position, status " +
+        "(invited, active, deactivated), when they joined or left, whether they are online and when they were last " +
+        "seen. Filter by status (deactivated for who left), role (staff for support staff), business, department or " +
+        "name. Never their pay.";
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<EmployeesController>(nameof(EmployeesController.List));
+
+    protected override async Task<ProtonToolOutput> RunAsync(ListPeopleInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var query = new EmployeeListQuery
+        {
+            Search = string.IsNullOrWhiteSpace(input.Search) ? null : input.Search.Trim(),
+            Status = input.Status,
+            Role = string.IsNullOrWhiteSpace(input.Role) ? null : input.Role.Trim().ToLowerInvariant(),
+            Domain = string.IsNullOrWhiteSpace(input.Domain) ? null : input.Domain.Trim().ToLowerInvariant(),
+            TeamId = input.TeamId,
+            Page = input.Page ?? 1,
+            PageSize = PageSize,
+        };
+        await context.ValidateAsync(query, cancellationToken);
+        var page = await employees.ListAsync(query, cancellationToken);
+        var rows = page.Items.Select(p => new PersonListRow(
+                p.Id, $"{p.FirstName} {p.LastName}".Trim() is { Length: > 0 } name ? name : p.Email, p.Role, p.Domain, p.Team?.Name, p.Position, p.Status, p.JoinedOn, p.LeftOn, p.Online, p.LastSeenAt,
+                p.SessionsRevokedAt is not null))
+            .ToList();
+        return new ProtonToolOutput(
+            new { page = query.Page, total = page.TotalCount, more = query.Page * PageSize < page.TotalCount, people = rows },
+            rows.Select(r => new ProtonRef(ProtonRefType.Person, r.Id, r.Name, r.Domain)).ToList());
+    }
+}
+
+public sealed record PersonOvertimeInput
+{
+    public required long UserId { get; init; }
+
+    [Description("The month, YYYY-MM. Leave out for this month.")]
+    public string? Month { get; init; }
+}
+
+public sealed record OvertimeDayRow(DateOnly Day, bool DayOff, int OvertimeMinutes, int Entries);
+
+/// <param name="InProgress">The month isn't over yet.</param>
+public sealed record PersonOvertimeRow(long UserId, DateOnly Month, bool InProgress, int OvertimeMinutes, int Entries, IReadOnlyList<OvertimeDayRow> Days);
+
+/// <summary>
+/// One person's overtime in a month, day by day, as GET /api/employees/{id}/overtime returns it (work_entry:view_all):
+/// the minutes only, never which of it is paid. Design only.
+/// </summary>
+public sealed class GetPersonOvertimeTool(IMyTimeService myTime) : ProtonTool<PersonOvertimeInput>
+{
+    public override string Name => "get_person_overtime";
+
+    public override string Description =>
+        "One person's overtime in a month (this month by default), day by day: the minutes of overtime, whether the day " +
+        "was a day off, and how many entries. Minutes only, never what is paid. Design only.";
+
+    public override string? OnlyInDomain => DomainCodes.Design;
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<EmployeeWorkController>(nameof(EmployeeWorkController.Overtime));
+
+    protected override async Task<ProtonToolOutput> RunAsync(PersonOvertimeInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var query = new SalaryMonthQuery { Month = string.IsNullOrWhiteSpace(input.Month) ? null : input.Month.Trim() };
+        await context.ValidateAsync(query, cancellationToken);
+        var o = await myTime.OvertimeForPersonAsync(input.UserId, query, cancellationToken);
+        return ProtonToolOutput.Of(new PersonOvertimeRow(
+            input.UserId, o.Month, o.InProgress, o.OvertimeMinutes, o.Entries,
+            o.Days.Select(d => new OvertimeDayRow(d.Date, d.DayOff, d.OvertimeMinutes, d.Entries.Count)).ToList()));
+    }
 }

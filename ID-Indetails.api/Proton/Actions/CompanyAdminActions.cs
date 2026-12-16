@@ -1,8 +1,10 @@
 using System.ComponentModel;
+using ID_Indetails.api.Business.Social;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Company;
 using ID_Indetails.api.DTO.Request.Proton;
+using ID_Indetails.api.DTO.Request.Social;
 using ID_Indetails.api.DTO.Response.Company;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
@@ -10,6 +12,7 @@ using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Proton.Usage;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
+using ID_Indetails.api.Services.Social.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
 
@@ -17,6 +20,7 @@ public enum ProtonCompanySwitch
 {
     ReplySuggestions,
     ProjectFiles,
+    VoiceTranscripts,
 }
 
 /// <param name="Before">The switch when proposed: if it changed since, the change is refused.</param>
@@ -24,16 +28,16 @@ public sealed record CompanyProtonArgs(ProtonCompanySwitch Setting, CompanyProto
 
 public sealed record CompanyProtonInput : ProtonActionInput
 {
-    [Description("reply_suggestions (Proton suggests replies in the discussions with clients, for everyone) or project_files (Proton may read project files).")]
+    [Description("reply_suggestions (Proton suggests replies in the discussions with clients, for everyone), project_files (Proton may read project files and look at photos), or voice_transcripts (daily logs' voice notes are written out in words by OpenAI).")]
     public required ProtonCompanySwitch Setting { get; init; }
 
     public required bool Enabled { get; init; }
 }
 
 /// <summary>
-/// Switches one of Proton's company-wide settings, through PUT /api/company/proton-suggestions or /proton-files once
-/// confirmed. Reading project files sends their content to Anthropic, Proton's model provider. The company's name is
-/// typed to confirm.
+/// Switches one of Proton's company-wide settings, through PUT /api/company/proton-suggestions, /proton-files or
+/// /voice-transcripts once confirmed. Reading project files sends their content to Anthropic, Proton's model provider;
+/// writing voice notes out sends the recordings to OpenAI. The company's name is shown on the card to check.
 /// </summary>
 public sealed class ProposeCompanyProtonTool(ICompanySettingsService settings, IEmployeeService employees)
     : ProtonActionTool<CompanyProtonInput, CompanyProtonArgs>
@@ -42,8 +46,9 @@ public sealed class ProposeCompanyProtonTool(ICompanySettingsService settings, I
 
     public override string Description =>
         "Propose switching one of Proton's own company-wide settings: whether it suggests replies in the discussions with " +
-        "clients for everyone, or whether it may read project files (which sends their content to Anthropic, its model " +
-        "provider). The user confirms by typing the company's name.";
+        "clients for everyone, whether it may read project files and look at photos (which sends their content to Anthropic, " +
+        "its model provider), or whether daily logs' voice notes are written out in words (which sends the recordings to " +
+        "OpenAI). The user checks the company's name on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -55,18 +60,15 @@ public sealed class ProposeCompanyProtonTool(ICompanySettingsService settings, I
     {
         var current = await settings.GetAsync(cancellationToken);
         var before = CompanyAdminText.Switch(current, input.Setting);
-        var files = input.Setting == ProtonCompanySwitch.ProjectFiles;
+        var (name, title, label, note) = Wording(input.Setting);
         if (before == input.Enabled)
         {
-            throw new ProtonToolInputException($"{(files ? "Reading project files" : "Reply suggestions")} is already {SettingsText.OnOff(before).ToLowerInvariant()} for the company.");
+            throw new ProtonToolInputException($"{name} is already {SettingsText.OnOff(before).ToLowerInvariant()} for the company.");
         }
 
-        var note = files
-            ? "Reading a project file sends its content to Anthropic, Proton's model provider. It applies to everyone who asks Proton about a project."
-            : "Proton suggests replies in the discussions with clients for everyone; each person can still turn it off for themselves.";
         return (new CompanyProtonArgs(input.Setting, new CompanyProtonSwitchRequest { Enabled = input.Enabled }, before),
-            new ProtonPreview(files ? "Change whether Proton reads project files" : "Change Proton's reply suggestions",
-                [new ProtonChange(files ? "Proton reads project files" : "Proton's reply suggestions (company-wide)", SettingsText.OnOff(before), SettingsText.OnOff(input.Enabled))],
+            new ProtonPreview(title,
+                [new ProtonChange(label, SettingsText.OnOff(before), SettingsText.OnOff(input.Enabled))],
                 note, Confirm: ProtonConfirm.Typed, Phrase: CompanyAdminText.Phrase(current), Area: "company",
                 Reach: await SettingsText.ReachAsync(employees, null, cancellationToken)),
             null);
@@ -81,34 +83,42 @@ public sealed class ProposeCompanyProtonTool(ICompanySettingsService settings, I
             throw new BusinessRuleException(ErrorCodes.ProtonActionStale, "The company's setting changed since Proton proposed this. Ask again.");
         }
 
-        var files = args.Setting == ProtonCompanySwitch.ProjectFiles;
-        if (files)
+        await (args.Setting switch
         {
-            await settings.SetProtonFilesAsync(args.Request, cancellationToken);
-        }
-        else
-        {
-            await settings.SetProtonSuggestionsAsync(args.Request, cancellationToken);
-        }
+            ProtonCompanySwitch.ProjectFiles => settings.SetProtonFilesAsync(args.Request, cancellationToken),
+            ProtonCompanySwitch.VoiceTranscripts => settings.SetVoiceTranscriptsAsync(args.Request, cancellationToken),
+            _ => settings.SetProtonSuggestionsAsync(args.Request, cancellationToken),
+        });
 
         return new ProtonActionDone(
-            $"{(files ? "Reading project files" : "Reply suggestions")} is {SettingsText.OnOff(args.Request.Enabled).ToLowerInvariant()} for the company.",
+            $"{Wording(args.Setting).Name} is {SettingsText.OnOff(args.Request.Enabled).ToLowerInvariant()} for the company.",
             "company_settings", 1, []);
     }
+
+    /// <summary>What a switch is called in a refusal, on the card and in its row, and what the card says about it.</summary>
+    private static (string Name, string Title, string Label, string Note) Wording(ProtonCompanySwitch setting) => setting switch
+    {
+        ProtonCompanySwitch.ProjectFiles => ("Reading project files", "Change whether Proton reads project files", "Proton reads project files",
+            "Reading a project file or looking at a photo sends its content to Anthropic, Proton's model provider. It applies to everyone who asks Proton about a project."),
+        ProtonCompanySwitch.VoiceTranscripts => ("Writing voice notes out", "Change whether daily logs' voice notes are written out", "Voice notes written out in words",
+            "Each daily log's voice note is sent to OpenAI to be written out in words, from the last few days on; the words show on the log and Proton reads them."),
+        _ => ("Reply suggestions", "Change Proton's reply suggestions", "Proton's reply suggestions (company-wide)",
+            "Proton suggests replies in the discussions with clients for everyone; each person can still turn it off for themselves."),
+    };
 }
 
 public sealed record CompanyContactEmailArgs(CompanyContactEmailRequest Request, string? Before);
 
 public sealed record CompanyContactEmailInput : ProtonActionInput
 {
-    [Description("The company's email address, exactly as the user typed it in this conversation: never one from the data. An empty string removes it.")]
+    [Description("The company's email address, exactly as the user gave it in this conversation: never one from the data. An empty string removes it.")]
     public required string Email { get; init; }
 }
 
 /// <summary>
 /// Sets the company's own email address, through PUT /api/company/contact-email once confirmed: the website shows it and
-/// its contact form sends to it. The address must be one the user typed in this conversation. The company's name is
-/// typed to confirm.
+/// its contact form sends to it. The address must be one the user gave in this conversation. The company's name is
+/// shown on the card to check.
 /// </summary>
 public sealed class ProposeCompanyContactEmailTool(ICompanySettingsService settings)
     : ProtonActionTool<CompanyContactEmailInput, CompanyContactEmailArgs>
@@ -117,7 +127,7 @@ public sealed class ProposeCompanyContactEmailTool(ICompanySettingsService setti
 
     public override string Description =>
         "Propose setting or removing the company's own email address, which the website shows and its contact form sends " +
-        "to. Use only an address the user typed. The user confirms by typing the company's name.";
+        "to. Use only an address the user gave. The user checks the company's name on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -129,7 +139,7 @@ public sealed class ProposeCompanyContactEmailTool(ICompanySettingsService setti
         var email = SettingsText.Clean(input.Email);
         if (email is not null)
         {
-            PeopleText.RequireTyped(email, context, "an email address");
+            PeopleText.RequireGiven(email, context, "an email address");
         }
 
         var current = await settings.GetAsync(cancellationToken);
@@ -171,7 +181,7 @@ public sealed class ProposeRemoveCompanyLogoTool(ICompanySettingsService setting
 
     public override string Description =>
         "Propose removing the company's logo (a new one needs a picture from a device: open the company settings for " +
-        "that). The user confirms by typing the company's name.";
+        "that). The user checks the company's name on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -201,6 +211,125 @@ public sealed class ProposeRemoveCompanyLogoTool(ICompanySettingsService setting
         await settings.RemoveLogoAsync(cancellationToken);
         return new ProtonActionDone("Removed the company logo.", "company_settings", 1, []);
     }
+}
+
+public enum ProtonBrandingStep
+{
+    Look,
+    RemoveSignInPicture,
+    RemoveBackgroundMark,
+}
+
+/// <param name="Before">The look as proposed (<see cref="BrandingText.Signature"/>): if it changed since, the change is refused.</param>
+public sealed record BrandingArgs(ProtonBrandingStep Step, string Before, CompanyBrandingRequest? Look);
+
+public sealed record BrandingInput : ProtonActionInput
+{
+    [Description("look (the app's colours and Proton's orb), remove_sign_in_picture, or remove_background_mark. A new picture needs an upload from a device: open the company settings for that.")]
+    public required ProtonBrandingStep Step { get; init; }
+
+    [Description("look: default (the house teal) or monochrome (black and white). Leave out to keep the current one.")]
+    public BrandTheme? Theme { get; init; }
+
+    [Description("look: colour (violet to pink) or greyscale. Leave out to keep the current one.")]
+    public OrbStyle? OrbStyle { get; init; }
+}
+
+/// <summary>
+/// The company's look without an upload, through PUT /api/company/branding (theme and orb) or DELETE
+/// /api/company/sign-in-picture and /background-mark once confirmed. Everyone sees the change at once.
+/// </summary>
+public sealed class ProposeCompanyBrandingTool(ICompanySettingsService settings) : ProtonActionTool<BrandingInput, BrandingArgs>
+{
+    public override string Name => "propose_company_branding";
+
+    public override string Description =>
+        "Propose a change to the app's look for everyone: the theme (default teal or monochrome) and Proton's orb " +
+        "(colour or greyscale), or removing the sign-in picture or the home page's background mark. New pictures and " +
+        "the logo need an upload: open the company settings for those.";
+
+    public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
+
+    // the look and removing either picture share one policy
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<CompanyController>(nameof(CompanyController.UpdateBranding));
+
+    protected override async Task<(BrandingArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
+        BrandingInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var current = await settings.GetAsync(cancellationToken);
+        var look = current.Branding;
+        var before = BrandingText.Signature(look);
+        switch (input.Step)
+        {
+            case ProtonBrandingStep.RemoveSignInPicture:
+                if (look.SignInPictureFileId is null)
+                {
+                    throw new ProtonToolInputException("There is no sign-in picture.");
+                }
+
+                return (new BrandingArgs(input.Step, before, null),
+                    new ProtonPreview("Remove the sign-in picture", [new ProtonChange("Sign-in picture", "set", "removed")],
+                        "The sign-in page shows the plain form until a new picture is uploaded.",
+                        Confirm: ProtonConfirm.Typed, Phrase: CompanyAdminText.Phrase(current), Area: "company", Irreversible: true),
+                    null);
+            case ProtonBrandingStep.RemoveBackgroundMark:
+                if (look.BackgroundMarkFileId is null)
+                {
+                    throw new ProtonToolInputException("There is no background mark.");
+                }
+
+                return (new BrandingArgs(input.Step, before, null),
+                    new ProtonPreview("Remove the background mark", [new ProtonChange("Background mark", "set", "removed")],
+                        "The home page shows the company's own mark behind it again until a new one is uploaded.",
+                        Confirm: ProtonConfirm.Typed, Phrase: CompanyAdminText.Phrase(current), Area: "company", Irreversible: true),
+                    null);
+        }
+
+        var request = new CompanyBrandingRequest { Theme = input.Theme ?? look.Theme, OrbStyle = input.OrbStyle ?? look.OrbStyle };
+        var changes = new List<ProtonChange>();
+        SettingsText.Compare(changes, "Theme", BrandingText.Theme(look.Theme), BrandingText.Theme(request.Theme));
+        SettingsText.Compare(changes, "Proton's orb", BrandingText.Orb(look.OrbStyle), BrandingText.Orb(request.OrbStyle));
+        if (changes.Count == 0)
+        {
+            throw new ProtonToolInputException("Nothing would change: say which theme or orb the user wants.");
+        }
+
+        return (new BrandingArgs(input.Step, before, request),
+            new ProtonPreview("Change the app's look", changes, "Everyone sees it at once; it can be changed back the same way.", Area: "company"),
+            null);
+    }
+
+    protected override object? RequestOf(BrandingArgs args) => args.Look;
+
+    protected override async Task<ProtonActionDone> ExecuteAsync(BrandingArgs args, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        if (BrandingText.Signature((await settings.GetAsync(cancellationToken)).Branding) != args.Before)
+        {
+            throw new BusinessRuleException(ErrorCodes.ProtonActionStale, "The company's look changed since Proton proposed this. Ask again.");
+        }
+
+        switch (args.Step)
+        {
+            case ProtonBrandingStep.RemoveSignInPicture:
+                await settings.SetSignInPictureAsync(null, cancellationToken);
+                return new ProtonActionDone("Removed the sign-in picture.", "company_settings", 1, []);
+            case ProtonBrandingStep.RemoveBackgroundMark:
+                await settings.SetBackgroundMarkAsync(null, cancellationToken);
+                return new ProtonActionDone("Removed the background mark.", "company_settings", 1, []);
+            default:
+                await settings.SetBrandingAsync(args.Look!, cancellationToken);
+                return new ProtonActionDone("Changed the app's look.", "company_settings", 1, []);
+        }
+    }
+}
+
+internal static class BrandingText
+{
+    public static string Signature(BrandLookResponse look) => $"{look.Theme}|{look.OrbStyle}|{look.SignInPictureFileId}|{look.BackgroundMarkFileId}";
+
+    public static string Theme(BrandTheme theme) => theme == BrandTheme.Monochrome ? "Monochrome" : "Default (teal)";
+
+    public static string Orb(OrbStyle orb) => orb == OrbStyle.Greyscale ? "Greyscale" : "Colour";
 }
 
 public enum ProtonLabelStep
@@ -233,7 +362,7 @@ public sealed record AccountLabelInput : ProtonActionInput
 
 /// <summary>
 /// The company's account labels (what payments and expenses are filed under), through the account-label endpoints once
-/// confirmed. Labels are found by name. Renaming, archiving and deleting need the label's name typed; adding, restoring
+/// confirmed. Labels are found by name. Renaming, archiving and deleting need the label's name shown on the card to check; adding, restoring
 /// and ordering need the second step.
 /// </summary>
 public sealed class ProposeAccountLabelTool(IAccountLabelService labels) : ProtonActionTool<AccountLabelInput, AccountLabelArgs>
@@ -244,7 +373,7 @@ public sealed class ProposeAccountLabelTool(IAccountLabelService labels) : Proto
         "Propose a change to the company's account labels (what payments and site expenses are filed under): add one, " +
         "rename it, archive it (it can no longer be picked; what already carries it keeps it), restore it, reorder the " +
         "pick list, or delete one nothing is filed under (a label in use is archived instead). Labels are named, not numbered. " +
-        "Renaming, archiving and deleting are confirmed by typing the label's name.";
+        "Renaming, archiving and deleting are confirmed on a card that shows the label's name.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -380,7 +509,7 @@ public sealed record ProtonTopUpArgs(TopUpProtonBudgetRequest Request);
 
 public sealed record ProtonTopUpInput : ProtonActionInput
 {
-    [Description("US dollars to add to this month's Proton budget, exactly as the user typed it (at most 10,000).")]
+    [Description("US dollars to add to this month's Proton budget, exactly as the user gave it (at most 10,000).")]
     public required decimal AmountUsd { get; init; }
 
     [Description("A short note kept with the top-up, such as why.")]
@@ -389,7 +518,7 @@ public sealed record ProtonTopUpInput : ProtonActionInput
 
 /// <summary>
 /// Adds to this month's Proton budget, through POST /api/proton/budget/top-ups once confirmed. It is kept, never edited or
-/// taken back. The amount must be one the user typed in this conversation, and is typed again to confirm.
+/// taken back. The amount must be one the user gave in this conversation, and is shown on the card to check.
 /// </summary>
 public sealed class ProposeProtonTopUpTool(ProtonUsageService usage) : ProtonActionTool<ProtonTopUpInput, ProtonTopUpArgs>
 {
@@ -397,7 +526,7 @@ public sealed class ProposeProtonTopUpTool(ProtonUsageService usage) : ProtonAct
 
     public override string Description =>
         "Propose adding to this month's Proton budget (what Proton may spend on its model), in US dollars. It is kept and " +
-        "can't be taken back. Use only an amount the user typed. The user confirms by typing the amount.";
+        "can't be taken back. Use only an amount the user gave. The user checks the amount on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -406,7 +535,7 @@ public sealed class ProposeProtonTopUpTool(ProtonUsageService usage) : ProtonAct
     protected override async Task<(ProtonTopUpArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
         ProtonTopUpInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        MoneyText.RequireTyped(context, input.AmountUsd);
+        MoneyText.RequireGiven(context, input.AmountUsd);
         var budget = await usage.BudgetAsync(cancellationToken);
         var request = new TopUpProtonBudgetRequest { AmountUsd = input.AmountUsd, Note = SettingsText.Clean(input.Note ?? string.Empty) };
         var changes = new List<ProtonChange>
@@ -437,13 +566,83 @@ public sealed class ProposeProtonTopUpTool(ProtonUsageService usage) : ProtonAct
     }
 }
 
+public sealed record HiggsfieldCapArgs(SetHiggsfieldCapRequest Request);
+
+public sealed record HiggsfieldCapInput : ProtonActionInput
+{
+    [Description("The most Higgsfield may spend in a month, in US dollars, exactly as the user gave it (0 to 10,000). 0 stops anything new being made.")]
+    public required decimal AmountUsd { get; init; }
+
+    [Description("A short note kept with the cap, such as why.")]
+    public string? Note { get; init; }
+}
+
+/// <summary>
+/// Sets Higgsfield's monthly cap from this month on, through POST /api/social/generations/budget/caps once confirmed. It
+/// is kept, and can be set again. The amount must be one the user gave in this conversation, and is shown on the card to check.
+/// </summary>
+public sealed class ProposeHiggsfieldCapTool(ISocialGenerationService generations) : ProtonActionTool<HiggsfieldCapInput, HiggsfieldCapArgs>
+{
+    public override string Name => "propose_higgsfield_cap";
+
+    public override string Description =>
+        "Propose a new monthly cap for Higgsfield (what making media for social posts may spend in a month), in US dollars, " +
+        "from this month on. Jobs already being made go on; new ones past the cap are refused. Use only an amount the user " +
+        "gave. The user checks the amount on the card before confirming.";
+
+    public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<SocialGenerationsController>(nameof(SocialGenerationsController.SetCap));
+
+    protected override async Task<(HiggsfieldCapArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
+        HiggsfieldCapInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        MoneyText.RequireGiven(context, input.AmountUsd);
+        var budget = await generations.BudgetAsync(cancellationToken);
+        var request = new SetHiggsfieldCapRequest { AmountUsd = input.AmountUsd, Note = SettingsText.Clean(input.Note ?? string.Empty) };
+        var changes = new List<ProtonChange>
+        {
+            new($"Monthly cap from {OverheadText.Month(budget.Month)}", MoneyText.Amount(budget.CapUsd, "USD"), MoneyText.Amount(request.AmountUsd, "USD")),
+            new("Used this month", null, MoneyText.Amount(budget.UsedUsd, "USD")),
+            new("Left this month", MoneyText.Amount(budget.RemainingUsd, "USD"),
+                MoneyText.Amount(SocialGenerationSpending.Remaining(budget.UsedUsd, request.AmountUsd), "USD")),
+        };
+        if (request.Note is not null)
+        {
+            changes.Add(new ProtonChange("Note", null, request.Note));
+        }
+
+        return (new HiggsfieldCapArgs(request),
+            new ProtonPreview("Change Higgsfield's monthly cap", changes,
+                request.AmountUsd < budget.UsedUsd
+                    ? "It applies from this month on. This month has already used more, so nothing new can be made until next month; jobs being made go on."
+                    : "It applies from this month on and is kept with who set it. It can be set again; jobs being made go on.",
+                Confirm: ProtonConfirm.Typed, Phrase: MoneyText.Phrase(request.AmountUsd), Area: "company"),
+            null);
+    }
+
+    protected override object RequestOf(HiggsfieldCapArgs args) => args.Request;
+
+    protected override async Task<ProtonActionDone> ExecuteAsync(HiggsfieldCapArgs args, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var budget = await generations.SetCapAsync(context.Access.UserId, args.Request, cancellationToken);
+        return new ProtonActionDone(
+            $"Higgsfield's monthly cap is now {MoneyText.Amount(budget.CapUsd, "USD")}, from {OverheadText.Month(budget.Month)}.",
+            "higgsfield_cap", budget.Cap?.Id ?? 0, []);
+    }
+}
+
 internal static class CompanyAdminText
 {
-    /// <summary>What the user types to confirm a company-wide change: the company's name (its default one until it is set up).</summary>
+    /// <summary>What the user checks to confirm a company-wide change on the card: the company's name (its default one until it is set up).</summary>
     public static string Phrase(CompanySettingsResponse settings) => string.IsNullOrWhiteSpace(settings.Name) ? "company" : settings.Name;
 
-    public static bool Switch(CompanySettingsResponse settings, ProtonCompanySwitch setting)
-        => setting == ProtonCompanySwitch.ProjectFiles ? settings.ProtonReadsFiles : settings.ProtonReplySuggestions;
+    public static bool Switch(CompanySettingsResponse settings, ProtonCompanySwitch setting) => setting switch
+    {
+        ProtonCompanySwitch.ProjectFiles => settings.ProtonReadsFiles,
+        ProtonCompanySwitch.VoiceTranscripts => settings.VoiceTranscripts,
+        _ => settings.ProtonReplySuggestions,
+    };
 
     /// <summary>The labels and their order: if any of it differs at Confirm, a label changed since the card.</summary>
     public static string Signature(IEnumerable<AccountLabelResponse> labels)

@@ -20,7 +20,7 @@ public class DatabaseModelTests
     {
         var tables = Model.GetEntityTypes().Select(e => e.GetTableName()!).ToList();
 
-        tables.Count.ShouldBe(153);
+        tables.Count.ShouldBe(159);
         tables.ShouldAllBe(t => t == t.ToLowerInvariant() && !t.Contains(' '));
     }
 
@@ -59,6 +59,8 @@ public class DatabaseModelTests
             "lead_evidence", "lead_hits",
             // a job's requirements are part of it, and a person's applications go with them when they are deleted
             "job_requirements", "job_applications",
+            // a daily log's photos are part of it (the files stay until cleanup finds them unused)
+            "site_log_photos",
         };
 
         var cascading = Model.GetEntityTypes()

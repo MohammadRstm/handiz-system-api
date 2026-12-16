@@ -138,6 +138,15 @@ public sealed class SocialNotifier(INotificationSender sender, ILiveUpdates live
             [run.StartedById],
             cancellationToken);
 
+    /// <summary>Something asked of Higgsfield ended: whoever asked is told how, never what it cost.</summary>
+    public Task GenerationEndedAsync(SocialGeneration generation, string sourceName, CancellationToken cancellationToken)
+        => sender.SendAsync(
+            new NotificationDraft(
+                NotificationKinds.SocialGenerationDone, null, DomainCodes.Social, null, "social_generation", generation.Id,
+                new { status = SnakeCaseEnum.ToDb(generation.Status), kind = SnakeCaseEnum.ToDb(generation.Kind), name = sourceName }),
+            [generation.RequestedById],
+            cancellationToken);
+
     /// <summary>The connection to Meta needs attention: whoever publishes is told, once per <paramref name="key"/>.</summary>
     public async Task ConnectionAsync(int problems, string key, CancellationToken cancellationToken)
         => await sender.SendOnceAsync(

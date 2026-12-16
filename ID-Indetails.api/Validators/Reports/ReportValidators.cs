@@ -37,3 +37,12 @@ public sealed class OverviewQueryValidator : AbstractValidator<OverviewQuery>
         RuleFor(x => x.To).Null().When(x => x.Period != OverviewPeriod.Custom).WithMessage("Only a custom period takes dates.");
     }
 }
+
+public sealed class WorkloadQueryValidator : AbstractValidator<WorkloadQuery>
+{
+    public WorkloadQueryValidator()
+    {
+        RuleFor(x => x.TeamId).GreaterThan(0).When(x => x.TeamId is not null).WithMessage("Choose a department.");
+        RuleFor(x => x.UserId).GreaterThan(0).When(x => x.UserId is not null).WithMessage("Choose a person.");
+    }
+}

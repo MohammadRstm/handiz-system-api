@@ -30,6 +30,9 @@ services:
       Social__Meta__PageId: "100000000000002"
       Social__Ads__Enabled: "true"
       Social__Ads__AdAccountId: "100000000000003"
+      # Higgsfield, when its key is in the .env, downloads the pictures it is sent through the local store's signed
+      # links, which need the demo's public address in front of them (docs/demo.md, "Higgsfield").
+      Social__Publishing__PublicBaseUrl: https://${PUBLIC_DOMAIN:?}
     volumes:
       - portal_content:/app/App_Data/portal-content
       # the reset's request and progress, apart from the lead's data

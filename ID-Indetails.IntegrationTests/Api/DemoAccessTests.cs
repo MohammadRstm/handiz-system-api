@@ -34,6 +34,18 @@ public class DemoAccessTests(DemoApiFactory api) : IClassFixture<DemoApiFactory>
     }
 
     [Fact]
+    public async Task A_signed_download_link_passes_without_the_code_and_an_upload_does_not()
+    {
+        // Higgsfield downloads the pictures it is sent through the local store's signed links, and has no code: the
+        // link reaches the store, which answers for its token (a made-up one isn't found), while uploads stay closed
+        var client = api.CreateClientWithoutAccess();
+
+        (await client.GetAsync("/api/content-store/objects/not-a-signed-link")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        using var part = new HttpRequestMessage(HttpMethod.Put, "/api/content-store/parts/not-a-signed-link") { Content = new ByteArrayContent([1, 2, 3]) };
+        await (await client.SendAsync(part)).ShouldFailWithAsync(401, ErrorCodes.DemoAccessRequired);
+    }
+
+    [Fact]
     public async Task The_right_code_gives_the_browser_a_cookie_that_opens_everything()
     {
         var client = api.CreateClientWithoutAccess();

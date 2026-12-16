@@ -25,11 +25,22 @@ public sealed class ProtonVoiceService(
     ProtonVoiceWatch watch,
     History.ProtonHistoryService history,
     ProtonUsageService usage,
+    Offers.ProtonOfferService offers,
     IPermissionService permissions,
     IClock clock,
     IOptions<ProtonOptions> options,
     IOptions<EmailOptions> email)
 {
+    /// <summary>What the voice is told about an offer that is due: ask it once, and tell nothing until they say yes.</summary>
+    private static string OfferAloud(DTO.Response.Proton.ProtonOfferItem offer)
+        => "\n\n# One thing to ask, once\n\n"
+           + "You have something to offer this person, and you ask before you tell. Once in this conversation, at the first "
+           + "natural pause (after your greeting if you speak first, otherwise after you have dealt with what they first "
+           + $"asked), ask this in your own voice and nothing more: \"{offer.Text}\"\n"
+           + $"- If they say yes, delegate this question for them: \"{offer.Ask}\"\n"
+           + "- If they say no, not now, or go on to something else, drop it and don't bring it up again.\n"
+           + "- You don't know what the things are until the backend answers: never guess them.";
+
     public async Task<ProtonVoiceSessionResponse> StartAsync(
         ClaimsPrincipal caller, long userId, StartProtonVoiceRequest request, CancellationToken cancellationToken)
     {
@@ -51,11 +62,15 @@ public sealed class ProtonVoiceService(
         }
 
         ProtonVoiceStarted started;
+        DTO.Response.Proton.ProtonOfferItem? offer;
         try
         {
             var name = caller.FindFirst(AuthClaimTypes.FirstName)?.Value;
+            // Proton asks before it speaks, aloud too: an offer that is due is asked once, and told only on a yes
+            offer = (await offers.NextAsync(caller, userId, null, cancellationToken)).Offer;
             var instructions = ProtonPrompts.VoiceFor(email.Value.ProductName)
-                + (string.IsNullOrWhiteSpace(name) ? "" : $"\n\nThe person you're talking with is called {name}.");
+                + (string.IsNullOrWhiteSpace(name) ? "" : $"\n\nThe person you're talking with is called {name}.")
+                + (offer is null ? "" : OfferAloud(offer));
             cancellationToken.ThrowIfCancellationRequested();
             // Not the request's token: a session the provider started is paid for, so the server must learn its id
             // and watch it, even if the browser has gone in the meantime.
@@ -70,6 +85,11 @@ public sealed class ProtonVoiceService(
 
         session.Started(started.SessionId);
         watch.Watch(session);
+        if (offer is not null)
+        {
+            await offers.SaidAloudAsync(userId, offer.Id, CancellationToken.None);
+        }
+
         if (cancellationToken.IsCancellationRequested)
         {
             // the browser left before it got the provider's answer: nobody will talk in this session

@@ -30,6 +30,9 @@ public sealed class StartSocialPlanRunRequestValidator : AbstractValidator<Start
     public StartSocialPlanRunRequestValidator(IClock clock)
     {
         SocialPlanCampaigns.Rules(this, x => x.CampaignIds);
+        RuleFor(x => x.MediaLimitUsd)
+            .InclusiveBetween(0, SocialPlanRules.MaxMediaLimitUsd).WithMessage($"Give 0 to {SocialPlanRules.MaxMediaLimitUsd} USD for media.")
+            .PrecisionScale(10, 2, true).WithMessage("Give the amount in dollars and cents.");
         RuleFor(x => x).Custom((x, context) =>
         {
             var today = clock.CompanyToday;

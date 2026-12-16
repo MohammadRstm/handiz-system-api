@@ -159,7 +159,8 @@ public class SocialAnalyticsTests : IClassFixture<SocialPublishingApiFactory>
         _api.Meta.PartsOf["page_follows_city"] = [new MetaPart("Beirut, Lebanon", 640)];
         await ReadFiguresAsync();
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // the company's day, as the API dates a reading (from 22:00 UTC it is already tomorrow in Beirut)
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Asia/Beirut"));
         await using (var db = _api.Database.CreateContext())
         {
             var item = await db.SocialPublishedItems.SingleAsync(i => i.TargetId == onInstagram.Id);
@@ -342,6 +343,7 @@ public class SocialAnalyticsTests : IClassFixture<SocialPublishingApiFactory>
         findings.Findings.Count.ShouldBeLessThanOrEqualTo(SocialFindingRules.Most);
         findings.Findings.ShouldAllBe(f => f.What.Length > 0 && f.Why.Length > 0 && f.Do.Length > 0 && f.Figures.Count > 0);
         findings.Findings.Where(f => f.Action is SocialFindingAction.OpenPost or SocialFindingAction.BoostPost).ShouldAllBe(f => f.PostId != null);
+        findings.Findings.ShouldAllBe(f => f.Tone == SocialFindingRules.ToneOf(f.Code) && (f.Bars.Count == 0 || f.Bars.Count == 2));
         // a span nobody posted in still says so, for each account
         var quiet = await OkAsync<SocialFindingsResponse>(Client.GetAsync($"{Analytics}/findings?from=2020-01-01&to=2020-01-31", s.Staff.AccessToken));
         quiet.Findings.ShouldAllBe(f => f.Code == "nothing_out" || f.Code == "best_window");

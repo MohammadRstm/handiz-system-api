@@ -68,7 +68,7 @@ public sealed class ProposeCreateInvoiceTool(IProjectService projects, IInvoiceS
         {
             Lines = MoneyText.LinesOf(input.Lines), TermsDays = input.TermsDays, Notes = MoneyText.Clean(input.Notes),
         };
-        MoneyText.RequireTyped(context, [.. request.Lines.Select(l => (decimal?)l.Amount)]);
+        MoneyText.RequireGiven(context, [.. request.Lines.Select(l => (decimal?)l.Amount)]);
         // Every field the draft gets is on the card, and text the model wrote is only ever a value, never a row's label.
         var changes = new List<ProtonChange>
         {
@@ -143,8 +143,8 @@ public sealed class ProposeUpdateInvoiceTool(IInvoiceService invoices) : ProtonA
             Notes = input.Notes is null ? before.Notes : MoneyText.Clean(input.Notes),
         };
 
-        // a line kept as it was needn't be typed again; a new or changed amount must be the user's
-        MoneyText.RequireTyped(context, [.. after.Lines.Where(l => !before.Lines.Contains(l)).Select(l => (decimal?)l.Amount)]);
+        // a line kept as it was needn't be given again; a new or changed amount must be the user's
+        MoneyText.RequireGiven(context, [.. after.Lines.Where(l => !before.Lines.Contains(l)).Select(l => (decimal?)l.Amount)]);
         var changes = new List<ProtonChange>();
         if (!MoneyText.SameLines(before.Lines, after.Lines))
         {
@@ -224,7 +224,7 @@ public sealed class ProposeInvoiceStepTool(IInvoiceService invoices) : ProtonAct
 
     public override string Description =>
         "Propose issuing a draft invoice, voiding an issued one, discarding a draft, or stopping a scheduled draft from " +
-        "going out. Issuing, voiding and discarding can't be undone; the user types the total or the invoice number to confirm.";
+        "going out. Issuing, voiding and discarding can't be undone; the user checks the total or the invoice number on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -322,7 +322,7 @@ public sealed class ProposeInvoiceStepTool(IInvoiceService invoices) : ProtonAct
         await context.RequireAsync(Steps[Enum.Parse<ProtonInvoiceStep>(args.Step, ignoreCase: true)]);
         if (args.Step is "issue" or "discard")
         {
-            // the user typed the total the card showed: the draft must still be that draft
+            // the user confirmed the total the card showed: the draft must still be that draft
             var current = await invoices.GetAsync(args.InvoiceId, cancellationToken);
             if (args.Draft is null || !MoneyText.Same(MoneyText.RequestOf(current), args.Draft))
             {
@@ -413,7 +413,7 @@ public sealed record RecordPaymentInput : ProtonActionInput
 {
     public required long ProjectId { get; init; }
 
-    [Description("The amount received, exactly as the user typed it. Leave out with full_balance.")]
+    [Description("The amount received, exactly as the user gave it. Leave out with full_balance.")]
     public decimal? Amount { get; init; }
 
     [Description("USD or LBP. Default USD.")]
@@ -444,7 +444,7 @@ public sealed record RecordPaymentInput : ProtonActionInput
 
 /// <summary>
 /// Records money received, through POST /api/projects/{id}/payments once confirmed, at the dated exchange rate in force
-/// (Proton never sets a rate). The user types the amount to confirm.
+/// (Proton never sets a rate). The user checks the amount on the card to confirm.
 /// </summary>
 public sealed class ProposeRecordPaymentTool(IProjectService projects, IInvoiceService invoices, IPaymentService payments, IAccountLabelService labels)
     : ProtonActionTool<RecordPaymentInput, RecordPaymentArgs>
@@ -453,9 +453,9 @@ public sealed class ProposeRecordPaymentTool(IProjectService projects, IInvoiceS
 
     public override string Description =>
         "Propose recording a payment the client made, against an invoice or on account, at the day's exchange rate, " +
-        "with the amount the user typed (or full_balance when they said the whole balance of an invoice was paid), " +
-        "optionally as an Execution site's initial payment or under an account label. The user confirms by typing the " +
-        "amount. The card warns when the same amount was already recorded that day.";
+        "with the amount the user gave (or full_balance when they said the whole balance of an invoice was paid), " +
+        "optionally as an Execution site's initial payment or under an account label. The user checks the amount on the " +
+        "card before confirming. The card warns when the same amount was already recorded that day.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -469,7 +469,7 @@ public sealed class ProposeRecordPaymentTool(IProjectService projects, IInvoiceS
         string currency;
         if (input.FullBalance)
         {
-            // the whole balance is the server's figure, so nothing is typed by the user or worked out by the model
+            // the whole balance is the server's figure, so nothing is given by the user or worked out by the model
             var owed = await invoices.GetAsync(input.InvoiceId ?? throw new ProtonToolInputException("full_balance needs the invoice it pays."), cancellationToken);
             amount = owed.Balance is { } balance and > 0 ? balance : throw new ProtonToolInputException("Nothing is left to pay on that invoice.");
             currency = owed.Currency;
@@ -477,7 +477,7 @@ public sealed class ProposeRecordPaymentTool(IProjectService projects, IInvoiceS
         else
         {
             amount = input.Amount ?? throw new ProtonToolInputException("Give the amount received, or full_balance if the user said the whole balance was paid.");
-            MoneyText.RequireTyped(context, amount);
+            MoneyText.RequireGiven(context, amount);
             currency = (input.Currency ?? "USD").Trim().ToUpperInvariant();
         }
 
@@ -589,7 +589,7 @@ public sealed record PaymentStepInput : ProtonActionInput
 
 /// <summary>
 /// Applies a payment on account to an invoice, or voids a payment, through PUT /api/payments/{id}/invoice or POST
-/// /api/payments/{id}/void once confirmed. Voiding takes the money back off the books: the user types the amount.
+/// /api/payments/{id}/void once confirmed. Voiding takes the money back off the books: the user checks the amount on the card.
 /// </summary>
 public sealed class ProposePaymentStepTool(IPaymentService payments, IInvoiceService invoices) : ProtonActionTool<PaymentStepInput, PaymentStepArgs>
 {
@@ -660,31 +660,110 @@ public sealed class ProposePaymentStepTool(IPaymentService payments, IInvoiceSer
     }
 }
 
-/// <summary>Shared money wording: amounts as the app writes them, and what the user types to confirm money.</summary>
+/// <param name="Was">The label the card showed it under: if it moved since, the card no longer says what changes.</param>
+public sealed record PaymentLabelArgs(long PaymentId, long? Was, SetPaymentLabelRequest Request);
+
+public sealed record PaymentLabelInput : ProtonActionInput
+{
+    [Description("A live payment, from list_payments or get_payment.")]
+    public required long PaymentId { get; init; }
+
+    [Description("The account label to file it under, by its name as the user gave it.")]
+    public string? AccountLabel { get; init; }
+
+    [Description("True when the user said to file it under no label. Leave out with account_label.")]
+    public bool NoLabel { get; init; }
+}
+
+/// <summary>
+/// Files a payment under another account label, or none, through PUT /api/payments/{id}/label once confirmed. A
+/// payment's money is never edited: only its label changes, so the card shows the payment as it stays and the label
+/// before and after. An archived label can't be newly picked.
+/// </summary>
+public sealed class ProposePaymentLabelTool(IPaymentService payments, IAccountLabelService labels)
+    : ProtonActionTool<PaymentLabelInput, PaymentLabelArgs>
+{
+    public override string Name => "propose_payment_label";
+
+    public override string Description =>
+        "Propose filing a recorded payment under another account label, by its name as the user gave it, or under none " +
+        "(no_label). Only the label changes: the payment's amount, day and rate never do (a wrong amount is voided and recorded " +
+        "again). A voided payment can't be relabelled. list_payments and get_payment show each payment's label.";
+
+    public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<PaymentsController>(nameof(PaymentsController.SetLabel));
+
+    protected override async Task<(PaymentLabelArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
+        PaymentLabelInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        if (MoneyText.Clean(input.AccountLabel) is null != input.NoLabel)
+        {
+            throw new ProtonToolInputException("Give account_label to file it under a label, or no_label to file it under none: one of the two.");
+        }
+
+        var payment = await payments.GetAsync(input.PaymentId, cancellationToken);
+        PaymentRules.CheckVoid(payment.VoidedAt is not null).ThrowIfDenied();
+        var known = await labels.ListAsync(false, cancellationToken);
+        var wanted = SiteExpenseText.LabelId(known, input.AccountLabel);
+        if (wanted == payment.AccountLabel?.Id)
+        {
+            throw new ProtonToolInputException($"It is already filed under {payment.AccountLabel?.Name ?? "no label"}.");
+        }
+
+        var amount = MoneyText.Amount(payment.Amount, payment.Currency);
+        return (new PaymentLabelArgs(payment.Id, payment.AccountLabel?.Id, new SetPaymentLabelRequest { AccountLabelId = wanted }),
+            new ProtonPreview($"File the payment of {amount} under {SiteExpenseText.LabelName(known, wanted)}",
+            [
+                new ProtonChange("Payment", null,
+                    $"{amount} from {payment.Client.DisplayName} for {payment.Project.Title}, received {ProjectText.Date(payment.ReceivedOn)}"),
+                new ProtonChange("Account label", payment.AccountLabel?.Name ?? "none", SiteExpenseText.LabelName(known, wanted)),
+            ],
+            "Only the label changes: the payment's amount, day and exchange rate stay as they are."),
+            new ProtonRef(ProtonRefType.Project, payment.Project.Id, payment.Project.Title, payment.Domain));
+    }
+
+    protected override object RequestOf(PaymentLabelArgs args) => args.Request;
+
+    protected override async Task<ProtonActionDone> ExecuteAsync(PaymentLabelArgs args, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        if ((await payments.GetAsync(args.PaymentId, cancellationToken)).AccountLabel?.Id != args.Was)
+        {
+            throw new BusinessRuleException(ErrorCodes.ProtonActionStale, "The payment's label changed since Proton proposed this. Ask again.");
+        }
+
+        var filed = await payments.SetLabelAsync(args.PaymentId, args.Request, cancellationToken);
+        return new ProtonActionDone($"Filed it under {filed.AccountLabel?.Name ?? "no label"}.", "payment", filed.Id,
+            [new ProtonRef(ProtonRefType.Project, filed.Project.Id, filed.Project.Title, filed.Domain)]);
+    }
+}
+
+/// <summary>Shared money wording: amounts as the app writes them, and what the user checks to confirm money on the card.</summary>
 public static partial class MoneyText
 {
     public static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     /// <summary>
     /// Money on a card comes from the user's own words, never from a figure in the data or one the model worked out:
-    /// typing the card's amount to confirm only proves it was read, not where it came from. Each amount must be one the
-    /// user typed in this conversation, or the model is sent back to ask.
+    /// agreeing to the card's amount only proves it was read, not where it came from. Each amount must be one the
+    /// user gave or said in this conversation, or the model is sent back to ask. An amount said aloud that the
+    /// transcript wrote another way ("fifteen hundred") still goes on the card, to be read back before anything runs.
     /// </summary>
-    public static void RequireTyped(ProtonToolContext context, params decimal?[] amounts)
+    public static void RequireGiven(ProtonToolContext context, params decimal?[] amounts)
     {
-        var typed = TypedFigures(context.TypedText);
-        var missing = amounts.OfType<decimal>().Where(a => !typed.Contains(a)).Distinct().ToList();
+        var given = FiguresIn(context.UserWords);
+        var missing = amounts.OfType<decimal>().Distinct().Where(a => !context.FromUser(given.Contains(a), Phrase(a))).ToList();
         if (missing.Count > 0)
         {
             throw new ProtonToolInputException(
-                $"The user didn't give {string.Join(", ", missing.Select(Phrase))}: a money card only uses amounts the user typed. " +
-                "Ask them for the amount in their own words.");
+                $"The user didn't give {string.Join(", ", missing.Select(Phrase))}: a money card only uses amounts the user gave themselves. " +
+                "Ask them for the amount.");
         }
     }
 
-    /// <summary>The numbers in what the user typed, as they meant them: "1,500", "1.5k", "4.5m", "2 million", "$900".</summary>
-    public static IReadOnlyList<decimal> TypedFigures(string typed)
-        => FiguresPattern().Matches(typed).Select(m =>
+    /// <summary>The numbers in what the user typed or said, as they meant them: "1,500", "1.5k", "4.5m", "2 million", "$900".</summary>
+    public static IReadOnlyList<decimal> FiguresIn(string words)
+        => FiguresPattern().Matches(words).Select(m =>
         {
             var number = decimal.Parse(m.Groups["number"].Value.Replace(",", ""), CultureInfo.InvariantCulture);
             return m.Groups["scale"].Value.ToLowerInvariant() switch
@@ -702,7 +781,7 @@ public static partial class MoneyText
     public static string Amount(decimal amount, string? currency)
         => $"{(currency is null ? "" : currency + " ")}{amount.ToString("#,0.##", CultureInfo.InvariantCulture)}";
 
-    /// <summary>The amount as the user types it to confirm: digits and a decimal point, no separators ("4500", "4500.5").</summary>
+    /// <summary>The amount as the user checks it on the card to confirm: digits and a decimal point, no separators ("4500", "4500.5").</summary>
     public static string Phrase(decimal amount) => amount.ToString("0.##", CultureInfo.InvariantCulture);
 
     public static IReadOnlyList<InvoiceLineRequest> LinesOf(IReadOnlyList<InvoiceLineInput> lines)

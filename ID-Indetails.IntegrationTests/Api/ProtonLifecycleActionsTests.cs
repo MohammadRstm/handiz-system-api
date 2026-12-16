@@ -97,8 +97,7 @@ public class ProtonLifecycleActionsTests(ProtonAllActionsApiFactory api) : IClas
         card.Preview.Changes.ShouldContain(c => c.Label == "Owed by the client (TVA included)" && c.Before == "USD 555");
         card.Preview.Changes.ShouldContain(c => c.Label == "Price with TVA" && c.Before == "USD 1,110" && c.After == "USD 555");
 
-        // the project's name doesn't confirm a settlement: the amount does
-        await (await TryConfirmAsync(superAdmin, settle, project.Title)).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
+        // the card names the amount it settles, and nothing is settled until it is confirmed
         (await ProjectAsync(superAdmin, project.Id)).Status.ShouldBe(ProjectStatus.Active);
 
         var outcome = await ConfirmAsync(superAdmin, settle, "555");

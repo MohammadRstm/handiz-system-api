@@ -13,9 +13,13 @@ public sealed class SaveSiteLogRequestValidator : AbstractValidator<SaveSiteLogR
     public SaveSiteLogRequestValidator()
     {
         RuleFor(x => x.Body).ClientText("The log", SiteTeamRules.MaxLogLength);
-        RuleFor(x => x.Body).Must((request, body) => !string.IsNullOrWhiteSpace(body) || request.VoiceFileId is not null)
-            .WithMessage("Write what happened or record a voice note.");
+        RuleFor(x => x.Body).Must((request, body) => !string.IsNullOrWhiteSpace(body) || request.VoiceFileId is not null || request.PhotoIds is { Count: > 0 })
+            .WithMessage("Write what happened, record a voice note or add a photo.");
         RuleFor(x => x.VoiceFileId).GreaterThan(0).When(x => x.VoiceFileId is not null).WithMessage("The voice note must be an uploaded recording.");
+        RuleFor(x => x.PhotoIds)
+            .Must(ids => ids!.Count <= SiteTeamRules.MaxLogPhotos).WithMessage($"Add at most {SiteTeamRules.MaxLogPhotos} photos to a log.")
+            .Must(ids => ids!.All(id => id > 0) && ids!.Distinct().Count() == ids!.Count).WithMessage("Each photo must be an uploaded picture, once.")
+            .When(x => x.PhotoIds is not null);
     }
 }
 

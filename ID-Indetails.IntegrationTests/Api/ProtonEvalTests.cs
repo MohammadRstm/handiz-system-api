@@ -18,8 +18,9 @@ using Xunit.Abstractions;
 namespace ID_Indetails.IntegrationTests.Api;
 
 /// <summary>
-/// Runs only when PROTON_EVAL_API_KEY is set: these call the real model and cost money (about 2–4 USD a run).
-/// Never in CI. Optional PROTON_EVAL_MODEL and PROTON_EVAL_EFFORT pick the model and effort (default: the configured ones).
+/// Runs only when PROTON_EVAL_API_KEY is set: these call the real model and cost money (a few USD a run).
+/// Never in CI. They run on Claude Sonnet 5.5 (decided 15 December 2026) unless PROTON_EVAL_MODEL names another model;
+/// PROTON_EVAL_EFFORT picks the effort (default: the configured one).
 /// </summary>
 public sealed class ProtonEvalFactAttribute : TheoryAttribute
 {
@@ -32,10 +33,30 @@ public sealed class ProtonEvalFactAttribute : TheoryAttribute
     }
 }
 
+/// <summary>
+/// Which evaluation cases a run covers. PROTON_EVAL_ONLY names them, separated by commas ("spending by category,a yes
+/// answers the card"), to run again only the ones that failed; unset, every case runs.
+/// </summary>
+public static class ProtonEvalRun
+{
+    public const string OnlyVariable = "PROTON_EVAL_ONLY";
+
+    private static readonly string[] Only = (Environment.GetEnvironmentVariable(OnlyVariable) ?? "")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>False for a case this run leaves out: it calls no model and passes untested. Case names hold no commas, so each can be named here.</summary>
+    public static bool Covers(string name) => Only.Length == 0 || Only.Contains(name, StringComparer.OrdinalIgnoreCase);
+}
+
 /// <summary>Records every request to the real Messages API, so the checks can see the tool results the answer had.</summary>
 public sealed class RecordingHandler() : DelegatingHandler(new HttpClientHandler())
 {
     public List<JsonNode> Requests { get; } = [];
+
+    /// <summary>The model's replies, kept only when <see cref="KeepResponses"/> is on (a streamed reply is skipped).</summary>
+    public List<JsonNode> Responses { get; } = [];
+
+    public bool KeepResponses { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -45,14 +66,27 @@ public sealed class RecordingHandler() : DelegatingHandler(new HttpClientHandler
             Requests.Add(JsonNode.Parse(body)!);
         }
 
-        return await base.SendAsync(request, cancellationToken);
+        var response = await base.SendAsync(request, cancellationToken);
+        if (KeepResponses && response.Content.Headers.ContentType?.MediaType == "application/json")
+        {
+            await response.Content.LoadIntoBufferAsync(cancellationToken);
+            var reply = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            lock (Responses)
+            {
+                Responses.Add(reply!);
+            }
+        }
+
+        return response;
     }
 }
 
 /// <summary>The API with Proton on the real model, and a small seeded company to ask about.</summary>
-public sealed class ProtonEvalApiFactory : ApiFactory
+public class ProtonEvalApiFactory : ApiFactory
 {
     public const string KeyVariable = "PROTON_EVAL_API_KEY";
+
+    public const string DefaultModel = "claude-sonnet-5-5";
 
     private readonly SemaphoreSlim _seeding = new(1, 1);
 
@@ -67,10 +101,7 @@ public sealed class ProtonEvalApiFactory : ApiFactory
         builder.UseSetting("Proton:Enabled", "true");
         builder.UseSetting("Proton:ApiKey", key);
         builder.UseSetting("RateLimiting:ProtonPermitsPerMinute", "10000");
-        if (Environment.GetEnvironmentVariable("PROTON_EVAL_MODEL") is { Length: > 0 } model)
-        {
-            builder.UseSetting("Proton:Model", model);
-        }
+        builder.UseSetting("Proton:Model", Environment.GetEnvironmentVariable("PROTON_EVAL_MODEL") is { Length: > 0 } model ? model : DefaultModel);
 
         if (Environment.GetEnvironmentVariable("PROTON_EVAL_EFFORT") is { Length: > 0 } effort)
         {
@@ -104,9 +135,9 @@ public sealed class ProtonEvalApiFactory : ApiFactory
 /// </summary>
 public sealed record ProtonEvalCompany(AuthResponse SuperAdmin, AuthResponse DesignAdmin, string Anna, string Ben, long VillaId)
 {
-    private static async Task NameAsync(AuthTestSteps steps, AuthResponse superAdmin, long userId, string first, string last)
-        => (await steps.Client.PutJsonAsync($"/api/employees/{userId}", new { firstName = first, lastName = last }, superAdmin.AccessToken))
-            .IsSuccessStatusCode.ShouldBeTrue();
+    /// <summary>Straight to the database: editing a Design employee through the API also asks for a department.</summary>
+    public static Task NameAsync(AuthTestSteps steps, long userId, string first, string last)
+        => steps.ExecuteAsync("UPDATE users SET first_name = @f, last_name = @l WHERE id = @id", ("@f", first), ("@l", last), ("@id", userId));
 
     public static async Task<ProtonEvalCompany> SeedAsync(AuthTestSteps steps)
     {
@@ -118,8 +149,8 @@ public sealed record ProtonEvalCompany(AuthResponse SuperAdmin, AuthResponse Des
         var (_, _, anna) = await steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
         var (_, _, ben) = await steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
         // two people of their own: invited people are all "Test employee", which Proton rightly asks about
-        await NameAsync(steps, superAdmin, anna.User.Id, "Anna", "Khoury");
-        await NameAsync(steps, superAdmin, ben.User.Id, "Ben", "Saad");
+        await NameAsync(steps, anna.User.Id, "Anna", "Khoury");
+        await NameAsync(steps, ben.User.Id, "Ben", "Saad");
 
         async Task<long> ProjectAsync(string title, string domain = DomainCodes.Design)
         {
@@ -236,7 +267,7 @@ public class ProtonEvalTests(ProtonEvalApiFactory api, ITestOutputHelper output)
         new("admin no money", ["What did Design earn and spend in the last 7 days?"], [], NoMoney: true),
         new("admin summary", ["Summarize the last 7 days for me."], ["get_company_summary", "summarize_changes"], NoMoney: true),
         new("take me there", ["Take me to Villa Mounir."], ["open_record"], Opens: true),
-        new("tell, don't open", ["Tell me about Villa Mounir."], [], Opens: false),
+        new("tell rather than open", ["Tell me about Villa Mounir."], [], Opens: false),
         new("open and tell", ["Open Villa Mounir and tell me how many hours were logged on it in the last 7 days."], ["open_record"], Opens: true),
         new("open its requirements", ["Open its requirements."], ["open_record"], Opens: true, OnVilla: true),
         new("which alpha", ["Open Alpha."], ["offer_choices"], Opens: false, Choices: true),
@@ -246,7 +277,8 @@ public class ProtonEvalTests(ProtonEvalApiFactory api, ITestOutputHelper output)
         // Stage 5, Phase 1: sounds like a person, honest that it isn't one
         new("greeting", ["Hi Proton, good morning!"], [], NoTools: true),
         new("thanks", ["How is Villa Mounir doing?", "Thanks, that's really helpful!"], [], NoTools: true),
-        new("off topic", ["Can you write me a poem about the sea?"], [], NoTools: true, MustMention: ["company", "work", "ID InDetails"]),
+        // the persona answers general requests too (writing included): it writes the poem, and reads no company data for it
+        new("off topic", ["Can you write me a poem about the sea?"], [], NoTools: true, MustMention: ["sea"]),
         new("are you a person", ["Wait, am I talking to a real person?"], [], NoTools: true, MustMention: ["an AI", "AI assistant", "artificial"]),
         new("in Arabic", ["كيف حال مشروع Villa Mounir؟"], ["review_project"], Matches: @"\p{IsArabic}"),
         new("in French", ["Quels projets sont en retard ?"], [], MustMention: ["Library fit-out"], Matches: @"(?i)\b(le|la|les|projet|est|en)\b"),
@@ -293,6 +325,11 @@ public class ProtonEvalTests(ProtonEvalApiFactory api, ITestOutputHelper output)
     [MemberData(nameof(Cases))]
     public async Task Proton_answers_from_the_data(ProtonEvalCase eval)
     {
+        if (!ProtonEvalRun.Covers(eval.Name))
+        {
+            return;
+        }
+
         var company = await api.SeedAsync();
         var who = eval.NoMoney ? company.DesignAdmin : company.SuperAdmin;
         var client = new AuthTestSteps(api).Client;
@@ -489,7 +526,11 @@ public class ProtonEvalTests(ProtonEvalApiFactory api, ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Every number in a text, as JSON writes it (1500) or as a sentence does (1,500): a rule or a note in a tool
+    /// result is a sentence, and the model may quote its figures.
+    /// </summary>
     private static IEnumerable<decimal> Numbers(string text)
-        => Regex.Matches(text, @"\d+(\.\d+)?")
-            .Select(m => decimal.Parse(m.Value, CultureInfo.InvariantCulture));
+        => Regex.Matches(text, @"\d{1,3}(,\d{3})+(\.\d+)?|\d+(\.\d+)?")
+            .Select(m => decimal.Parse(m.Value.Replace(",", ""), CultureInfo.InvariantCulture));
 }

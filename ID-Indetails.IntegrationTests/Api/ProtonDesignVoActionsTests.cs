@@ -130,7 +130,7 @@ public class ProtonDesignVoActionsTests(ProtonAllActionsApiFactory api) : IClass
 
         // an amount the user didn't give, however the model came by it, never reaches a card
         var (_, untyped) = await ProposeAsync(superAdmin, "propose_design_vo", input, "Add a guest house VO and apply it");
-        Message(untyped).ShouldContain("a money card only uses amounts the user typed");
+        Message(untyped).ShouldContain("a money card only uses amounts the user gave");
 
         var (create, _) = await ProposeAsync(superAdmin, "propose_design_vo", input, "Apply a Guest house VO: 9,000 for the design, 1,000 off for no pergola");
         var card = create.PendingAction!;
@@ -144,10 +144,7 @@ public class ProtonDesignVoActionsTests(ProtonAllActionsApiFactory api) : IClass
         price.Before.ShouldStartWith("USD 10,000");
         price.After.ShouldStartWith("USD 18,000");
         card.Preview.Changes.Single(c => c.Label.EndsWith(" gets")).After.ShouldStartWith("USD 8,000");
-        (await VosAsync(superAdmin, project.Id)).ShouldBeEmpty();
-
-        // the project's name is typed, not the amount
-        await (await TryConfirmAsync(superAdmin, create, "8000")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
+        // only a card so far: nothing is made until it is confirmed
         (await VosAsync(superAdmin, project.Id)).ShouldBeEmpty();
 
         var done = await ConfirmAsync(superAdmin, create, project.Title);
@@ -241,7 +238,7 @@ public class ProtonDesignVoActionsTests(ProtonAllActionsApiFactory api) : IClass
         var to = AuthTestSteps.NewEmail("client-vo");
 
         var (_, guessed) = await ProposeAsync(superAdmin, "propose_send_design_vo", new { vo_id = vo.Id, to }, "Send the terrace VO to the client");
-        Message(guessed).ShouldContain("only when the user typed it");
+        Message(guessed).ShouldContain("only when the user gave it");
 
         var (send, _) = await ProposeAsync(superAdmin, "propose_send_design_vo", new { vo_id = vo.Id, to, note = "Sent after the call" }, $"Email the terrace VO to {to}");
         var card = send.PendingAction!;

@@ -39,6 +39,12 @@ public sealed record SaveGeneralMeetingRequest
     public IReadOnlyList<long> AttendeeIds { get; init; } = [];
 }
 
+/// <summary>A meeting's notes: what was discussed, decided and comes next. Empty or blank removes them.</summary>
+public sealed record SaveMeetingNotesRequest
+{
+    public string? Notes { get; init; }
+}
+
 /// <summary>Days are company-time-zone days, both inclusive; a meeting matches when it overlaps them.</summary>
 public sealed record MeetingListQuery
 {

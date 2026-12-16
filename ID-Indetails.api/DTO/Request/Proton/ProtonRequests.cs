@@ -1,3 +1,4 @@
+using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Proton.Ui;
 
@@ -97,12 +98,28 @@ public sealed record SaveProtonMemoryRequest
     public string Text { get; init; } = string.Empty;
 }
 
+/// <summary>
+/// A standing fact about the company for Proton to tell those it is for, from someone who manages the company's
+/// settings. It takes the place of the facts named in <see cref="Replaces"/>.
+/// </summary>
+public sealed record SaveCompanyFactRequest
+{
+    public string Text { get; init; } = string.Empty;
+
+    public ProtonFactAudience Audience { get; init; } = ProtonFactAudience.Everyone;
+
+    /// <summary>The area it is about (design, execution, …), told only to those who see it; null for the whole company.</summary>
+    public string? Domain { get; init; }
+
+    public IReadOnlyList<string> Replaces { get; init; } = [];
+}
+
 /// <summary>Confirming or cancelling a proposed action: only its id (in the route) and the conversation it belongs to.</summary>
 public sealed record DecideProtonActionRequest
 {
     public Guid ConversationId { get; init; }
 
-    /// <summary>For a card that asks for it: the phrase the user typed. Checked against the one stored with the proposal.</summary>
+    /// <summary>No longer used: nothing is typed to confirm a card (14 December 2026). Still accepted, so an app not yet updated keeps working.</summary>
     public string? Typed { get; init; }
 }
 
@@ -116,7 +133,35 @@ public sealed record ProtonConversationListQuery
     public int PageSize { get; init; } = 20;
 }
 
+/// <summary>Asking whether Proton has something to offer the person now.</summary>
+public sealed record NextProtonOfferRequest
+{
+    /// <summary>The project they have open, when they have one open: an offer about it comes first.</summary>
+    public long? ProjectId { get; init; }
+}
+
+/// <summary>What the person did with an offer: yes, not now, or it went away unanswered.</summary>
+public sealed record ProtonOfferAnswerRequest
+{
+    public ProtonOfferAnswer Answer { get; init; }
+}
+
 public sealed record RenameProtonConversationRequest
 {
     public string Title { get; init; } = string.Empty;
+}
+
+/// <summary>The caller closes something Proton keeps track of for them.</summary>
+public sealed record CloseProtonCommitmentRequest
+{
+    /// <summary>True when it was kept or what was waited for arrived; false to drop it because it no longer matters.</summary>
+    public bool? Done { get; init; }
+}
+
+/// <summary>What Proton changed: the caller's own changes, or everyone's for those who manage Proton.</summary>
+public sealed class ProtonChangesQuery
+{
+    public bool Everyone { get; init; }
+
+    public int Days { get; init; } = 30;
 }

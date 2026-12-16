@@ -34,6 +34,9 @@ public class ProtonStoredMessage
     /// <summary>JSON: the charts and tables shown with the answer, exactly as they were shown.</summary>
     public string? Blocks { get; set; }
 
+    /// <summary>JSON: what Proton saved to or removed from the person's memory file while it wrote the answer, as it was shown.</summary>
+    public string? Memory { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public ProtonStoredConversation Conversation { get; set; } = null!;

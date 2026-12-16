@@ -9,6 +9,42 @@ public static class ProtonText
     public static string? Cut(string? text, int max)
         => text is null || text.Length <= max ? text : text[..max] + "…";
 
+    /// <summary>
+    /// Words as they compare when quoted back: lower case, letters and digits only, one space between them. So a quote
+    /// of what the user said still matches when its punctuation or spacing was tidied on the way.
+    /// </summary>
+    public static string Loose(string? text)
+        => string.Join(' ', new string((text ?? string.Empty).Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    private static readonly HashSet<string> YesWords = new(StringComparer.Ordinal)
+    {
+        // English
+        "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "okey", "confirm", "confirmed", "approve", "approved", "proceed",
+        "correct", "agreed", "absolutely", "definitely", "affirmative", "alright",
+        // French
+        "oui", "ouais", "confirme", "confirmez", "valide", "validez", "parfait", "daccord",
+        // Arabic, in Latin letters and its own
+        "yalla", "tamam", "mashi", "meshe", "akid", "aywa", "aiwa", "na3am", "naam", "mwafa2", "eh",
+        "نعم", "اكيد", "أكيد", "تمام", "ماشي", "يلا", "ايوا", "أيوا", "ايه", "إيه", "اي", "أي", "موافق", "اوكي", "أوكي", "اوك", "أكد", "اكد", "طيب", "صح",
+    };
+
+    private static readonly string[] YesPhrases =
+    [
+        "go ahead", "do it", "go for it", "sounds good", "looks good", "send it", "make it", "that s right", "thats right", "carry on",
+        "vas y", "allez y", "d accord", "c est bon", "fais le",
+    ];
+
+    /// <summary>
+    /// Whether words hold a plain yes, in the languages the company speaks. A floor under the model's own reading of
+    /// the answer for a strong card, never the reading itself: "thanks" or a question can't pass for agreeing to it.
+    /// </summary>
+    public static bool SaysYes(string? text)
+    {
+        var words = Loose(text);
+        return words.Split(' ').Any(YesWords.Contains) || YesPhrases.Any(p => $" {words} ".Contains($" {p} ", StringComparison.Ordinal));
+    }
+
     public static decimal Hours(int minutes) => Math.Round(minutes / 60m, 1);
 
     public static decimal Hours(decimal hours) => Math.Round(hours, 1);

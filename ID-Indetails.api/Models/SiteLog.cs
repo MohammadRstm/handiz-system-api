@@ -18,6 +18,15 @@ public class SiteLog
     /// <summary>The voice note recorded with the log, from the writer's own upload; null when there is none.</summary>
     public long? VoiceFileId { get; set; }
 
+    /// <summary>
+    /// The voice note written out in words by the transcription provider, while the company allows it; null until it is,
+    /// and when it couldn't be.
+    /// </summary>
+    public string? VoiceTranscript { get; set; }
+
+    /// <summary>When the voice note was written out, or given up on; null while it waits (or there is none).</summary>
+    public DateTime? VoiceTranscribedAt { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }
@@ -25,4 +34,7 @@ public class SiteLog
     public Project Project { get; set; } = null!;
 
     public User User { get; set; } = null!;
+
+    /// <summary>Photos taken with the log, in the order the writer added them.</summary>
+    public ICollection<SiteLogPhoto> Photos { get; set; } = new List<SiteLogPhoto>();
 }

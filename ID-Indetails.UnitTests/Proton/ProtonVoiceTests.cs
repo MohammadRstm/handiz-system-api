@@ -102,13 +102,16 @@ public class ProtonVoiceTests
         => new StartProtonVoiceRequestValidator().Validate(new StartProtonVoiceRequest { Sdp = sdp }).IsValid.ShouldBe(valid);
 
     [Fact]
-    public void The_voice_prompt_names_the_app_says_speech_confirms_nothing_and_is_versioned_apart_from_the_chat()
+    public void The_voice_prompt_names_the_app_hands_every_yes_to_the_backend_and_is_versioned_apart_from_the_chat()
     {
         var prompt = ProtonPrompts.VoiceFor("Hourline");
 
         prompt.ShouldContain("Hourline");
         prompt.ShouldNotContain(ProtonPrompts.ProductToken);
-        prompt.ShouldContain("does not confirm anything");
+        // a spoken yes is passed on, never acted on by the live model: only the backend confirms
+        prompt.ShouldContain("delegate that answer at");
+        prompt.ShouldContain("Only the backend can confirm or cancel");
+        prompt.ShouldNotContain("press Confirm");
         prompt.ShouldContain("Never say a change was made");
         ProtonPrompts.VoiceVersion.Length.ShouldBe(12);
         ProtonPrompts.VoiceVersion.ShouldNotBe(ProtonPrompts.ChatVersion);

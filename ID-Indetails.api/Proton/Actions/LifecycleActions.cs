@@ -42,8 +42,8 @@ public sealed record ProjectLifecycleInput : ProtonActionInput
 /// Completes, archives or reopens a project, through POST /api/projects/{id}/complete, /archive or /reopen once
 /// confirmed. Completing and archiving lock its revenue and tick its open requirements; reopening unlocks them. The user
 /// types the project's name to confirm. The card shows what the client still owes or paid ahead; settling either when
-/// completing changes the price, so it is held to the Money family's rules: switched on, a question the user typed, the
-/// permission that changes the project's money, and the amount typed to confirm.
+/// completing changes the price, so it is held to the Money family's rules: switched on, a question the user typed or said, the
+/// permission that changes the project's money, and the amount shown on the card to check.
 /// </summary>
 public sealed class ProposeProjectLifecycleTool(
     IProjectService projects, IProjectStatusService statuses, IRequirementService requirements, IOptions<ProtonOptions> options)
@@ -55,7 +55,7 @@ public sealed class ProposeProjectLifecycleTool(
         "Propose completing, archiving or reopening a project. Completing or archiving locks its revenue and ticks its " +
         "open requirements; reopening unlocks them. The card shows what the client still owes or paid ahead; when " +
         "completing, settle_owed excuses or writes off what is owed and keep_paid_ahead keeps an overpayment, only if the " +
-        "user asked. The user confirms by typing the project's name, or the amount settled.";
+        "user asked. The user checks the project's name, or the amount settled on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -133,7 +133,7 @@ public sealed class ProposeProjectLifecycleTool(
 
     /// <summary>
     /// The balance a completion would settle, once it is known the user may settle it here: completing only, Money
-    /// switched on, a typed question, the permission that changes the project's money, and a balance to settle.
+    /// switched on, a question in the user's own words, the permission that changes the project's money, and a balance to settle.
     /// </summary>
     private decimal SettlementOf(
         ProjectResponse project, ProjectBillingResponse? billing, bool completes, bool keep, OwedSettlement? settle, ProtonToolContext context)
@@ -154,7 +154,7 @@ public sealed class ProposeProjectLifecycleTool(
                 "Settling a client's balance changes the project's price, which isn't switched on for Proton yet: complete the project alone, or settle it in the app.");
         }
 
-        if (context.Turn != ProtonTurnOrigin.Typed)
+        if (!context.OwnWords)
         {
             throw new ProtonToolInputException("Settling a client's balance needs the user to ask for it in their own words.");
         }
@@ -188,7 +188,7 @@ public sealed class ProposeProjectLifecycleTool(
                     "Changing a project's price is switched off for Proton now. You can complete it and settle the balance in the app.");
             }
 
-            // the user typed the amount the card showed: a balance that moved since would settle something else
+            // the user confirmed the amount the card showed: a balance that moved since would settle something else
             var billing = (await projects.GetAsync(args.ProjectId, cancellationToken)).Money?.Billing;
             if ((args.SettleOwed is not null ? billing?.Owed : billing?.PaidAhead) != args.Balance)
             {

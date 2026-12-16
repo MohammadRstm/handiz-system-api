@@ -341,7 +341,10 @@ public sealed class GetProjectRequirementsTool(IRequirementService requirements)
 
     public override string Name => "get_project_requirements";
 
-    public override string Description => "A project's requirements (its task list): what is done, open, overdue, and who is assigned.";
+    public override string Description =>
+        "A project's requirements (its task list): what is done, open, overdue, and who is assigned. Their text is where " +
+        "the team writes what the client asked for and what is still to do, so read it for questions about what a client " +
+        "wanted, what was promised, or work asked for and not priced (set against the project's variation orders).";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<RequirementsController>(nameof(RequirementsController.List));
 
@@ -373,8 +376,12 @@ public sealed record ProjectTeamInput
     public DateOnly? To { get; init; }
 }
 
-public sealed record TeamMember(long Id, string Name, decimal Hours, decimal OvertimeHours, int Entries, int SharePct, DateTime LastWorkAt);
+/// <param name="OutsideScopeHours">The part of <paramref name="Hours"/> logged as outside the project's original scope.</param>
+/// <param name="BreakHours">The paid break their days gave this project, beside their hours (Design).</param>
+public sealed record TeamMember(long Id, string Name, decimal Hours, decimal OvertimeHours, int Entries, int SharePct, DateTime LastWorkAt, decimal OutsideScopeHours, decimal BreakHours);
 
+/// <param name="OutsideScopeHoursAllTime">Of the project's hours, those logged as outside its original scope.</param>
+/// <param name="ActivityLevel">From the last 14 days: busy from 45 h a week, steady from 15 h, quiet with any work.</param>
 public sealed record ProjectTeam(
     long ProjectId,
     string Title,
@@ -383,6 +390,8 @@ public sealed record ProjectTeam(
     DateOnly? To,
     decimal? HoursInPeriod,
     decimal? HoursAllTime,
+    decimal? OutsideScopeHoursAllTime,
+    ActivityLevel? ActivityLevel,
     int? PeopleAllTime,
     IReadOnlyList<TeamMember>? People,
     IReadOnlyList<ProtonNamed>? SiteStaff,
@@ -399,7 +408,8 @@ public sealed class GetProjectTeamTool(IProjectService projects, IWorkInsightsSe
     public override string Name => "get_project_team";
 
     public override string Description =>
-        "Who worked on a project and their hours, optionally within a period. Design projects only track hours; " +
+        "Who worked on a project and their hours (overtime, outside the original scope, the break their days gave it), optionally " +
+        "within a period, and how busy it has been the last 14 days. Design projects only track hours; " +
         "for Execution sites it lists the site's staff, who oversee it.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.Get));
@@ -412,7 +422,7 @@ public sealed class GetProjectTeamTool(IProjectService projects, IWorkInsightsSe
         {
             var staff = project.Staff?.Select(p => new ProtonNamed(p.Id, p.Name)).ToList() ?? [];
             return ProtonToolOutput.Of(
-                new ProjectTeam(project.Id, project.Title, project.Domain, null, null, null, null, staff.Count, null, staff,
+                new ProjectTeam(project.Id, project.Title, project.Domain, null, null, null, null, null, null, staff.Count, null, staff,
                     "Execution sites don't track hours. These are the site's staff: the employees who oversee it and write its daily logs, in the order they were put on it."),
                 [projectRef, .. staff.Select(s => new ProtonRef(ProtonRefType.Person, s.Id, s.Name))]);
         }
@@ -424,13 +434,16 @@ public sealed class GetProjectTeamTool(IProjectService projects, IWorkInsightsSe
         var work = await insights.ProjectWorkAsync(project.Id, query, cancellationToken);
 
         var people = work.Contributors
-            .Select(c => new TeamMember(c.UserId, c.Name, ProtonText.Hours(c.Minutes), ProtonText.Hours(c.OvertimeMinutes), c.Entries, c.SharePct, c.LastStartedAt))
+            .Select(c => new TeamMember(
+                c.UserId, c.Name, ProtonText.Hours(c.Minutes), ProtonText.Hours(c.OvertimeMinutes), c.Entries, c.SharePct, c.LastStartedAt,
+                ProtonText.Hours(c.OutsideScopeMinutes), ProtonText.Hours(c.BreakMinutes)))
             .ToList();
         var team = new ProjectTeam(
             project.Id, project.Title, project.Domain, range?.From, range?.To,
             range is null ? null : ProtonText.Hours(work.Contributors.Sum(c => c.Minutes)),
-            ProtonText.Hours(work.TotalMinutes), work.ContributorCount, people, null,
-            "People who logged hours on the project; projects have no separate member list.");
+            ProtonText.Hours(work.TotalMinutes), ProtonText.Hours(work.OutsideScopeMinutes), work.ActivityLevel, work.ContributorCount, people, null,
+            "People who logged hours on the project; projects have no separate member list. Break hours are the paid break their days " +
+            "gave the project, not hours they logged.");
         return new ProtonToolOutput(
             team,
             [projectRef, .. people.Select(p => new ProtonRef(ProtonRefType.Person, p.Id, p.Name))],

@@ -93,7 +93,6 @@ public class ProtonPortalActionsTests(ProtonAllActionsApiFactory api) : IClassFi
         (invite.PendingAction!.Preview.Confirm, invite.PendingAction.Preview.Phrase, invite.PendingAction.Preview.Irreversible)
             .ShouldBe((ProtonConfirm.Typed, s.ContactEmail.ToLowerInvariant(), true));
         api.Emails.CountTo(s.ContactEmail).ShouldBe(before);
-        await (await TryConfirmAsync(s.SuperAdmin, invite, "someone else")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
 
         await ConfirmAsync(s.SuperAdmin, invite, s.ContactEmail.ToLowerInvariant());
         api.Emails.CountTo(s.ContactEmail).ShouldBe(before + 1);
@@ -190,7 +189,6 @@ public class ProtonPortalActionsTests(ProtonAllActionsApiFactory api) : IClassFi
         (send.PendingAction!.Preview.Confirm, send.PendingAction.Preview.Phrase, send.PendingAction.Preview.Irreversible)
             .ShouldBe((ProtonConfirm.Typed, s.Project.Title, true));
         (await GetAsync<PortalMessagePageResponse>(s.SuperAdmin, messages)).Messages.ShouldBeEmpty();
-        await (await TryConfirmAsync(s.SuperAdmin, send, "wrong")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
         await ConfirmAsync(s.SuperAdmin, send, s.Project.Title);
         var posted = (await GetAsync<PortalMessagePageResponse>(s.SuperAdmin, messages)).Messages.Single();
         posted.Body.ShouldBe(body.Trim());

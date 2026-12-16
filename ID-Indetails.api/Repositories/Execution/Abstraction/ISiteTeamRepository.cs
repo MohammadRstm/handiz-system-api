@@ -11,8 +11,11 @@ public sealed record SiteStaffRow(long ProjectId, long UserId, string Name);
 /// <summary>A site its staff member oversees, as their list of sites shows it.</summary>
 public sealed record StaffSiteRow(long Id, string Title, string? ClientName, ProjectStatus Status, string? Location, DateTime AssignedAt);
 
-/// <summary>A daily log with what the API shows about it; <paramref name="Voice"/> is its voice note, if it has one.</summary>
-public sealed record SiteLogRow(SiteLog Log, string ProjectTitle, string UserName, FileView? Voice = null);
+/// <summary>
+/// A daily log with what the API shows about it; <paramref name="Voice"/> is its voice note, if it has one, and
+/// <paramref name="Photos"/> its photos in order.
+/// </summary>
+public sealed record SiteLogRow(SiteLog Log, string ProjectTitle, string UserName, FileView? Voice = null, IReadOnlyList<FileView>? Photos = null);
 
 /// <summary>
 /// Daily logs of the given sites, people and company days (UTC bounds: <paramref name="FromUtc"/> inclusive,
@@ -54,4 +57,13 @@ public interface ISiteTeamRepository
     Task<SiteLog?> GetLogForUpdateAsync(long id, CancellationToken cancellationToken = default);
 
     void AddLog(SiteLog log);
+
+    /// <summary>The oldest log written since <paramref name="writtenSince"/> whose voice note waits to be written out.</summary>
+    Task<(long LogId, long FileId)?> NextVoiceToTranscribeAsync(DateTime writtenSince, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Keeps a voice note's transcript (null: given up on), unless the log's voice note has changed since or was written
+    /// out already.
+    /// </summary>
+    Task SaveTranscriptAsync(long logId, long fileId, string? transcript, DateTime at, CancellationToken cancellationToken = default);
 }

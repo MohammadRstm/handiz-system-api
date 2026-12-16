@@ -77,6 +77,7 @@ public sealed class SessionService(
             Permissions = access.Permissions,
             IsJoker = access.IsJoker,
             ProtonReplySuggestions = user.ProtonReplySuggestions,
+            ProtonSpeaksFirst = user.ProtonSpeaksFirst,
             VisibleDomains = access.VisibleDomains,
         };
     }

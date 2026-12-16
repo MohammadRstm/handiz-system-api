@@ -13,6 +13,7 @@ using ID_Indetails.api.Repositories.Company.Abstraction;
 using ID_Indetails.api.Repositories.Files.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
+using ID_Indetails.api.Services.Execution.Implementation;
 using ID_Indetails.api.Services.Files.Abstraction;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
@@ -31,7 +32,8 @@ public sealed class CompanySettingsService(
     IFileRepository files,
     IFileStorage storage,
     IClock clock,
-    IOptions<BugReportOptions> developer) : ICompanySettingsService
+    IOptions<BugReportOptions> developer,
+    VoiceTranscriptSignal transcripts) : ICompanySettingsService
 {
     private const string CacheKey = "company:settings";
 
@@ -104,6 +106,17 @@ public sealed class CompanySettingsService(
 
     public Task<CompanySettingsResponse> SetProtonSuggestionsAsync(CompanyProtonSwitchRequest request, CancellationToken cancellationToken = default)
         => ChangeAsync(s => s.ProtonReplySuggestions = request.Enabled, cancellationToken);
+
+    public async Task<CompanySettingsResponse> SetVoiceTranscriptsAsync(CompanyProtonSwitchRequest request, CancellationToken cancellationToken = default)
+    {
+        var settings = await ChangeAsync(s => s.VoiceTranscripts = request.Enabled, cancellationToken);
+        if (request.Enabled)
+        {
+            transcripts.Wake();
+        }
+
+        return settings;
+    }
 
     /// <summary>One small change to the settings row, which is made when there is none yet.</summary>
     private async Task<CompanySettingsResponse> ChangeAsync(Action<CompanySettings> change, CancellationToken cancellationToken)
@@ -211,6 +224,7 @@ public sealed class CompanySettingsService(
         return new CompanySettingsResponse(
             named, named ? s.Name : options.Value.DefaultName, s.Address, s.Website, s.ContactEmail, s.LogoFileId, options.Value.TimeZone, s.WeekStart, s.Use24HourTime, s.DefaultCurrency, s.UpdatedAt,
             s.ProtonReadsFiles, s.ProtonReplySuggestions,
-            new BrandLookResponse(s.BrandTheme, s.OrbStyle, s.SignInPictureFileId, s.BackgroundMarkFileId));
+            new BrandLookResponse(s.BrandTheme, s.OrbStyle, s.SignInPictureFileId, s.BackgroundMarkFileId),
+            s.VoiceTranscripts);
     }
 }

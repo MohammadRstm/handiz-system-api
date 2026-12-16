@@ -41,7 +41,7 @@ public sealed record SendMessageInput : ProtonActionInput
 /// Sends a message as the user, through POST /api/messages/direct/{id}, /teams/{id} or /groups/{id} once confirmed; the chat shows
 /// it came through Proton. The recipient must be someone the user named in their own words, the text is sent byte for
 /// byte as the card shows it, and a message to a team or group with mentions or more than ten people, or one with figures in
-/// it, needs the recipient's name typed to confirm. A few a day at most.
+/// it, needs the recipient's name shown on the card to check. A few a day at most.
 /// </summary>
 public sealed class ProposeSendMessageTool(
     IMessagingService messaging,
@@ -51,7 +51,7 @@ public sealed class ProposeSendMessageTool(
     IOptions<ProtonOptions> options)
     : ProtonActionTool<SendMessageInput, SendMessageArgs>
 {
-    /// <summary>A team or group message reaching more people than this needs the typed confirmation.</summary>
+    /// <summary>A team or group message reaching more people than this gets the strongest card, which names who it reaches.</summary>
     private const int TypedAboveMembers = 10;
 
     private const int MaxMentions = 10;
@@ -136,7 +136,7 @@ public sealed class ProposeSendMessageTool(
         }
 
         // the recipient comes from the user's own words, never from a name that only appeared in the data
-        if (!MessageText.Named(name, context.TypedText))
+        if (!context.FromUser(MessageText.Named(name, context.UserWords), name))
         {
             throw new ProtonToolInputException($"Send only to someone the user named: ask them who it is for in their own words.");
         }
@@ -195,11 +195,11 @@ public sealed class ProposeSendMessageTool(
 
 public static partial class MessageText
 {
-    /// <summary>A word of the name (three letters or more), or all of it, appears in what the user typed.</summary>
-    public static bool Named(string name, string typed)
-        => typed.Contains(name, StringComparison.OrdinalIgnoreCase)
+    /// <summary>A word of the name (three letters or more), or all of it, appears in what the user typed or said.</summary>
+    public static bool Named(string name, string words)
+        => words.Contains(name, StringComparison.OrdinalIgnoreCase)
             || name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(w => w.Length >= 3
-                && Regex.IsMatch(typed, $@"\b{Regex.Escape(w)}\b", RegexOptions.IgnoreCase));
+                && Regex.IsMatch(words, $@"\b{Regex.Escape(w)}\b", RegexOptions.IgnoreCase));
 
     /// <summary>An amount of money, a percentage or a large number: figures that may not be the recipient's to see.</summary>
     public static bool HasFigures(string body) => FiguresPattern().IsMatch(body);

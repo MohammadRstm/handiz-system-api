@@ -10,3 +10,13 @@ public sealed record SaveRequirementRequest
     /// <summary>Employees of the project's domain. Empty for nobody.</summary>
     public IReadOnlyList<long> AssigneeIds { get; init; } = [];
 }
+
+/// <summary>The work the caller handed out: one business or all they see, and how many days of done work to show.</summary>
+public sealed record HandedOutQuery
+{
+    /// <summary>design or execution; every business the caller sees when left out.</summary>
+    public string? Domain { get; init; }
+
+    /// <summary>Done work from the last this many days (1 to 90).</summary>
+    public int Days { get; init; } = Business.Requirements.HandedOut.DefaultDays;
+}

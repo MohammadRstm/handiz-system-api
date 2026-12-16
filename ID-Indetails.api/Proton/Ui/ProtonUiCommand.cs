@@ -80,6 +80,34 @@ public enum ProtonPage
     TalentApplicants,
     // an employee's own month of meetings
     Calendar,
+    /// <summary>Design: the employees who have logged nothing this week (report:view).</summary>
+    NotLogging,
+    /// <summary>Design or Execution: who is overloaded and who has room, by stated rules (report:view).</summary>
+    Workload,
+    /// <summary>Design or Execution: the work the person handed out and where it stands (requirement:manage).</summary>
+    HandedOut,
+
+    /// <summary>What Proton changed for the person, with Undo where a card can put a change back (proton:use).</summary>
+    ProtonChanges,
+    /// <summary>The company area: everyone's time off, for those who decide it.</summary>
+    TimeOff,
+    /// <summary>A Design employee's own time off.</summary>
+    MyTimeOff,
+    /// <summary>The company area: the monthly and annual reports, as the PDFs they print as.</summary>
+    CompanyReports,
+    /// <summary>The company area: a year of Design hours, the holidays and time off, by year, month or day.</summary>
+    CompanyCalendar,
+    /// <summary>The person's own salary advances: the page only, whose figures Proton never reads.</summary>
+    MyAdvances,
+    /// <summary>Where the person changes their own password.</summary>
+    ChangePassword,
+    /// <summary>Proton's own page: the person's saved chats.</summary>
+    Assistant,
+    WebsiteSettings,
+    TalentSettings,
+    TalentStaff,
+    /// <summary>The company area: what Higgsfield spends making media for social posts, and its monthly cap.</summary>
+    HiggsfieldBudget,
 }
 
 /// <summary>
@@ -132,6 +160,42 @@ public enum ProtonSurface
     ProjectDepartments,
     /// <summary>The company calendar, where super admins add, change and remove company holidays.</summary>
     Holidays,
+    /// <summary>A project's progress window, while the project is open.</summary>
+    ProjectProgress,
+    /// <summary>A project's payment history: every change to what the client pays (a site, or a Design client project).</summary>
+    PaymentHistory,
+    /// <summary>A Design project's client and type window.</summary>
+    ProjectClient,
+    /// <summary>A change the profit floor refused, waiting for a decision (its id in <c>ItemId</c>).</summary>
+    BlockedChange,
+    /// <summary>A project's details and photo, laid out.</summary>
+    ProjectAbout,
+    /// <summary>One of a project's invoices (its id in <c>ItemId</c>).</summary>
+    ViewInvoice,
+    /// <summary>The window that emails one of a project's invoices to its client (its id in <c>ItemId</c>).</summary>
+    SendInvoice,
+    /// <summary>Auto invoice: a plan of invoices issued and emailed to the client on their days.</summary>
+    AutoInvoice,
+    /// <summary>A payment's receipt, to download or email (the payment's id in <c>ItemId</c>).</summary>
+    ViewReceipt,
+    /// <summary>A chat group the user is in (its id in <c>ItemId</c>).</summary>
+    MessageGroup,
+    /// <summary>The company's announcements.</summary>
+    Announcements,
+    /// <summary>The new social media post form, optionally on a day and in a campaign (its id in <c>ItemId</c>).</summary>
+    NewSocialPost,
+    /// <summary>Setting or revising a project's cost budget.</summary>
+    ProjectBudget,
+    /// <summary>A project's cost budget's versions, each with its reason.</summary>
+    BudgetHistory,
+    /// <summary>A new variation order on a Design client project.</summary>
+    NewDesignVo,
+    /// <summary>The window that emails a variation order to the client (its id in <c>ItemId</c>).</summary>
+    SendDesignVo,
+    /// <summary>Recording what the company takes of a client site's supervision.</summary>
+    SupervisionTaken,
+    /// <summary>The user's own permissions, each explained.</summary>
+    MyAccess,
 }
 
 public enum ProtonSettingsSection
@@ -148,6 +212,10 @@ public enum ProtonSettingsSection
     Labels,
     /// <summary>Contact the developer: everyone signed in has it.</summary>
     Contact,
+    /// <summary>The project types (company-wide).</summary>
+    Types,
+    /// <summary>Where the Social media area's pictures and videos are stored, and its branding: that area's own.</summary>
+    Media,
 }
 
 public enum ProtonCompanyTab
@@ -155,6 +223,30 @@ public enum ProtonCompanyTab
     Overview,
     People,
     Teams,
+    /// <summary>Everyone's meetings, for those who manage them.</summary>
+    Meetings,
+    /// <summary>The company's cash ahead in three cases, for those who see the money.</summary>
+    Forecast,
+    /// <summary>The pipeline: leads, prices sent, agreed work to bill and invoices owed, for those who see the money.</summary>
+    Pipeline,
+}
+
+/// <summary>The topics of Help, as the app lists them.</summary>
+public enum ProtonHelpTopic
+{
+    Start,
+    Work,
+    Projects,
+    Clients,
+    Billing,
+    People,
+    Company,
+    Website,
+    Social,
+    Talent,
+    Settings,
+    Pay,
+    Money,
 }
 
 public enum ProtonTheme
@@ -187,6 +279,8 @@ public enum ProtonProjectSection
     Meetings,
     Files,
     Portal,
+    /// <summary>A Design project's BOA: the dated record for the client of requests, submissions, meetings and comments (boa:manage).</summary>
+    Boa,
 }
 
 /// <summary>
@@ -214,7 +308,9 @@ public enum ProtonProjectPart
 /// <summary>
 /// The tabs of a page open_page can open on. The Financials page's: a domain's overview, projects, clients, billing and
 /// costs, and its insights (its Financial Intelligence), all for whoever sees the domain's money (financial:view). The
-/// Design Reports page's: utilization, each Design employee's hours against their expected hours (report:view).
+/// Design Reports page's: overview, projects, people, utilization (report:view), money (financial:view) and entries
+/// (work_entry:view_all). The company reports': monthly and annual. Social media analytics': overview, content,
+/// audience, publishing, campaigns and paid (social_ads:manage). The pocket money's: overview and transactions.
 /// </summary>
 public enum ProtonPageTab
 {
@@ -227,6 +323,28 @@ public enum ProtonPageTab
     Insights,
     /// <summary>Design Reports: each Design employee's logged against expected hours in a month, hours only.</summary>
     Utilization,
+    /// <summary>Design Reports: the work by person.</summary>
+    People,
+    /// <summary>Design Reports: the work's money (financial:view).</summary>
+    Money,
+    /// <summary>Design Reports: every work entry (work_entry:view_all).</summary>
+    Entries,
+    /// <summary>The company's reports: a year's monthly reports.</summary>
+    Monthly,
+    /// <summary>The company's reports: the annual reports.</summary>
+    Annual,
+    /// <summary>Social media analytics: how each post did.</summary>
+    Content,
+    /// <summary>Social media analytics: who follows and sees the posts.</summary>
+    Audience,
+    /// <summary>Social media analytics: when and how often posts went out.</summary>
+    Publishing,
+    /// <summary>Social media analytics: each campaign's results.</summary>
+    Campaigns,
+    /// <summary>Social media analytics: what the ads spent and brought (social_ads:manage).</summary>
+    Paid,
+    /// <summary>Pocket money: every move in and out.</summary>
+    Transactions,
 }
 
 /// <summary>
@@ -234,14 +352,17 @@ public enum ProtonPageTab
 /// from records the user may see; the app validates it again and maps it to its own route.
 /// </summary>
 /// <param name="Label">What is being opened, in words, from the record's own name ("Villa Mounir").</param>
-/// <param name="Id">The record opened; on the leads page, the one lead it opens on.</param>
+/// <param name="Id">The record opened; on the leads page the one lead it opens on, on the jobs page the one job.</param>
 /// <param name="Domain">The business the record or page belongs to; null for company pages and company-wide people.</param>
 /// <param name="ClientId">Projects page only: show that client's projects.</param>
-/// <param name="Tab">Financials: overview to insights; Design Reports: utilization. No other page has one.</param>
+/// <param name="Tab">Financials: overview to insights; Design Reports: overview to entries; company reports: monthly or annual.</param>
 /// <param name="Surface">For open_surface: what to open; <paramref name="Id"/> is the record it is for, when it needs one.</param>
 /// <param name="Sounds">For set_preference: message sounds on or off.</param>
 /// <param name="Part">With the files or portal tab: which part of it.</param>
 /// <param name="ItemId">With file_comments or portal_discussion: the project file whose comments open.</param>
+/// <param name="Year">The company reports and calendar: the year they open on (with <paramref name="Month"/>, that month).</param>
+/// <param name="Day">The company calendar: the day it opens on; the new social media post: the day it starts on.</param>
+/// <param name="HelpTopic">Help: the topic it lists.</param>
 public sealed record ProtonUiCommand(
     ProtonUiCommandType Type,
     string Label,
@@ -258,7 +379,11 @@ public sealed record ProtonUiCommand(
     bool? Sounds = null,
     ProtonFormFill? Fill = null,
     ProtonProjectPart? Part = null,
-    long? ItemId = null)
+    long? ItemId = null,
+    int? Year = null,
+    int? Month = null,
+    DateOnly? Day = null,
+    ProtonHelpTopic? HelpTopic = null)
 {
     public static ProtonUiCommand Open(ProtonRef record, ProtonProjectSection? section = null, ProtonProjectPart? part = null) => record.Type switch
     {

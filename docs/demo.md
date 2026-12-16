@@ -62,12 +62,25 @@ published by its own repository's **Publish** workflow (`bad-website`), into `WE
 `1929e6b`: that is the version that reads this API's public website endpoints, while `bad-website`'s `main` reads a
 separate API and breaks on the demo.
 
+## Higgsfield
+
+Unlike ID, the demo may make post media with Higgsfield (docs/social-media.md, "Made with Higgsfield"), so a pitch can
+show it. It is off until the demo's `.env` switches it on with the demo's **own** key and a low cap:
+`HIGGSFIELD_ENABLED=true`, `HIGGSFIELD_KEY_ID`, `HIGGSFIELD_KEY_SECRET`, `HIGGSFIELD_MONTHLY_CAP_USD` (20 in the
+example), then a deploy. Higgsfield downloads the pictures it is sent from the demo itself, through the local store's
+signed links: `docker-compose.demo.yml` sets `Social:Publishing:PublicBaseUrl` to `https://PUBLIC_DOMAIN` for them, and
+the access code lets those links through. What it makes is put back with the rest at each reset, **and so is its
+spending record**: the monthly cap starts again every night, so the real limit is the prepaid balance on the demo's
+Higgsfield account. Keep that balance small.
+
 ## Access code
 
 Anyone with the demo's link could otherwise sign in as a super admin and spend on Proton, so nothing answers until the
 browser has entered the access code (`DemoAccessMiddleware`): every request gets `401 demo_access_required`. Open without
 it: `/health`, `/api/health`, `GET /api/demo`, the code's own endpoints, the company's name and logo
-(`/api/company/branding`, `/logo`, `/sign-in-picture`, `/background-mark`) for the access page, and the lead's website (`/api/public/website/`).
+(`/api/company/branding`, `/logo`, `/sign-in-picture`, `/background-mark`) for the access page, the lead's website (`/api/public/website/`),
+and downloads through the local file store's signed links (`GET /api/content-store/objects/{token}`), which Higgsfield
+uses. Each such link is itself the permission (signed, for one file, until it ends); uploads stay behind the code.
 
 - `POST /api/demo/access` `{ "code" }` (the `auth` rate limit): right, it sets the `idi_demo_access` cookie (HttpOnly,
   Secure, SameSite=Strict, the whole site) for `Demo:AccessDays` (30); wrong, `401 demo_access_code_wrong`. Case, spaces

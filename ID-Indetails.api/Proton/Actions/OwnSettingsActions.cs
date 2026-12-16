@@ -108,6 +108,61 @@ public sealed class ProposeMyProtonSuggestionsTool(IAuthService auth, IEmployeeS
     }
 }
 
+public sealed record MyProtonOffersArgs(MyProtonOffersRequest Request, bool Before);
+
+public sealed record MyProtonOffersInput : ProtonActionInput
+{
+    [Description("False to stop Proton asking the user whether they want to hear something, true to let it ask again.")]
+    public required bool Enabled { get; init; }
+}
+
+/// <summary>Turns Proton's offers on or off for the user alone, through PUT /api/me/proton-offers once confirmed.</summary>
+public sealed class ProposeMyProtonOffersTool(IAuthService auth, IEmployeeService employees)
+    : ProtonActionTool<MyProtonOffersInput, MyProtonOffersArgs>
+{
+    public override string Name => "propose_my_proton_offers";
+
+    public override string Description =>
+        "Propose turning off or on the offers you make the user: the short note beside your button that asks whether " +
+        "they want to hear what could use a look (\"3 things could use a look today. Want me to go through them?\"). " +
+        "Use it when they ask you to stop offering, stop interrupting or stay quiet until asked, or to start again. It " +
+        "is their own choice and affects nobody else; off, you only ever answer. Nothing changes until they confirm the card.";
+
+    public override ProtonActionRisk Risk => ProtonActionRisk.Low;
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBasedWrite<ProfileController>(nameof(ProfileController.SetProtonOffers));
+
+    protected override async Task<(MyProtonOffersArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
+        MyProtonOffersInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var before = (await auth.GetCurrentUserAsync(context.Access.UserId, cancellationToken)).ProtonSpeaksFirst;
+        if (before == input.Enabled)
+        {
+            throw new ProtonToolInputException($"Offers are already {SettingsText.OnOff(before).ToLowerInvariant()} for the user.");
+        }
+
+        return (new MyProtonOffersArgs(new MyProtonOffersRequest { Enabled = input.Enabled }, before),
+            new ProtonPreview("Change whether Proton offers to tell you things", [new ProtonChange("Proton's offers to you", SettingsText.OnOff(before), SettingsText.OnOff(input.Enabled))],
+                input.Enabled
+                    ? "It asks first, a few times a day at most, and tells you nothing until you say yes."
+                    : "It will only answer when you ask. What needs attention is still listed when you open it."),
+            null);
+    }
+
+    protected override object RequestOf(MyProtonOffersArgs args) => args.Request;
+
+    protected override async Task<ProtonActionDone> ExecuteAsync(MyProtonOffersArgs args, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        if ((await auth.GetCurrentUserAsync(context.Access.UserId, cancellationToken)).ProtonSpeaksFirst != args.Before)
+        {
+            throw new BusinessRuleException(ErrorCodes.ProtonActionStale, "Your setting changed since Proton proposed this. Ask again.");
+        }
+
+        var me = await employees.SetMyProtonOffersAsync(args.Request, cancellationToken);
+        return new ProtonActionDone($"Offers are {SettingsText.OnOff(args.Request.Enabled).ToLowerInvariant()} for you.", "person", me.Id, []);
+    }
+}
+
 /// <param name="Before">Their quiet hours and muted categories as proposed (<see cref="NotificationText.Signature"/>).</param>
 public sealed record NotificationSettingsArgs(SaveNotificationSettingsRequest Request, string Before);
 

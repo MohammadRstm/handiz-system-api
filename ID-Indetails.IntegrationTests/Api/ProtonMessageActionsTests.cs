@@ -109,7 +109,7 @@ public class ProtonMessageActionsTests(ProtonAllActionsApiFactory api) : IClassF
     }
 
     [Fact]
-    public async Task An_announcement_is_typed_to_post_and_is_the_users_words_byte_for_byte()
+    public async Task An_announcement_waits_on_the_strongest_card_and_is_the_users_words_byte_for_byte()
     {
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
         var (_, _, designer) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
@@ -120,9 +120,7 @@ public class ProtonMessageActionsTests(ProtonAllActionsApiFactory api) : IClassF
         card.PendingAction.Preview.Phrase.ShouldBe("announce");
         card.PendingAction.Preview.Changes.Single(c => c.Label == "Message").After.ShouldBe(body);
 
-        // not without the phrase
-        var early = await Client.PostJsonAsync($"/api/proton/actions/{card.PendingAction.Id}/confirm", new { card.ConversationId }, superAdmin.AccessToken);
-        early.IsSuccessStatusCode.ShouldBeFalse();
+        // only a card so far: nobody has been told anything
         (await OkAsync<MessagePageResponse>(Client.GetAsync("/api/messages/announcements", designer.AccessToken))).Items.ShouldNotContain(m => m.Body == body);
 
         await ConfirmAsync(superAdmin, card, "announce");

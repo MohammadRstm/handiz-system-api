@@ -50,6 +50,9 @@ public interface IEmployeeService
     /// <summary>Their own choice of whether Proton suggests replies to them in the discussions with clients.</summary>
     Task<CurrentUserResponse> SetMyProtonSuggestionsAsync(MyProtonSuggestionsRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>Their own choice of whether Proton may ask them if they want to hear something.</summary>
+    Task<CurrentUserResponse> SetMyProtonOffersAsync(MyProtonOffersRequest request, CancellationToken cancellationToken = default);
+
     /// <summary>Sets someone's profile photo from the caller's upload.</summary>
     Task<EmployeeResponse> SetPhotoAsync(long userId, AttachFileRequest request, CancellationToken cancellationToken = default);
 

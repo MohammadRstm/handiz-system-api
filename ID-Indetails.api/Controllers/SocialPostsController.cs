@@ -44,6 +44,15 @@ public sealed class SocialPostsController(
     public Task<SocialPostResponse> Update(long id, SocialPostRequest request, CancellationToken cancellationToken)
         => posts.UpdateAsync(id, request, cancellationToken);
 
+    /// <summary>
+    /// Whether Instagram is told the post was made with AI. On by default when a picture was made with Higgsfield; taking
+    /// it off is allowed, and the post then carries a warning.
+    /// </summary>
+    [HttpPut("{id:long}/ai-label")]
+    [HasPermission(PermissionCodes.SocialManage)]
+    public Task<SocialPostResponse> SetAiLabel(long id, SetSocialAiLabelRequest request, CancellationToken cancellationToken)
+        => posts.SetAiLabelAsync(id, request, cancellationToken);
+
     [HttpDelete("{id:long}")]
     [HasPermission(PermissionCodes.SocialManage)]
     public async Task<IActionResult> Delete(long id, CancellationToken cancellationToken)

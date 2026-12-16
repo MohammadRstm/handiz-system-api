@@ -52,6 +52,15 @@ public sealed class MeetingsController(IMeetingService meetingService) : Control
     public Task<MeetingResponse> Update(long id, SaveMeetingRequest request, CancellationToken cancellationToken)
         => meetingService.UpdateAsync(id, request, cancellationToken);
 
+    /// <summary>
+    /// A meeting's notes: what was discussed, decided and comes next. Whoever set it, its people, or someone who manages
+    /// meetings writes them; blank removes them.
+    /// </summary>
+    [HttpPut("meetings/{id:long}/notes")]
+    [HasPermission(PermissionCodes.ProjectView)]
+    public Task<MeetingResponse> SaveNotes(long id, SaveMeetingNotesRequest request, CancellationToken cancellationToken)
+        => meetingService.SaveNotesAsync(id, request, cancellationToken);
+
     [HttpDelete("meetings/{id:long}")]
     [HasAnyPermission(PermissionCodes.MeetingCreate, PermissionCodes.MeetingManage)]
     public async Task<IActionResult> Delete(long id, CancellationToken cancellationToken)

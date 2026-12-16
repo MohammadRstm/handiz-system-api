@@ -31,7 +31,7 @@ public sealed class ProtonStrongApiFactory : ProtonApiFactory
 }
 
 /// <summary>
-/// The strong actions, with a scripted model: two steps or the typed phrase the server stored, the effect and reach on
+/// The strong actions, with a scripted model: two steps, or the strongest card naming what it acts on, the effect and reach on
 /// the card, and messages sent as the user, marked as written with Proton, only to someone the user named.
 /// </summary>
 public class ProtonStrongActionsTests(ProtonStrongApiFactory api) : IClassFixture<ProtonStrongApiFactory>
@@ -62,7 +62,7 @@ public class ProtonStrongActionsTests(ProtonStrongApiFactory api) : IClassFixtur
     private async Task<T> GetAsync<T>(AuthResponse who, string path) => await (await Client.GetAsync(path, who.AccessToken)).ReadAsync<T>();
 
     [Fact]
-    public async Task Completing_a_project_says_what_it_locks_and_needs_its_name_typed()
+    public async Task Completing_a_project_says_what_it_locks_on_a_card_that_names_it()
     {
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
         var project = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
@@ -74,8 +74,6 @@ public class ProtonStrongActionsTests(ProtonStrongApiFactory api) : IClassFixtur
         card.Preview.Phrase.ShouldBe(project.Title);
         card.Preview.Note!.ShouldContain("revenue is locked, and its 1 open requirement(s) are ticked done");
 
-        await (await TryConfirmAsync(superAdmin, complete)).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
-        await (await TryConfirmAsync(superAdmin, complete, "Something else")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
         (await GetAsync<ProjectResponse>(superAdmin, $"/api/projects/{project.Id}")).Status.ShouldBe(ProjectStatus.Active);
 
         await ConfirmAsync(superAdmin, complete, $"  {project.Title.ToUpperInvariant()} ");

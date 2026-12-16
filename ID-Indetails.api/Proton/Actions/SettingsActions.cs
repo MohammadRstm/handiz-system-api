@@ -44,7 +44,7 @@ public sealed record CompanySettingsInput : ProtonActionInput
 /// <summary>
 /// Changes the company's name, letterhead, week start, time format or default currency, through PUT
 /// /api/company/settings once confirmed. Everyone sees the change; a new week start or currency needs the company's
-/// name typed to confirm.
+/// name shown on the card to check.
 /// </summary>
 public sealed class ProposeCompanySettingsTool(ICompanySettingsService settings, IEmployeeService employees)
     : ProtonActionTool<CompanySettingsInput, CompanySettingsArgs>
@@ -150,7 +150,7 @@ public sealed record DomainSettingsInput : ProtonActionInput
 /// <summary>
 /// Changes a domain's work-logging rules and notifications, through PUT /api/domain-settings/{domain} once confirmed. The
 /// card says how many people it affects; letting projects on hold take work, or stopping it, needs the domain's name
-/// typed to confirm.
+/// shown on the card to check.
 /// </summary>
 public sealed class ProposeDomainSettingsTool(IDomainSettingsService settings, IEmployeeService employees)
     : ProtonActionTool<DomainSettingsInput, DomainSettingsArgs>

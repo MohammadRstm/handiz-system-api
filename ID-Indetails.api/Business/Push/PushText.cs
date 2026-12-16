@@ -130,6 +130,18 @@ public static class PushText
                     ? $"{actor} scheduled {posts.GetInt32()} posts through Proton. Open ID InDetails to look, or to move them back to drafts."
                     : $"{actor} scheduled a post through Proton. Open ID InDetails to look, or to move it back to drafts."),
             NotificationKinds.SocialPlanDone => PlanDone(payload),
+            NotificationKinds.SocialGenerationDone => GenerationDone(payload),
+
+            // The person's own note to themselves: shown as they wrote it, unless it holds a figure (then the server
+            // left it out of the payload). A scheduled change is never named: its title can hold a client's name.
+            NotificationKinds.ProtonFollowUp => new(
+                Text(payload, "kind") switch { "promise" => "You said you would", "waiting_on" => "Still waiting on", _ => "Reminder" },
+                Text(payload, "text") is { } words && Business.Proton.ProtonCommitmentRules.SafeOnLockScreen(words) && Preview(words) is { } line
+                    ? line
+                    : "Something you asked Proton to keep track of is due. Open ID InDetails to see it."),
+            NotificationKinds.ProtonScheduledChange => Text(payload, "status") == "done"
+                ? new("Proton", "A change you scheduled was carried out. Open ID InDetails to see it.")
+                : new("Proton", "A change you scheduled wasn't carried out. Open ID InDetails to see why."),
             NotificationKinds.TalentApplications => new(
                 "New applications",
                 (count > 1 ? $"{count} new applications" : "A new application") + (Text(payload, "job") is { } job ? $" for {job}." : " to work with us.")),
@@ -334,6 +346,17 @@ public static class PushText
     private static string On(JsonElement? payload) => Text(payload, "platforms") is { Length: > 0 } platforms ? $" on {platforms}" : "";
 
     /// <summary>"Proton scheduled 9 posts for 3 campaigns", or why it didn't finish.</summary>
+    private static PushMessageText GenerationDone(JsonElement? payload)
+    {
+        var from = Named(Text(payload, "name"), "a library picture");
+        return Text(payload, "status") switch
+        {
+            "done" => new("Media ready", $"Higgsfield made what you asked from {from}. It is in the library."),
+            "refused" => new("Media refused", $"Higgsfield's moderation refused what you asked from {from}."),
+            _ => new("Media not made", $"Higgsfield couldn't make what you asked from {from}. Open the library to see why."),
+        };
+    }
+
     private static PushMessageText PlanDone(JsonElement? payload)
     {
         var posts = Int(payload, "postsScheduled") ?? 0;

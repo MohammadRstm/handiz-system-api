@@ -183,6 +183,13 @@ public sealed record HourExcuseInput : ProtonActionInput
     [Description("Days of that month excused, each worth the day's required hours.")]
     public IReadOnlyList<DateOnly>? Days { get; init; }
 
+    [Description("Whether the excused time is paid: true only when the user said it is paid, false when they said unpaid " +
+                 "(an unpaid excuse is taken off their pay). If they said neither, ask them; never assume.")]
+    public bool? IsPaid { get; init; }
+
+    [Description("A note kept with the excuse (why), in the user's own words, up to 255 characters. Leave it out when they gave none.")]
+    public string? Note { get; init; }
+
     [Description("Instead of adding an excuse, remove this one (from list_hour_excuses, in the same month). Leave minutes and days out.")]
     public long? RemoveExcuseId { get; init; }
 }
@@ -190,7 +197,7 @@ public sealed record HourExcuseInput : ProtonActionInput
 /// <summary>
 /// Excuses some of someone's required hours in a month (sick days, an errand), through POST
 /// /api/employees/{id}/hour-excuses once confirmed, or takes an excuse back off (DELETE /api/hour-excuses/{id}, the
-/// person's name typed). The card says what is excused, never what it is worth.
+/// person's name shown on the card to check). The card says what is excused, never what it is worth.
 /// </summary>
 public sealed class ProposeHourExcuseTool(IEmployeeService employees, IHourExcuseService excuses, ISalaryService salaries)
     : ProtonActionTool<HourExcuseInput, HourExcuseArgs>
@@ -198,8 +205,10 @@ public sealed class ProposeHourExcuseTool(IEmployeeService employees, IHourExcus
     public override string Name => "propose_hour_excuse";
 
     public override string Description =>
-        "Propose excusing some of someone's required hours in a month: a number of minutes, or whole days; or removing an " +
-        "excuse already recorded (list_hour_excuses has the ids). Nothing changes until the user confirms the card.";
+        "Propose excusing some of someone's required hours in a month: a number of minutes, or whole days, paid or unpaid " +
+        "as the user said (ask them when they didn't: an unpaid excuse is taken off the person's pay), with their note if " +
+        "they gave one; or removing an excuse already recorded (list_hour_excuses has the ids). Nothing changes until the " +
+        "user confirms the card.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -218,17 +227,34 @@ public sealed class ProposeHourExcuseTool(IEmployeeService employees, IHourExcus
             throw new ProtonToolInputException("Give minutes or days, one of the two.");
         }
 
+        // an unpaid excuse is taken off the person's pay: it is never assumed either way
+        if (input.IsPaid is not { } isPaid)
+        {
+            throw new ProtonToolInputException("Ask the user whether the excused time is paid or unpaid, and pass their answer as is_paid.");
+        }
+
         var person = await employees.GetAsync(input.UserId, cancellationToken);
+        var note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
         var request = input.Minutes is { } minutes
-            ? new AddHourExcuseRequest { Month = input.Month.Trim(), Kind = ExcuseKind.Minutes, Minutes = minutes }
-            : new AddHourExcuseRequest { Month = input.Month.Trim(), Kind = ExcuseKind.Days, Days = input.Days!.Distinct().Order().ToList() };
+            ? new AddHourExcuseRequest { Month = input.Month.Trim(), Kind = ExcuseKind.Minutes, Minutes = minutes, IsPaid = isPaid, Note = note }
+            : new AddHourExcuseRequest { Month = input.Month.Trim(), Kind = ExcuseKind.Days, Days = input.Days!.Distinct().Order().ToList(), IsPaid = isPaid, Note = note };
         var what = request.Kind == ExcuseKind.Minutes
             ? WorkText.Hours(request.Minutes!.Value)
             : string.Join(", ", request.Days.Select(d => ProjectText.Date(d)));
+        var changes = new List<ProtonChange>
+        {
+            new("Month", null, request.Month), new("Excused", null, what), new("Paid", null, isPaid ? "paid" : "unpaid"),
+        };
+        if (note is not null)
+        {
+            changes.Add(new ProtonChange("Note", null, note));
+        }
+
         return (new HourExcuseArgs(person.Id, request),
-            new ProtonPreview($"Excuse some of {AccessText.Name(person)}'s hours",
-                [new ProtonChange("Month", null, request.Month), new ProtonChange("Excused", null, what)],
-                "They aren't counted as missing hours that month."),
+            new ProtonPreview($"Excuse some of {AccessText.Name(person)}'s hours", changes,
+                isPaid
+                    ? "They aren't counted as missing hours that month, and their pay stays whole."
+                    : "They aren't counted as missing hours that month, and the excused time is taken off their pay."),
             AccessText.Ref(person));
     }
 
@@ -303,7 +329,7 @@ public sealed record DeleteRecordInput : ProtonActionInput
 /// <summary>
 /// Deletes a requirement, a meeting, a client no project uses, or a project file, through its DELETE endpoint once
 /// confirmed. It can't be undone (a file the client has can be brought back until the portal is published again), so
-/// the user types the project's (or the client's) name.
+/// the user checks the project's (or the client's) name on the card.
 /// </summary>
 public sealed class ProposeDeleteRecordTool(
     IProjectService projects, IRequirementService requirements, IMeetingService meetings, IClientService clients, IPortalContentService files)
@@ -313,7 +339,7 @@ public sealed class ProposeDeleteRecordTool(
 
     public override string Description =>
         "Propose deleting a requirement, a meeting, a client no project uses (archive a client instead when it has " +
-        "history), or a Design project's file. It can't be undone; the user types the project's or client's name to confirm.";
+        "history), or a Design project's file. It can't be undone; the user checks the project's or client's name on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

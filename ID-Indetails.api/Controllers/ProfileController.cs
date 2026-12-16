@@ -34,6 +34,11 @@ public sealed class ProfileController(IEmployeeService employeeService, IPermiss
     public Task<CurrentUserResponse> SetProtonSuggestions(MyProtonSuggestionsRequest request, CancellationToken cancellationToken)
         => employeeService.SetMyProtonSuggestionsAsync(request, cancellationToken);
 
+    /// <summary>Whether Proton may ask them if they want to hear something (it never tells them unasked): their own choice.</summary>
+    [HttpPut("proton-offers")]
+    public Task<CurrentUserResponse> SetProtonOffers(MyProtonOffersRequest request, CancellationToken cancellationToken)
+        => employeeService.SetMyProtonOffersAsync(request, cancellationToken);
+
     /// <summary>
     /// Every permission they hold, and every one their role gives that was taken away from them, with what each allows
     /// and where it comes from.

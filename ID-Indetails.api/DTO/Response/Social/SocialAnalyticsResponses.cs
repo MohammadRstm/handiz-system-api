@@ -349,11 +349,17 @@ public sealed record SocialPaidResponse(
 
 public sealed record SocialFindingFigureResponse(string Label, string Value);
 
+/// <summary>One side of a finding's comparison: the first of a pair is the finding's own figure, the second what it is compared with.</summary>
+public sealed record SocialFindingBarResponse(string Label, decimal Value, string Text);
+
 /// <summary>One finding: what happened, why it matters and what to do, in the server's words, with what it stands on.</summary>
+/// <param name="Tone">Good news, something to try, or something to look at.</param>
 /// <param name="Sample">The posts behind it; null when it stands on the account's days, not on posts.</param>
+/// <param name="Bars">Its figure against what it is compared with, to draw as two bars; empty when it compares nothing.</param>
 public sealed record SocialFindingResponse(
-    SocialFindingKind Kind, string Code, SocialPlatform Platform, string What, string Why, string Do,
-    IReadOnlyList<SocialFindingFigureResponse> Figures, int? Sample, SocialConfidence? Confidence, SocialFindingAction Action, long? PostId, long? TargetId);
+    SocialFindingKind Kind, SocialFindingTone Tone, string Code, SocialPlatform Platform, string What, string Why, string Do,
+    IReadOnlyList<SocialFindingFigureResponse> Figures, IReadOnlyList<SocialFindingBarResponse> Bars, int? Sample, SocialConfidence? Confidence,
+    SocialFindingAction Action, long? PostId, long? TargetId);
 
 /// <summary>Up to five findings over a span, worked out by rules from the figures the other tabs show.</summary>
 public sealed record SocialFindingsResponse(

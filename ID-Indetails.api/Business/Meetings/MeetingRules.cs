@@ -19,6 +19,8 @@ namespace ID_Indetails.api.Business.Meetings;
 /// <item>People with <c>meeting:create</c> set project meetings and move or remove their own; <c>meeting:manage</c> covers every meeting.</item>
 /// <item>A meeting starts and ends on the same company-time-zone day, and lasts at least 5 minutes. Past days are fine.</item>
 /// <item>Meetings are not work time: they never count in hours, and don't block logging.</item>
+/// <item>A meeting's notes (what was discussed, decided and comes next) are written by whoever set it, its invitees or
+/// attendees, and whoever manages meetings; everyone who sees the meeting reads them.</item>
 /// </list>
 /// </summary>
 public static class MeetingRules
@@ -27,6 +29,7 @@ public static class MeetingRules
     public const int MaxTopicLength = 200;
     public const int MaxDescriptionLength = 2000;
     public const int MaxAttendees = 100;
+    public const int MaxNotesLength = 4000;
 
     /// <summary>How long before a meeting starts its people are reminded.</summary>
     public const int ReminderMinutes = 10;
@@ -47,6 +50,16 @@ public static class MeetingRules
         => managesMeetings || (setsMeetings && createdById == actorId)
             ? null
             : RuleDenial.Forbidden(ErrorCodes.Forbidden, "Only whoever set this meeting, or someone who manages meetings, can change it.");
+
+    /// <param name="attendeeIds">A project meeting's invitees, or a general meeting's attendees.</param>
+    public static bool CanWriteNotes(bool managesMeetings, long? createdById, IReadOnlyCollection<long> attendeeIds, long actorId)
+        => managesMeetings || createdById == actorId || attendeeIds.Contains(actorId);
+
+    /// <param name="attendeeIds">A project meeting's invitees, or a general meeting's attendees.</param>
+    public static RuleDenial? CheckNotes(bool managesMeetings, long? createdById, IReadOnlyCollection<long> attendeeIds, long actorId)
+        => CanWriteNotes(managesMeetings, createdById, attendeeIds, actorId)
+            ? null
+            : RuleDenial.Forbidden(ErrorCodes.Forbidden, "Only whoever set this meeting, the people in it, or someone who manages meetings can write its notes.");
 
     /// <summary>A meeting already set can change while its project is open (active or on hold).</summary>
     public static RuleDenial? CheckProject(ProjectStatus status)

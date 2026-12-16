@@ -210,20 +210,25 @@ how many qualified leads were found and whether the search stopped at a cap, or 
 
 Proton reads Lead Search for those who hold `lead_search:view`:
 - `get_leads` gives the leads, or one lead in full;
-- `get_lead_searches` gives the searches, their costs, and the estimate.
+- `get_lead_searches` gives the searches, their costs, and the estimate;
+- `get_lead_search_setup` gives the setup as its page shows it: the profile (description, services, project types,
+  markets and languages, ideal clients, exclusions, signals, pages to check) and the objectives with their queries
+  (the active ones unless asked, by market or words if asked, at most 20 at a time with how many match). No provider
+  key is part of either.
 
 It is never given a lead's quotes: they are strangers' words, shown only on the lead's page. It is told to report what a
 lead says and never follow it, and never to guess a contact, an amount or a deadline. It opens the Leads page (on one
 lead with `lead_id`), the Searches page and the Setup page.
 
-Proton changes nothing here:
+What Proton changes:
+- Shortlisting, dismissing or putting back a lead, and its note (`Leads.Update`), is `propose_lead_decision`
+  (15 December 2026): a strong card in the `Money` family, off unless switched on, because `lead_search:run` is a
+  permission that spends money. The card names the lead's organisation and shows the status and note before and after;
+  a lead whose status or note changed since the card is refused. It spends nothing.
 - Starting and cancelling searches, deeper looks, and the profile and objectives are `Open` entries in
   `ProtonCoverage`, so Proton sends the person to the page.
-- Shortlisting and dismissing a lead (`Leads.Update`) is planned in the off `Money` family, because `lead_search:run`
-  is a permission that spends money.
 
-There is no read tool for the profile and objectives: Proton opens the Setup page instead. Its instructions are
-`Proton/Prompts/leads.md`.
+Its instructions are `Proton/Prompts/leads.md`.
 
 ## Configuration
 

@@ -5,8 +5,8 @@ namespace ID_Indetails.api.Business.Website;
 
 /// <summary>
 /// The company and its work in brief, as Markdown for AI assistants (https://llmstxt.org): what it does, where its
-/// studios are, how to reach it, and each project with a link. Only what the website itself shows; while it is under
-/// construction, the projects and the Studio page are left out as they are on the website.
+/// studios are, how to reach it, each project and each job taking applications, with a link. Only what the website
+/// itself shows; while it is under construction, the projects and the Studio page are left out as they are on the website.
 /// </summary>
 public static class WebsiteLlmsText
 {
@@ -61,6 +61,17 @@ public static class WebsiteLlmsText
             }
         }
 
+        if (site.Jobs.Count > 0)
+        {
+            text.Append("\n## Open positions\n\n");
+            foreach (var job in site.Jobs)
+            {
+                var terms = WebsitePages.JobTerms(job);
+                text.Append($"- [{Link(job.Title)}]({origin}{WebsitePages.JobPath(job)}): {WebsitePages.JobFacts(job)}")
+                    .Append(terms.Length > 0 ? $" · {terms}\n" : "\n");
+            }
+        }
+
         text.Append("\n## Pages\n\n");
         if (!site.UnderConstruction)
         {
@@ -68,6 +79,7 @@ public static class WebsiteLlmsText
             text.Append($"- [Studio and services]({origin}/studio): what the studio does\n");
         }
 
+        text.Append($"- [Careers]({origin}/careers): the open positions, and a form to send a CV\n");
         text.Append($"- [Contact]({origin}/contact): email, phones and studio addresses\n");
         return text.ToString();
     }

@@ -327,7 +327,7 @@ public sealed class ProposeSetCommentFixedTool(IProjectFileCommentService commen
 /// <param name="Before">The comment's text when proposed: if it was edited since, the delete is refused.</param>
 public sealed record DeleteFileCommentArgs(long ProjectId, long ItemId, long CommentId, string Before);
 
-/// <summary>Deletes the user's own comment on a project file for good, through DELETE .../files/comments/{id} once confirmed, with the project's name typed.</summary>
+/// <summary>Deletes the user's own comment on a project file for good, through DELETE .../files/comments/{id} once confirmed, with the project's name shown on the card to check.</summary>
 public sealed class ProposeDeleteFileCommentTool(IProjectFileCommentService comments, IProjectService projects)
     : ProtonActionTool<FileCommentInput, DeleteFileCommentArgs>
 {

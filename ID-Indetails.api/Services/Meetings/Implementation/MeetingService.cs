@@ -54,7 +54,8 @@ public sealed class MeetingService(
                 query.To is { } to ? clock.CompanyDayStartUtc(to.AddDays(1)) : null),
             cancellationToken);
 
-        return rows.Select(MeetingMapper.ToResponse).ToList();
+        var viewer = MeetingRules.ViewerOf(actor);
+        return rows.Select(m => MeetingMapper.ToResponse(m, viewer)).ToList();
     }
 
     public async Task<IReadOnlyList<MeetingResponse>> ListForProjectAsync(long projectId, CancellationToken cancellationToken = default)
@@ -62,7 +63,7 @@ public sealed class MeetingService(
         var actor = await ActorAsync(cancellationToken);
         await VisibleProjectAsync(actor, projectId, cancellationToken);
         return (await meetings.ListAsync(new MeetingSearch(actor.VisibleDomains, MeetingRules.ViewerOf(actor), projectId), cancellationToken))
-            .Select(MeetingMapper.ToResponse)
+            .Select(m => MeetingMapper.ToResponse(m, MeetingRules.ViewerOf(actor)))
             .ToList();
     }
 
@@ -104,7 +105,7 @@ public sealed class MeetingService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return await DescribeAsync(meeting.Id, cancellationToken);
+        return await DescribeAsync(actor, meeting.Id, cancellationToken);
     }
 
     public async Task<MeetingResponse> CreateGeneralAsync(SaveGeneralMeetingRequest request, CancellationToken cancellationToken = default)
@@ -128,7 +129,7 @@ public sealed class MeetingService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return await DescribeAsync(meeting.Id, cancellationToken);
+        return await DescribeAsync(actor, meeting.Id, cancellationToken);
     }
 
     public async Task<MeetingResponse> UpdateAsync(long id, SaveMeetingRequest request, CancellationToken cancellationToken = default)
@@ -180,7 +181,7 @@ public sealed class MeetingService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return await DescribeAsync(meeting.Id, cancellationToken);
+        return await DescribeAsync(actor, meeting.Id, cancellationToken);
     }
 
     public async Task DeleteAsync(long id, CancellationToken cancellationToken = default)
@@ -205,6 +206,28 @@ public sealed class MeetingService(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<MeetingResponse> SaveNotesAsync(long id, SaveMeetingNotesRequest request, CancellationToken cancellationToken = default)
+    {
+        var actor = await ActorAsync(cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var meeting = await VisibleMeetingAsync(actor, id, cancellationToken);
+        Throw(MeetingRules.CheckNotes(
+            actor.Has(PermissionCodes.MeetingManage), meeting.CreatedById, meeting.Attendees.Select(a => a.UserId).ToList(), actor.UserId));
+        if (meeting.Project is { } project)
+        {
+            Throw(MeetingRules.CheckProject(project.Status));
+        }
+
+        var notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        meeting.Notes = notes;
+        meeting.NotesUpdatedAt = notes is null ? null : clock.UtcNow;
+        meeting.NotesUpdatedById = notes is null ? null : actor.UserId;
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return await DescribeAsync(actor, meeting.Id, cancellationToken);
     }
 
     private Task<UserAccess> ActorAsync(CancellationToken cancellationToken) => permissions.GetAccessAsync(currentUser.Id, cancellationToken);
@@ -349,8 +372,9 @@ public sealed class MeetingService(
         meeting.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
     }
 
-    private async Task<MeetingResponse> DescribeAsync(long id, CancellationToken cancellationToken)
-        => MeetingMapper.ToResponse(await meetings.GetViewAsync(id, cancellationToken) ?? throw new NotFoundException("Meeting not found."));
+    private async Task<MeetingResponse> DescribeAsync(UserAccess actor, long id, CancellationToken cancellationToken)
+        => MeetingMapper.ToResponse(
+            await meetings.GetViewAsync(id, cancellationToken) ?? throw new NotFoundException("Meeting not found."), MeetingRules.ViewerOf(actor));
 
     private ActivityEvent MeetingEvent(ProjectMeeting meeting, string domainCode, string kind, long actorId) => new()
     {

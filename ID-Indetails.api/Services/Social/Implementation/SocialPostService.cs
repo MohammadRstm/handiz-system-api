@@ -115,6 +115,24 @@ public sealed class SocialPostService(
         return await GetAsync(id, cancellationToken);
     }
 
+    public async Task<SocialPostResponse> SetAiLabelAsync(long id, SetSocialAiLabelRequest request, CancellationToken cancellationToken = default)
+    {
+        var publishes = (await views.AccessAsync(cancellationToken)).Publish;
+        await using (var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken))
+        {
+            var post = await changes.LockedAsync(id, SocialPostAction.Change, cancellationToken);
+            var before = post.Status;
+            var now = clock.UtcNow;
+            post.AiLabel = request.On;
+            post.AiLabelSetById = request.On is null ? null : currentUser.Id;
+            post.AiLabelSetAt = request.On is null ? null : now;
+            await changes.SaveAsync(post, before, changes.Changed(post, publishes, now), mustStayReady: false, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return await GetAsync(id, cancellationToken);
+    }
+
     public async Task DeleteAsync(long id, CancellationToken cancellationToken = default)
     {
         List<string> gone;

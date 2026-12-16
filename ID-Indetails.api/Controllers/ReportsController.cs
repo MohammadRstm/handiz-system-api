@@ -7,16 +7,29 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ID_Indetails.api.Controllers;
 
-/// <summary>The Design reports and dashboard. Callers who can't see Design get 404; money only with financial:view.</summary>
+/// <summary>
+/// The Design reports and dashboard, and each business's workload. Callers who can't see the business get 404; money only
+/// with financial:view.
+/// </summary>
 [ApiController]
 [Route("api/reports")]
-public sealed class ReportsController(IReportService reportService, IUtilizationService utilization, INotLoggingService notLogging) : ControllerBase
+public sealed class ReportsController(
+    IReportService reportService, IUtilizationService utilization, INotLoggingService notLogging, IWorkloadService workload) : ControllerBase
 {
     /// <summary>Design employees' logged against expected hours in a month, with excuses, overtime and project mix. Hours only.</summary>
     [HttpGet("utilization")]
     [HasPermission(PermissionCodes.ReportView)]
     public Task<UtilizationResponse> Utilization([FromQuery] UtilizationQuery query, CancellationToken cancellationToken)
         => utilization.MonthAsync(query, cancellationToken);
+
+    /// <summary>
+    /// Who of a business (design or execution) is overloaded and who has room, from stated rules: Design employees by their
+    /// hours and what is ahead of them, site staff by their sites. Never pay.
+    /// </summary>
+    [HttpGet("workload/{domain}")]
+    [HasPermission(PermissionCodes.ReportView)]
+    public Task<WorkloadResponse> Workload(string domain, [FromQuery] WorkloadQuery query, CancellationToken cancellationToken)
+        => workload.ReadAsync(domain, query, cancellationToken);
 
     [HttpGet("work")]
     [HasPermission(PermissionCodes.ReportView)]

@@ -73,10 +73,102 @@ public sealed class ProposeChangeProjectStatusTool(IProjectService projects, IPr
 
     protected override object? RequestOf(ProjectStatusArgs args) => null;
 
+    protected override ChangeProjectStatusInput? UndoOf(ProjectStatusArgs args) => args.Action switch
+    {
+        ProjectStatusRules.Action.Hold => new() { ProjectId = args.ProjectId, Change = ProtonStatusChange.Resume },
+        ProjectStatusRules.Action.Resume => new() { ProjectId = args.ProjectId, Change = ProtonStatusChange.Hold },
+        _ => null,
+    };
+
     protected override async Task<ProtonActionDone> ExecuteAsync(ProjectStatusArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var project = await statuses.ChangeAsync(args.ProjectId, args.Action, cancellationToken);
         return new ProtonActionDone($"{project.Title} is now {ProjectText.Status(project.Status).ToLowerInvariant()}.",
+            "project", project.Id, [ProjectText.Ref(project)], ProtonUiCommand.Open(ProjectText.Ref(project)));
+    }
+}
+
+/// <param name="WasPct">The progress when proposed: if it moved since, the card no longer says what changes.</param>
+public sealed record ProjectProgressArgs(long ProjectId, int WasPct, bool WasByHand, SetProjectProgressRequest Request);
+
+public sealed record ProjectProgressInput : ProtonActionInput
+{
+    public required long ProjectId { get; init; }
+
+    [Description("The progress to set by hand, a whole percentage from 0 to 100, exactly as the user said it. Leave out with automatic.")]
+    public int? ProgressPct { get; init; }
+
+    [Description("True to put the progress back to following the project's requirements.")]
+    public bool Automatic { get; init; }
+}
+
+/// <summary>
+/// Sets a project's progress by hand, or puts it back to following its requirements, through PUT
+/// /api/projects/{id}/progress once confirmed. The percentage is the user's own; requirements leave a progress set by
+/// hand alone until it is put back.
+/// </summary>
+public sealed class ProposeProjectProgressTool(IProjectService projects, IProjectStatusService statuses)
+    : ProtonActionTool<ProjectProgressInput, ProjectProgressArgs>
+{
+    public override string Name => "propose_project_progress";
+
+    public override string Description =>
+        "Propose setting a project's progress by hand to the percentage the user said (requirements then leave it alone), or " +
+        "putting it back to following the project's requirements (automatic). Not on a completed or archived project. " +
+        "Nothing changes until the user confirms the card.";
+
+    public override ProtonActionRisk Risk => ProtonActionRisk.Low;
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<ProjectsController>(nameof(ProjectsController.SetProgress));
+
+    protected override async Task<(ProjectProgressArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
+        ProjectProgressInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        if (input.ProgressPct is null != input.Automatic)
+        {
+            throw new ProtonToolInputException("Give progress_pct to set it by hand, or automatic to put it back: one of the two.");
+        }
+
+        if (input.ProgressPct is { } pct)
+        {
+            MoneyText.RequireGiven(context, pct);
+        }
+
+        var project = await projects.GetAsync(input.ProjectId, cancellationToken);
+        ProjectProgressRules.CheckSettable(project.Status).ThrowIfDenied();
+        var byHand = project.ProgressSetAt is not null;
+        if (input.Automatic && !byHand)
+        {
+            throw new ProtonToolInputException("Its progress already follows its requirements.");
+        }
+
+        var after = input.ProgressPct is { } given ? $"{given}% (set by hand)" : "follows its requirements";
+        return (new ProjectProgressArgs(project.Id, project.ProgressPct, byHand, new SetProjectProgressRequest { ProgressPct = input.ProgressPct }),
+            new ProtonPreview(input.Automatic ? $"Put {project.Title}'s progress back to its requirements" : $"Set {project.Title}'s progress to {input.ProgressPct}%",
+                [new ProtonChange("Progress", $"{project.ProgressPct}%{(byHand ? " (set by hand)" : "")}", after)],
+                input.Automatic
+                    ? "It is worked out from the requirements again at once."
+                    : "Requirements leave it alone until it is put back to following them."),
+            ProjectText.Ref(project));
+    }
+
+    protected override object RequestOf(ProjectProgressArgs args) => args.Request;
+
+    // back to the progress it had: by hand at that percentage, or following its requirements again
+    protected override ProjectProgressInput UndoOf(ProjectProgressArgs args) => args.WasByHand
+        ? new() { ProjectId = args.ProjectId, ProgressPct = args.WasPct }
+        : new() { ProjectId = args.ProjectId, Automatic = true };
+
+    protected override async Task<ProtonActionDone> ExecuteAsync(ProjectProgressArgs args, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var current = await projects.GetAsync(args.ProjectId, cancellationToken);
+        if (current.ProgressPct != args.WasPct || current.ProgressSetAt is not null != args.WasByHand)
+        {
+            throw new BusinessRuleException(ErrorCodes.ProtonActionStale, "The project's progress changed since Proton proposed this. Ask again.");
+        }
+
+        var project = await statuses.SetProgressAsync(args.ProjectId, args.Request, cancellationToken);
+        return new ProtonActionDone($"{project.Title} is at {project.ProgressPct}%{(project.ProgressSetAt is null ? ", following its requirements" : "")}.",
             "project", project.Id, [ProjectText.Ref(project)], ProtonUiCommand.Open(ProjectText.Ref(project)));
     }
 }

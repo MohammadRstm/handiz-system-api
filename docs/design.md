@@ -51,7 +51,7 @@ People log, edit, delete and restore only their **own** entries; anyone else's r
 - **Changing an entry** (edit, delete, restore) is allowed within the edit window, counted from when it was logged (edits don't extend it), and only while its project still accepts work (`422 edit_window_closed`, `422 project_not_accepting_work`). Responses carry `canEdit` for the caller.
 - **Time off** (26 Nov 2026): while someone is off they log, change and remove hours on every other day as always. Hours they put on a day of their own time off (a new entry, or an edit or move onto one) wait for a super admin's approval (`422 time_off_hours_held`), who approves them as overtime or as normal hours, or turns them down; an entry already on a day off then changes freely. Hours logged for the person rather than by them (released after a department was added, or a blocked change forced through) are refused on a day off unless approved (`422 time_off_day`). See [time-off.md](time-off.md), "Hours and time off". A company holiday they work counts as such a day off (2 Dec 2026, [company.md](company.md#company-holidays)).
 - **Past months never change.** Work that starts before the current company month (before the 1st, company time zone) can't be logged, edited, moved, deleted or restored, by anyone (`422 month_closed`). The month just ended stays open through the 1st, so work from its last evening can still be logged after midnight (`WorkEntryRules.OpenFrom`). An edit or a timeline move is refused when either the entry's current start or its new one is in a closed month. Excusing hours is how a closed month is corrected, unless a super admin reopens it (below). `canEdit` is false for such entries. The known exception is pay: a pay change dated back into a closed month still changes that month's salary.
-- **Reopened months** (23 Nov 2026, `Business/WorkEntries/ReopenRules.cs`). A super admin (`company_settings:manage`) opens any closed month again until a day, today or later: `PUT /api/reopened-months/{yyyy-MM}` with `{ openUntil, note }` (`400 month_not_closed` for the open month, `400 reopen_until_in_past`); doing it again moves the day. `DELETE` locks it now. `GET /api/reopened-months` (anyone signed in) lists the ones open today. While a month is open, people log, change and remove their own work in it with no approval, under every other rule (edit window, overlaps, the project taking work, departments); `canEdit` follows. It locks again by itself after its day. Design staff are told (`month_reopened`); the feed records `month_reopened` and `month_reopen_ended`. Salaries and project costs of that month change as the work comes in.
+- **Reopened months** (23 Nov 2026, `Business/WorkEntries/ReopenRules.cs`). A super admin (`company_settings:manage`) opens any closed month again until a day, today or later: `PUT /api/reopened-months/{yyyy-MM}` with `{ openUntil, note }` (`400 month_not_closed` for the open month, `400 reopen_until_in_past`); doing it again moves the day. `DELETE` locks it now. `GET /api/reopened-months` (anyone signed in) lists the ones open today. While a month is open, people log, change and remove their own work in it with no approval, under every other rule (edit window, overlaps, the project taking work, departments); `canEdit` follows. It locks again by itself after its day. Design staff are told (`month_reopened`); the feed records `month_reopened` and `month_reopen_ended`. Salaries and project costs of that month change as the work comes in. Proton (15 Dec 2026) lists the reopened months (`list_reopened_months`) and reopens or locks one through `propose_reopen_month` (CompanyRules, strong): the day comes from the user, and reopening is typed with the month's name ([proton.md](proton.md)).
 - **Work gives way to an excuse it replaces** (any month, `Business/Payroll/ExcuseTrim.cs`). When someone logs, their excuses of that month give way so nothing counts twice: a day excuse loses the days the work falls on (once those days have work within hours), and minute excuses lose only what the month's work within hours makes redundant past the whole month's required hours, oldest first, paid or not; overtime never counts against an excuse. The excuse is removed and, if some is left, replaced by one with the rest, from the same giver: both stay in history. Whoever gave it is told (`hours_excuse_reduced`), and the feed records `hours_excuse_reduced` (seen with `salary:view`). A whole-month excuse never changes: its giver is told (`wholeMonth: true`) and decides. `GET /api/me/day` carries `excuse: { day, monthMinutes, wholeMonth }` (null when none) so the log window warns first. Hours on a day of approved time off wait for approval, and never take that day off the time off.
 - **`moves`** saves the timeline's swap: other entries of the caller moved to make room, `[{ id, startedAt, endedAt }]` (at most 20). They are checked with the new entry and saved in the same transaction, or not at all.
 - The timer runs in the client; stopping it logs an entry through `POST /api/work-entries`.
@@ -141,6 +141,7 @@ Everything is calculated from the entries on each request (`Business/WorkEntries
 | `POST /api/meetings` | `meeting:manage` | A general meeting: `{ startsAt, endsAt, topic, description, domain, attendeeIds }`. Returns `201` |
 | `PUT /api/meetings/{id}` | `meeting:manage`, or `meeting:create` for your own | Moves, resizes or renames a meeting (the same body); `attendeeIds` replaces a general meeting's people or a project meeting's invitees (left out, they stay) |
 | `DELETE /api/meetings/{id}` | `meeting:manage`, or `meeting:create` for your own | Soft delete (`deleted_at`). Returns `204` |
+| `PUT /api/meetings/{id}/notes` | `project:view`; whoever set it, its invitees or attendees, or `meeting:manage` | `{ notes }`: what the meeting agreed, up to 4000 characters, saved trimmed; blank clears them. Returns the meeting |
 
 Rules (`Business/Meetings/MeetingRules.cs`):
 
@@ -161,6 +162,8 @@ Rules (`Business/Meetings/MeetingRules.cs`):
 - **Time off:** nobody is put in a meeting on a company day they are off (`422 meeting_attendee_off`), neither when it is created, when attendees are added, nor when a meeting they attend is moved onto such a day. Meetings they were already in stay ([time-off.md](time-off.md)).
 - **Notifications** to attendees, from whoever acted: `meeting_invited` when added (on creation or an edit), `meeting_moved` when its time changes (to those who stay), `meeting_cancelled` when it is deleted or they are taken out.
 - Tables: `project_meetings.project_id` is null and `domain_code` set (or null company-wide) for a general meeting; `meeting_attendees` holds its people, and a project meeting's invitees.
+
+**Notes** (15 Dec 2026): a meeting keeps what was agreed (`notes`, with `notesUpdatedAt` and `notesUpdatedBy`; `canWriteNotes` says whether the caller may write them). Whoever set it, the people in it (a project meeting's invitees, a general meeting's attendees) and holders of `meeting:manage` who see it write them (`403` for anyone else who sees it); everyone who sees the meeting reads them. A project meeting's notes change while its project is open (`422 project_closed` otherwise). Each save replaces them and keeps who wrote them last. Proton writes them on a card (`propose_meeting_notes`) and reads them with the meeting.
 
 **Who sets meetings:** everyone holds `meeting:create` by default, in both domains, so employees set meetings and move or remove the ones they set (someone else's is `403`). `meeting:manage` (admins and super admins) covers every meeting. When someone without `meeting:manage` sets a meeting, the active people of the domain who hold it (not the setter) get a `meeting_scheduled` notification with the setter's name, the project, topic and times, as in the prototype.
 
@@ -203,6 +206,7 @@ for the client as a PDF or an Excel workbook, at any point of the project, mainl
 | `GET /api/reports/overview?period=quarter\|month\|last30\|custom` | `report:view` | The Design dashboard for a period and the one before it. `custom` takes `from` and `to` (at most three years; `to` after today counts to today) and compares with as many days just before |
 | `GET /api/reports/utilization?month=` | `report:view` | How much of their expected hours each Design employee and department logged in a month, with excused hours, overtime and each person's project mix. Hours only (see "Utilization" below). `month` is any day of the month, this month when left out; a future month is `400 validation_failed` |
 | `GET /api/reports/not-logging` | `report:view` | The Design employees who have logged no work this week, with their hours so far (see "The Not logging page" below) |
+| `GET /api/reports/workload/{domain}?teamId=&userId=` | `report:view` | Who of the business (`design` or `execution`) is overloaded and who has room, each from stated rules with its facts. Hours and what is due only, never pay (see "Workload" below) |
 | `POST /api/reports/not-logging/{userId}/reminder` | `report:view` | Asks one of them to log their hours: a `hours_reminder` notification. `404` if they are not a Design person; `409 logged_this_week` if they have logged work this week; `409 already_reminded` if anyone reminded them today |
 | `POST /api/reports/not-logging/reminders` | `report:view` | Reminds everyone on the list who was not reminded today. Returns `{ reminded, skipped }`; nobody to remind is `{ reminded: 0, skipped }`, not an error |
 
@@ -231,6 +235,47 @@ Callers who can't see Design (an Execution admin holds `report:view` too) get `4
 - **Never pay.** The shortfall, which overtime made up missing hours (`madeUpMinutes`), the overtime paid, the hours balance and any money are pay information and stay out ([company.md](company.md)).
 - **Who sees per-person hours (owner decision, 11 Nov 2026):** holders of `report:view` (admins and super admins by default) see each Design employee's logged, expected and excused hours, overtime and project mix here, with no pay figure. Until then a person's expected hours were `salary:view` only. These stay `salary:view` only: the hours ledger (`GET /api/employees/{userId}/hours`: the balance, shortfall and made-up hours), `madeUpMinutes` and `paidMinutes` on a person's overtime, Salaries and Project pay.
 
+### Workload
+
+Who is overloaded and who has room (roadmap item 5, owner decisions 15 Dec 2026), on the Workload page and for Proton
+(`analyze_team_workload`). `GET /api/reports/workload/{domain}` (`Services/Reports/Implementation/WorkloadService.cs`,
+pure rules in `Business/Reports/WorkloadRules.cs`) needs `report:view` and the business: `design` or `execution`, one
+the caller sees, else `404` (any other domain too). `teamId` keeps one department, `userId` one person (someone it
+doesn't read gives no one); each is checked to be above 0 (`400`).
+
+- **Who is read:** active employees of the business. Admins and super admins are on fixed salaries and log no hours, so
+  they aren't read.
+- **What is read, Design** (each employee): their hours over the 4 weeks to yesterday, from the hours ledger's
+  calculators (`NotLoggingRules.HoursOf`, as the Not logging page): `loggedMinutes`, `availableMinutes` (expected less
+  excused days and time off), `overtimeMinutes` and `pace` = logged ÷ available (to 4 decimals, `null` under 40 hours
+  to log); the open projects (active or on hold) they logged on in the last 14 days, most minutes first, each with its
+  target date and whether it is due (target date within the next 14 days, or past); their open requirements overdue and
+  due in the next 14 days, and the next deadline still ahead; the meetings they are in over the next 7 days; and their
+  granted time off in the next 14 days, with how many of its days are their working days.
+- **What is read, Execution** (each site staff member): the sites they oversee (`project_staff`), active ones first; on
+  hold ones are listed and never counted. No hours (site staff log none), so no pace, overtime or time off.
+- **Signs** (each with its `fact` and `rule`, in words, and `hard` when it makes someone overloaded on its own):
+  - `overtime` (Design, hard): `LoadOvertimeHours` (12) or more hours of overtime in the 4 weeks;
+  - `many_sites` (Execution, hard): `LoadManySites` (4) or more active sites; else `sites`: `LoadSites` (3) or more;
+  - `overdue`: any requirement assigned to them past its deadline;
+  - `due_soon`: `LoadDueRequirements` (3) or more requirements due in the next 2 weeks, or `LoadDueProjects` (2) or
+    more of their projects or sites due in the next 2 weeks or overdue;
+  - `spread` (Design): `LoadSpreadProjects` (4) or more open projects worked on in the last 2 weeks.
+- **Room** (only with no sign, and never for someone away): `under_hours` (Design: under `LoadRoomPacePct`, 80%, of
+  the hours there were to log logged, which may mean room or hours not logged) and `few_commitments` (at most one open
+  project worked on, or one active site, and nothing due).
+- **Caveats:** `away` (off `LoadAwayWorkingDays`, 3, or more working days in the next 2 weeks: never said to have
+  room) and `limited_history` (under 40 hours to log in the 4 weeks: the pace says nothing).
+- **Levels:** `overloaded` (a hard sign, or two signs or more), `busy` (one sign), `has_room` (no sign, room shown),
+  `steady` (the rest). People come most loaded first; `roomRank` (1 = most room) orders them by level, then fewer
+  signs, not away, the lowest pace (none last), the fewest things due, the fewest projects or sites, and name. `counts`
+  has each level's number, and `basis` the rules and what is left out.
+- **The thresholds** are the owner's, in configuration (`Proton:Insights`, `ProtonInsightOptions`, the `Load*` keys,
+  with the defaults above), like Financial Intelligence's.
+- **Left out:** pay (never part of it), excused minutes that aren't whole days (they stay in the hours there were to
+  log), and meetings as a sign (they are shown, never counted). It says how much is on someone's plate, never how well
+  they work. Employees can't see it, their own row included: they never see colleagues' hours.
+
 ### The Not logging page
 
 The dashboard's "not logging" attention item has a page behind it (`Services/Reports/Implementation/NotLoggingService.cs`, rules in `Business/Reports/NotLoggingRules.cs`). It needs `report:view` and Design, like the dashboard: anyone else gets `404` (or `403` without `report:view`).
@@ -242,6 +287,7 @@ The dashboard's "not logging" attention item has a page behind it (`Services/Rep
 - **Reminders:** `POST /api/reports/not-logging/{userId}/reminder` and `POST /api/reports/not-logging/reminders` send a `hours_reminder` notification ([notifications.md](notifications.md)): "{sender} wants you to log your hours for this week now." Both return `{ reminded, skipped }`.
   - One person: `404` if they are not an active Design employee; `409 logged_this_week` ("{name} has already logged work this week.") if they are not on today's list; `409 already_reminded` ("{name} has already been reminded today.") if anyone reminded them today.
   - Everyone: reminds each person on the list not yet reminded today; `skipped` counts those who were. Nobody to remind is `{ reminded: 0, skipped }`.
+- **Proton** (15 Dec 2026) reads the list with `get_not_logging` (without the email, and with the last day of any time off each person is on this week) and reminds one person or everyone through `propose_logging_reminder` (Messaging, strong): the card names who will be reminded and who already was today, and nothing is sent before Confirm ([proton.md](proton.md)).
 - **Once a day, from anyone:** each reminder is sent with the key `hours-reminder-{company day}` (`INotificationSender.SendOnceAsync`), which stores a `NotificationSentKey` per person. Those keys are not deleted with the old notifications (only notifications are, after a week), and `remindedToday` and the `409` read them. If two admins remind the same person at the same moment, the key's primary key refuses the second: `409 already_reminded`.
 
 ## Activity feed

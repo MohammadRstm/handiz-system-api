@@ -141,6 +141,12 @@ public class ProtonPeopleActionsTests(ProtonAllActionsApiFactory api) : IClassFi
             await ConfirmTypedAsync(superAdmin, suggestions.Reply);
             (await CompanyAsync(superAdmin)).ProtonReplySuggestions.ShouldBe(!original.ProtonReplySuggestions);
 
+            // writing voice notes out says on the card where the recordings go
+            var (voiceCard, _) = await ProposeAsync(superAdmin, "propose_company_proton", new { setting = "voice_transcripts", enabled = !original.VoiceTranscripts });
+            voiceCard.PendingAction!.Preview.Note!.ShouldContain("OpenAI");
+            await ConfirmTypedAsync(superAdmin, voiceCard);
+            (await CompanyAsync(superAdmin)).VoiceTranscripts.ShouldBe(!original.VoiceTranscripts);
+
             // an address the user never typed is refused
             var contact = $"hello-{Guid.NewGuid():N}"[..14] + "@studio.test";
             var (untypedCard, _) = await ProposeAsync(superAdmin, "propose_company_contact_email", new { email = contact }, "Change our contact email");
@@ -153,6 +159,7 @@ public class ProtonPeopleActionsTests(ProtonAllActionsApiFactory api) : IClassFi
         {
             await Client.PutJsonAsync("/api/company/proton-files", new { enabled = original.ProtonReadsFiles }, superAdmin.AccessToken);
             await Client.PutJsonAsync("/api/company/proton-suggestions", new { enabled = original.ProtonReplySuggestions }, superAdmin.AccessToken);
+            await Client.PutJsonAsync("/api/company/voice-transcripts", new { enabled = original.VoiceTranscripts }, superAdmin.AccessToken);
             await Client.PutJsonAsync("/api/company/contact-email", new { email = original.ContactEmail ?? string.Empty }, superAdmin.AccessToken);
         }
     }

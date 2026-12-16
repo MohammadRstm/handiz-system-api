@@ -1,3 +1,4 @@
+using ID_Indetails.api.Business.Requirements;
 using ID_Indetails.api.Enums;
 
 namespace ID_Indetails.api.DTO.Response.Requirements;
@@ -61,3 +62,36 @@ public sealed record RequirementListResponse(
     int Done,
     int Overdue,
     int ProgressPct);
+
+/// <summary>A piece of work the caller handed out, and where it stands.</summary>
+/// <param name="DaysLeft">Days to its deadline: negative when late; null without one.</param>
+/// <param name="Assignees">Who has it, the caller left out.</param>
+/// <param name="DoneBy">Who ticked it, when done.</param>
+public sealed record HandedOutItemResponse(
+    long Id,
+    string Text,
+    DateOnly? Deadline,
+    HandedOutState State,
+    int? DaysLeft,
+    MyRequirementProjectResponse Project,
+    string Domain,
+    IReadOnlyList<RequirementPersonResponse> Assignees,
+    DateTime AddedAt,
+    DateTime? DoneAt,
+    string? DoneBy);
+
+/// <summary>
+/// The requirements the caller added and assigned to others, on active and on-hold projects: open ones (late first),
+/// then those done in the last <paramref name="Days"/> days.
+/// </summary>
+/// <param name="DueSoon">Open, due from today to a week ahead.</param>
+/// <param name="Done">Done in the last <paramref name="Days"/> days.</param>
+public sealed record HandedOutResponse(
+    DateOnly Today,
+    int Days,
+    IReadOnlyList<HandedOutItemResponse> Items,
+    int Open,
+    int Overdue,
+    int DueSoon,
+    int Done,
+    int Projects);

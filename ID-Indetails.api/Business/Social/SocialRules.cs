@@ -31,7 +31,7 @@ public sealed record MetaPagePhoto(string Id, string? PostId);
 /// <param name="ThumbOffsetMs">The moment of a reel used as its cover, in milliseconds.</param>
 public sealed record MetaContainerRequest(
     string? ImageUrl, string? Caption = null, string? AltText = null, bool CarouselItem = false, bool Story = false, IReadOnlyList<string>? Children = null,
-    string? VideoUrl = null, bool Reel = false, int? ThumbOffsetMs = null);
+    string? VideoUrl = null, bool Reel = false, int? ThumbOffsetMs = null, bool AiGenerated = false);
 
 /// <summary>How one platform account stands after a check.</summary>
 public sealed record AccountFinding(

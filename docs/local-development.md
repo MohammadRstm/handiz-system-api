@@ -43,6 +43,16 @@
 
    In a `.bat` file, write `%%k` instead of `%k`. The API refuses to start without the connection string and the signing key (see [authentication.md](authentication.md) for all settings).
 
+   Optional services take their keys the same way. Higgsfield, which makes post media from library pictures, spends real money with every job, so switch it on only to try it ([social-media.md](social-media.md#made-with-higgsfield)):
+
+   ```bat
+   dotnet user-secrets set "Social:Higgsfield:Enabled" "true" --project ID-Indetails.api
+   dotnet user-secrets set "Social:Higgsfield:KeyId" "<key id>" --project ID-Indetails.api
+   dotnet user-secrets set "Social:Higgsfield:KeySecret" "<key secret>" --project ID-Indetails.api
+   ```
+
+   With the local content store, Higgsfield downloads the pictures from `Social:Publishing:PublicBaseUrl`, so it needs a public address that reaches your machine.
+
    User secrets only load in the `Development` environment, so `dotnet ef` needs `ASPNETCORE_ENVIRONMENT=Development` set in the same window. In cmd, run `set ASPNETCORE_ENVIRONMENT=Development` on its own line first, or put it on one line as `set ASPNETCORE_ENVIRONMENT=Development&& dotnet ef ...` (no space before `&&`). Without it, `dotnet ef` fails with "Connection string 'Default' is not configured". Schema and migration commands are described in [database.md](database.md).
 
 ### Why port 3308 and all the separate names

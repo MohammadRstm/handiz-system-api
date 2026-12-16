@@ -3,6 +3,7 @@ using System.Globalization;
 using ID_Indetails.api.Business.Finance.Intelligence;
 using ID_Indetails.api.Business.Projects;
 using ID_Indetails.api.Business.Proton;
+using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Insights;
@@ -12,6 +13,7 @@ using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Insights.Abstraction;
+using Microsoft.Extensions.Options;
 
 namespace ID_Indetails.api.Proton.Tools;
 
@@ -308,8 +310,9 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
         return new ProtonToolOutput(scenario, known is null ? [] : [known])
         {
             Basis = ProtonInsights.Basis($"Scenario on {name}", s.ProjectId, s.Basis,
-                "floor_would_refuse: as real changes they would take the agreed profit to 0 or below and lower it, so the profit " +
-                "floor would refuse them and keep them as a blocked change; a settlement isn't held to the floor",
+                "floor_would_refuse is true only when, as real changes, they would take the agreed profit to 0 or below and lower " +
+                "it: the profit floor would then refuse them and keep them as a blocked change. False means it would let them " +
+                "through. A settlement isn't held to the floor",
                 ProtonInsights.StandingRule),
             Datasets = Datasets(name, s),
         };
@@ -759,5 +762,67 @@ public sealed class AnalyzeLaborCostsTool(IDomainInsightService insights) : Prot
             PartsOfWhole: true,
             Notes: ["The costliest first, internal projects included."]);
         return ProtonDatasets.WithRows(byMonth, departments, projects);
+    }
+}
+
+public sealed record CashForecastInput
+{
+    [Description("Whole months after this one to forecast, 1 to 6 (default 3).")]
+    public int? Months { get; init; }
+}
+
+/// <summary>
+/// The company's cash ahead, as GET /api/finance/insights/company/forecast returns it, with what to do about the
+/// country's outlook: Proton looks it up online and says which of the three cases it supports.
+/// </summary>
+/// <param name="Outlook">What to look up before saying which case to expect, or that it can't be looked up now.</param>
+public sealed record CashForecast(CashForecastResponse Forecast, string Outlook, string Note);
+
+/// <summary>
+/// The company's cash this month and the months ahead in three cases: money in at the recent pace (scaled down in the
+/// cautious and worse cases), money out at the recent pace with the overhead in force and, for holders of
+/// salary:view, the company's salary total. It reads both businesses' billing, so it is heavy.
+/// </summary>
+public sealed class ForecastCompanyCashTool(ICashForecastService forecasts, IOptions<ProtonOptions> options) : ProtonTool<CashForecastInput>
+{
+    public override string Name => "forecast_company_cash";
+
+    public override string Description =>
+        "The whole company's cash ahead, in USD: where this month lands (what already happened plus the rest of it at the " +
+        "pace) and each of the next 1 to 6 months, in three cases worked out in code (expected at the recent pace, " +
+        "cautious, worse), with money in, money out (project costs, overhead, advertising and, for those who can see " +
+        "Salaries, the company's salary total), what is left and the running total from today; and what clients owe, " +
+        "overdue and falling due, with what each case takes as at risk. Use it for \"how will cash look\", \"where will this " +
+        "month land\", \"can we afford\", \"what if work slows\", and before advising on anything that spends or waits for money. " +
+        "Never your own forecast: pick the case the country's outlook supports.";
+
+    public override bool Heavy => true;
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Forecast));
+
+    protected override async Task<ProtonToolOutput> RunAsync(CashForecastInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var query = new CashForecastQuery { Months = input.Months };
+        await context.ValidateAsync(query, cancellationToken);
+        var f = await forecasts.ForecastAsync(query, cancellationToken);
+        var outlook = options.Value.Web.Enabled
+            ? $"Before saying which case to expect, look up online {f.Country}'s economy, the news and the security situation " +
+              "of the last weeks (general searches, never the company's names or figures). Say which case they support and why, " +
+              "naming the sites, and keep what you found apart from the company's figures."
+            : $"Looking things up online is switched off, so {f.Country}'s outlook (economy, news, security) can't be checked " +
+              "now: give the three cases, say the outlook wasn't checked, and don't pick one as the likely case.";
+        var period = new DayRange(f.Today, f.Ahead.Count > 0 ? f.Ahead[^1].Month.AddMonths(1).AddDays(-1) : f.Today);
+        return new ProtonToolOutput(
+            new CashForecast(f, outlook,
+                "In USD. A forecast, not a fact: every figure is the recent pace scaled by its case, worked out in code; quote " +
+                "them, never your own. `cumulative` runs from today. `invoiced_due` is already in the money in: never add it. " +
+                (f.SalariesIncluded
+                    ? "The salary total is the company's alone: never split it, or name or hint at anyone's pay."
+                    : "Salaries are left out: this user can't see them, so say the money out is before salaries.")),
+            [], period)
+        {
+            Basis = ProtonInsights.Basis("The company's cash forecast", period, true, "the whole company", f.Basis,
+                f.Cases.Select(c => $"{c.Case}: {c.Means}")),
+        };
     }
 }

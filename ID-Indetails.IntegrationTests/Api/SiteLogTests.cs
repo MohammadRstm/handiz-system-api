@@ -91,7 +91,7 @@ public class SiteLogTests(ApiFactory api) : IClassFixture<ApiFactory>
         var url = $"/api/projects/{site.Id}/site-logs";
 
         var empty = await (await Client.PostJsonAsync(url, new { body = " ", voiceFileId = (long?)null }, rami.AccessToken)).ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
-        empty.Errors!["body"].ShouldContain("Write what happened or record a voice note.");
+        empty.Errors!["body"].ShouldContain("Write what happened, record a voice note or add a photo.");
 
         // someone else's upload reads as not found; a photo is not a recording
         var theirs = await FileTests.UploadVoiceNoteAsync(Client, layla.AccessToken);
@@ -221,5 +221,53 @@ public class SiteLogTests(ApiFactory api) : IClassFixture<ApiFactory>
         await (await Client.GetAsync("/api/site-logs", rami.AccessToken)).ShouldFailWithAsync(403, ErrorCodes.Forbidden);
         (await ListAsync("/api/me/site-logs", rami.AccessToken)).Items.Select(l => l.Id).ShouldBe([ramiLog.Id]);
         await (await Client.GetAsync("/api/site-logs", designAdmin.AccessToken)).ShouldFailWithAsync(403, ErrorCodes.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_log_takes_up_to_ten_of_its_writers_own_photos_which_are_kept_replaced_or_dropped()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var (_, _, rami) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Execution);
+        var (_, _, nadia) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Execution);
+        var site = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Execution, staffIds: [rami.User.Id]);
+        var slab = await FileTests.UploadPngAsync(Client, rami.AccessToken, "slab.png");
+        var rebar = await FileTests.UploadPngAsync(Client, rami.AccessToken, "rebar.png");
+
+        // photos alone make a log, in the order given
+        var response = await Client.PostJsonAsync($"/api/projects/{site.Id}/site-logs", new { body = "", photoIds = new[] { rebar.Id, slab.Id } }, rami.AccessToken);
+        ((int)response.StatusCode).ShouldBe(201, await response.Content.ReadAsStringAsync());
+        var log = await response.ReadAsync<SiteLogResponse>();
+        log.Photos.Select(p => p.Id).ShouldBe([rebar.Id, slab.Id]);
+
+        async Task<SiteLogResponse> ChangeAsync(object body)
+        {
+            var changed = await Client.PutJsonAsync($"/api/site-logs/{log.Id}", body, rami.AccessToken);
+            ((int)changed.StatusCode).ShouldBe(200, await changed.Content.ReadAsStringAsync());
+            return await changed.ReadAsync<SiteLogResponse>();
+        }
+
+        // left out, they stay; given, they are what the log has
+        (await ChangeAsync(new { body = "Slab poured." })).Photos.Select(p => p.Id).ShouldBe([rebar.Id, slab.Id]);
+        var crack = await FileTests.UploadPngAsync(Client, rami.AccessToken, "crack.png");
+        (await ChangeAsync(new { body = "Slab poured.", photoIds = new[] { slab.Id, crack.Id } })).Photos.Select(p => p.Id).ShouldBe([slab.Id, crack.Id]);
+        (await ListAsync($"/api/site-logs?projectId={site.Id}", superAdmin.AccessToken)).Items.Single().Photos.Select(p => p.Id).ShouldBe([slab.Id, crack.Id]);
+
+        // whoever reads the site's logs opens its photos; someone else's site staff don't
+        (await Client.GetAsync($"/api/files/{crack.Id}", superAdmin.AccessToken)).IsSuccessStatusCode.ShouldBeTrue();
+        await (await Client.GetAsync($"/api/files/{crack.Id}", nadia.AccessToken)).ShouldFailWithAsync(404, ErrorCodes.NotFound);
+
+        // only the writer's own unused pictures: not someone else's, not one already used, not a recording
+        var hers = await FileTests.UploadPngAsync(Client, nadia.AccessToken, "hers.png");
+        await (await Client.PutJsonAsync($"/api/site-logs/{log.Id}", new { body = "x", photoIds = new[] { hers.Id } }, rami.AccessToken)).ShouldFailWithAsync(404, ErrorCodes.NotFound);
+        var memo = await FileTests.UploadVoiceNoteAsync(Client, rami.AccessToken);
+        await (await Client.PutJsonAsync($"/api/site-logs/{log.Id}", new { body = "x", photoIds = new[] { memo.Id } }, rami.AccessToken))
+            .ShouldFailWithAsync(422, ErrorCodes.FileTypeNotAllowed);
+        await (await Client.PutJsonAsync($"/api/site-logs/{log.Id}", new { body = "x", photoIds = Enumerable.Range(1, 11).ToArray() }, rami.AccessToken))
+            .ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
+
+        // an empty list drops them all; the log keeps its words
+        var none = await ChangeAsync(new { body = "Slab poured.", photoIds = Array.Empty<long>() });
+        none.Photos.ShouldBeEmpty();
+        (await _steps.ScalarAsync<long>("SELECT COUNT(*) FROM site_log_photos WHERE site_log_id = @id", ("@id", log.Id))).ShouldBe(0);
     }
 }

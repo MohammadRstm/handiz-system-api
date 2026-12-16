@@ -42,6 +42,12 @@ public class ProtonAction
 
     public DateTime ExpiresAt { get; set; }
 
+    /// <summary>
+    /// When it is to be carried out (UTC), for a change the user asked for at a later time. Confirmed, it waits as
+    /// <see cref="ProtonActionStatus.Scheduled"/> and runs then as them. Null for one that runs on its confirmation.
+    /// </summary>
+    public DateTime? RunAt { get; set; }
+
     /// <summary>When it was confirmed, cancelled, superseded or found expired.</summary>
     public DateTime? DecidedAt { get; set; }
 

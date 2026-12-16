@@ -14,8 +14,8 @@ namespace ID_Indetails.IntegrationTests.Api;
 
 /// <summary>
 /// Talking to Proton with a fake voice provider and a scripted model: the browser gets the provider's answer and never
-/// a key, one session a person, each spoken question goes to the same agent once, speech can't start a gated change,
-/// and the server closes the session and records its time.
+/// a key, one session a person, each spoken question goes to the same agent once, speech proposes changes as typing
+/// does (ProtonHandsFreeTests has the spoken yes), and the server closes the session and records its time.
 /// </summary>
 public class ProtonVoiceTests(ProtonVoiceApiFactory api) : IClassFixture<ProtonVoiceApiFactory>
 {
@@ -256,7 +256,7 @@ public class ProtonVoiceTests(ProtonVoiceApiFactory api) : IClassFixture<ProtonV
     }
 
     [Fact]
-    public async Task Speech_can_propose_an_everyday_change_on_a_card_but_not_a_gated_one()
+    public async Task Speech_proposes_changes_as_typing_does_and_a_family_that_is_off_stays_off()
     {
         var superAdmin = await SuperAdminAsync();
         var project = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
@@ -269,12 +269,13 @@ public class ProtonVoiceTests(ProtonVoiceApiFactory api) : IClassFixture<ProtonV
         var reply = await (await SayAsync(superAdmin, session, "Message the team and add a requirement to check the hours", "item_1"))
             .ReadAsync<ProtonReplyResponse>();
 
+        // speaking is the user's own words, so it gets past the own-words gate; messages are simply not switched on here
         var refused = JsonNode.Parse(api.Anthropic.ToolResults(1).Single()["content"]!.GetValue<string>())!;
         refused["status"]!.GetValue<string>().ShouldBe("refused");
-        refused["message"]!.GetValue<string>().ShouldContain("by voice");
+        refused["message"]!.GetValue<string>().ShouldContain("switched on");
         JsonNode.Parse(api.Anthropic.ToolResults(2).Single()["content"]!.GetValue<string>())!["status"]!.GetValue<string>().ShouldBe("proposed");
 
-        // only a card: nothing changes until the person presses Confirm on it
+        // only a card: nothing changes until the person confirms it
         reply.PendingAction.ShouldNotBeNull();
         await using var scope = api.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdIndetailsDbContext>();

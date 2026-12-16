@@ -13,6 +13,7 @@ namespace ID_Indetails.api.DTO.Response.Social;
 /// <param name="InUse">Whether it is in a post that hasn't gone out yet: it stays, and can't be removed, until then.</param>
 /// <param name="DeletesOn">The day its files leave storage unless it is used before then; null while it is in use, and once they have.</param>
 /// <param name="ThumbnailUrl">A short-lived link to its thumbnail; null until it is ready.</param>
+/// <param name="MadeFrom">What Higgsfield made it from, for an item it made; null for anything else.</param>
 public sealed record SocialAssetResponse(
     long Id,
     SocialAssetKind Kind,
@@ -32,7 +33,15 @@ public sealed record SocialAssetResponse(
     DateTime CreatedAt,
     bool InUse,
     DateOnly? DeletesOn,
-    string? ThumbnailUrl);
+    string? ThumbnailUrl,
+    SocialAssetOriginResponse? MadeFrom = null);
+
+/// <summary>What Higgsfield made a library item from.</summary>
+/// <param name="Preset">The camera move, the light or the style it was made with.</param>
+/// <param name="Source">The picture it was made from; it may since have left the library.</param>
+/// <param name="SourceThumbnailUrl">A short-lived link to that picture's thumbnail, while it is in the library.</param>
+public sealed record SocialAssetOriginResponse(
+    long GenerationId, SocialGenerationKind Kind, string Preset, SocialGenerationPictureResponse Source, string? SourceThumbnailUrl, bool ByProton);
 
 /// <summary>One library item, with a link to its working copy.</summary>
 /// <param name="WorkingUrl">A short-lived link to the working copy (a JPEG, or a PNG with transparency, at most 4096 px; for a video, an MP4 no larger than full HD); null until it is ready.</param>

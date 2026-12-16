@@ -11,6 +11,9 @@ public sealed record MeetingInviteeResponse(long Id, string Name, long? PhotoFil
 /// <param name="Domain">The project's domain, or a general meeting's own; null for a company-wide meeting.</param>
 /// <param name="CreatedBy">Null once the account that set it no longer exists.</param>
 /// <param name="Attendees">A general meeting's people, or a project meeting's invitees (none when nobody was invited).</param>
+/// <param name="Notes">What was discussed, decided and comes next; null when nobody has written any.</param>
+/// <param name="NotesUpdatedBy">Who last wrote the notes; null when there are none, or that account no longer exists.</param>
+/// <param name="CanWriteNotes">The caller may write the notes: whoever set the meeting, its people, or someone who manages meetings.</param>
 public sealed record MeetingResponse(
     long Id,
     MeetingProjectResponse? Project,
@@ -23,4 +26,8 @@ public sealed record MeetingResponse(
     MeetingPersonResponse? CreatedBy,
     IReadOnlyList<MeetingPersonResponse> Attendees,
     DateTime CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    string? Notes,
+    DateTime? NotesUpdatedAt,
+    MeetingPersonResponse? NotesUpdatedBy,
+    bool CanWriteNotes);

@@ -1,16 +1,19 @@
 using System.ComponentModel;
 using System.Text.Json;
 using ID_Indetails.api.Business.Social;
+using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Social;
 using ID_Indetails.api.DTO.Response.Social;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Files;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Files.Implementation;
 using ID_Indetails.api.Services.Social.Abstraction;
 using ID_Indetails.api.Services.Website.Abstraction;
+using Microsoft.Extensions.Options;
 
 namespace ID_Indetails.api.Proton.Tools;
 
@@ -20,6 +23,10 @@ internal static class SocialWords
     public static string Of<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
 
     public static string Start(string text, int length = 160) => text.Length <= length ? text : text[..length].TrimEnd() + "…";
+
+    /// <summary>What Higgsfield made an item from: "animated (push_in) from Villa front (#12)"; null for an item it didn't make.</summary>
+    public static string? MadeFrom(SocialAssetOriginResponse? origin)
+        => origin is null ? null : $"{Of(origin.Kind)} ({origin.Preset}) from {origin.Source.Name} (#{origin.Source.Id})";
 }
 
 public sealed record SocialPostsInput
@@ -110,15 +117,17 @@ public sealed record SocialPlaceRow(string Where, string Account, string Status,
 /// <param name="Description">What it shows, for people who can't see it; null when it has none yet.</param>
 /// <param name="Kind">photo or video.</param>
 /// <param name="Video">For a video: how long it plays as it goes out, and how its file stands (as_is, to_fit, processing, ready or failed).</param>
-public sealed record SocialPostPictureRow(long LibraryId, string Name, string? Description, bool EditedByHand, string Kind, string? Video);
+/// <param name="MadeWithAi">What Higgsfield made it from, for one it made: "animated (push_in) from Villa front (#12)".</param>
+public sealed record SocialPostPictureRow(long LibraryId, string Name, string? Description, bool EditedByHand, string Kind, string? Video, string? MadeWithAi);
 
 /// <param name="Problems">What stands in the way of it going out, in the app's words.</param>
 /// <param name="Warnings">What is worth a look but stops nothing.</param>
 /// <param name="TimeSet">When it goes out, or the time asked for while it is a draft or awaiting approval; company time.</param>
+/// <param name="AiLabel">Whether Instagram is told it was made with AI: "on (automatic)", "on (set by Rana)" or "off (set by Rana)".</param>
 public sealed record SocialPostDetail(
     long Id, string Status, string Text, string? Kind, IReadOnlyList<SocialPlaceRow> Places, IReadOnlyList<SocialPostPictureRow> Pictures,
     IReadOnlyList<string> Problems, IReadOnlyList<string> Warnings, string? TimeSet, string? WentOut,
-    string? WrittenBy, string? SentForApprovalBy, string? ApprovedBy, string? Campaign, bool ByProton);
+    string? WrittenBy, string? SentForApprovalBy, string? ApprovedBy, string? Campaign, bool ByProton, string AiLabel);
 
 /// <summary>One social media post in full.</summary>
 public sealed class GetSocialPostTool(ISocialPostService posts, IClock clock) : ProtonTool<SocialPostInput>
@@ -127,8 +136,8 @@ public sealed class GetSocialPostTool(ISocialPostService posts, IClock clock) : 
 
     public override string Description =>
         "One social media post in full: its whole text, each place it goes with its status, link and what went wrong, its pictures " +
-        "(or its one video, with its length) with their library ids and descriptions, the problems that stop it going out, its time, " +
-        "and who wrote, sent and approved it.";
+        "(or its one video, with its length) with their library ids and descriptions and, for one made with AI, what it was made " +
+        "from, the problems that stop it going out, its time, who wrote, sent and approved it, and whether Instagram's AI label is on.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialPostsController>(nameof(SocialPostsController.Get));
 
@@ -148,7 +157,8 @@ public sealed class GetSocialPostTool(ISocialPostService posts, IClock clock) : 
                 post.Media.Select(m => new SocialPostPictureRow(
                     m.AssetId, m.Name, m.AltText, m.FeedRender?.Edited == true || m.VerticalRender?.Edited == true || m.Video?.Cut is not null,
                     SocialWords.Of(m.Kind),
-                    m.Video is { } video ? $"{SocialVideoRules.Clock(video.Seconds)}, {SocialWords.Of(video.State)}" : null)).ToList(),
+                    m.Video is { } video ? $"{SocialVideoRules.Clock(video.Seconds)}, {SocialWords.Of(video.State)}" : null,
+                    SocialWords.MadeFrom(m.MadeFrom))).ToList(),
                 post.Problems,
                 post.Warnings,
                 post.ScheduledAt is { } set ? clock.Local(set) : null,
@@ -157,7 +167,8 @@ public sealed class GetSocialPostTool(ISocialPostService posts, IClock clock) : 
                 post.SubmittedBy?.Name,
                 post.ApprovedBy?.Name,
                 post.Campaign?.Name,
-                post.ByProton),
+                post.ByProton,
+                $"{(post.AiLabel.On ? "on" : "off")} ({(post.AiLabel.SetBy is { } setBy ? $"set by {setBy.Name}" : "automatic")})"),
             []);
     }
 }
@@ -172,23 +183,55 @@ public sealed record SocialLibraryInput
 /// <param name="GoesOn">The day its files are deleted unless a post uses it; null while it is in use.</param>
 /// <param name="Kind">photo or video.</param>
 /// <param name="Length">A video's length, as minutes and seconds.</param>
+/// <param name="MadeWithAi">What Higgsfield made it from, for one it made: "animated (push_in) from Villa front (#12)".</param>
 public sealed record SocialLibraryRow(
     long Id, string Name, string Source, string Status, int? Width, int? Height, bool InUse, DateOnly? GoesOn, string? Note, string? Credit,
-    string Kind, string? Length);
+    string Kind, string? Length, string? MadeWithAi);
 
-public sealed record SocialLibraryList(int Count, int KeptDays, IReadOnlyList<SocialLibraryRow> Pictures);
+/// <summary>Something Higgsfield is making or made lately.</summary>
+/// <param name="What">"animate (push_in, 5 s) from Villa front (#12)".</param>
+/// <param name="Status">queued, running, done, failed or refused.</param>
+/// <param name="Made">The library item it made, once done.</param>
+/// <param name="Why">Why it failed or was refused.</param>
+public sealed record SocialMakingRow(long Id, string What, string Status, long? Made, string? Why, string AskedBy, bool ByProton);
 
-/// <summary>The library of pictures and videos the company's posts are made from: never the files themselves.</summary>
-public sealed class GetSocialLibraryTool(ISocialAssetService library) : ProtonTool<SocialLibraryInput>
+/// <summary>The month's Higgsfield spending, in USD.</summary>
+public sealed record SocialMakingMonth(decimal Used, decimal Cap, decimal Left);
+
+/// <summary>A prompt someone saved for Higgsfield, for the preset own with saved_prompt_id.</summary>
+/// <param name="Kind">The recipe it is for: animate, transition, relight or stage.</param>
+public sealed record SocialSavedPromptRow(long Id, string Kind, string Name, string Text);
+
+/// <param name="Making">What Higgsfield is making now, and what it made or failed to make lately.</param>
+/// <param name="CanMake">Whether Higgsfield is set up and the user may make media.</param>
+/// <param name="HiggsfieldMonth">The month's spending; only for those who see prices.</param>
+/// <param name="SavedPrompts">Prompts people saved for Higgsfield, each for one recipe.</param>
+public sealed record SocialLibraryList(
+    int Count, int KeptDays, IReadOnlyList<SocialLibraryRow> Pictures, IReadOnlyList<SocialMakingRow> Making, bool CanMake, SocialMakingMonth? HiggsfieldMonth,
+    IReadOnlyList<SocialSavedPromptRow> SavedPrompts);
+
+/// <summary>
+/// The library of pictures and videos the company's posts are made from, never the files themselves, with what
+/// Higgsfield is making from them.
+/// </summary>
+public sealed class GetSocialLibraryTool(ISocialAssetService library, ISocialGenerationService generations, ISocialPromptService prompts)
+    : ProtonTool<SocialLibraryInput>
 {
     private const int Max = 50;
+
+    /// <summary>How many of Higgsfield's latest jobs are listed.</summary>
+    private const int MaxMaking = 15;
 
     public override string Name => "get_social_library";
 
     public override string Description =>
         "The Social media area's library, the pictures and videos posts are made from: each one's id, name, kind (photo or video), " +
-        "where it came from (upload, website or project), its size in pixels, a video's length, whether a post uses it and the day it " +
-        "is deleted otherwise, its note and credit. Use look_at_social_pictures to see what pictures show; a video can't be looked at.";
+        "where it came from (upload, website, project, or generated: made with AI by Higgsfield, with the picture it was made from), " +
+        "its size in pixels, a video's length, whether a post uses it and the day it is deleted otherwise, its note and credit. " +
+        "Also what Higgsfield is making now or made lately, whether the user can make media, and, for those who see prices, this " +
+        "month's Higgsfield spending against its cap, and the prompts people saved for Higgsfield. Propose making media with " +
+        "propose_social_media_make. Use look_at_social_pictures " +
+        "to see what pictures and videos show.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAssetsController>(nameof(SocialAssetsController.List));
 
@@ -199,13 +242,27 @@ public sealed class GetSocialLibraryTool(ISocialAssetService library) : ProtonTo
         var query = new SocialAssetsQuery { Search = string.IsNullOrWhiteSpace(input.Search) ? null : input.Search.Trim(), PageSize = Max };
         await context.ValidateAsync(query, cancellationToken);
         var list = await library.ListAsync(query, cancellationToken);
+        var making = await generations.ListAsync(cancellationToken);
+        var saved = await prompts.ListAsync(new SocialPromptQuery(), cancellationToken);
         return new ProtonToolOutput(
             new SocialLibraryList(
                 list.TotalCount,
                 list.RetentionDays,
                 list.Items.Select(a => new SocialLibraryRow(
                     a.Id, a.Name, SocialWords.Of(a.Source), SocialWords.Of(a.Status), a.Width, a.Height, a.InUse, a.DeletesOn, a.Note, a.Credit,
-                    SocialWords.Of(a.Kind), a.DurationSeconds is { } seconds ? SocialVideoRules.Clock(seconds) : null)).ToList()),
+                    SocialWords.Of(a.Kind), a.DurationSeconds is { } seconds ? SocialVideoRules.Clock(seconds) : null, SocialWords.MadeFrom(a.MadeFrom))).ToList(),
+                making.Items.Take(MaxMaking).Select(g => new SocialMakingRow(
+                    g.Id,
+                    $"{SocialWords.Of(g.Kind)} ({g.Preset}{(g.DurationSeconds is { } length ? $", {length} s" : "")}) from {g.Source.Name} (#{g.Source.Id})"
+                        + (g.Second is { } second ? $" to {second.Name} (#{second.Id})" : ""),
+                    SocialWords.Of(g.Status),
+                    g.ResultAssetId,
+                    g.Error,
+                    g.RequestedBy.Name,
+                    g.ByProton)).ToList(),
+                making.Available && making.CanMake,
+                making.Month is { } month ? new SocialMakingMonth(month.UsedUsd, month.CapUsd, Math.Max(0, month.CapUsd - month.UsedUsd)) : null,
+                saved.Select(p => new SocialSavedPromptRow(p.Id, SocialWords.Of(p.Kind), p.Name, p.Text)).ToList()),
             []);
     }
 }
@@ -360,19 +417,26 @@ public sealed class GetSocialMaterialTool(IWebsiteProjectService website, ISocia
 
 public sealed record LookAtSocialPicturesInput
 {
-    [Description("Up to 4 library picture ids, from get_social_library or a post's pictures.")]
+    [Description("Up to 4 library item ids, pictures or videos, from get_social_library or a post's pictures.")]
     public required IReadOnlyList<long> LibraryIds { get; init; }
 }
 
 public sealed record SocialPicturesSeen(IReadOnlyList<string> Pictures, IReadOnlyList<string> NotRead);
 
 /// <summary>
-/// Shows the model library pictures, so it can say what they show and suggest descriptions. Like read_project_file, it
-/// sends the pictures to the model provider, so it runs only while the company's "Proton reads files" switch is on.
+/// Shows the model library pictures, and pictures taken through library videos, so it can say what they show, suggest
+/// descriptions and check what Higgsfield made against its source. Like read_project_file, it sends them to the model
+/// provider, so it runs only while the company's "Proton reads files" switch is on, and a video larger than Proton reads
+/// a file is left out.
 /// </summary>
-public sealed class LookAtSocialPicturesTool(ISocialAssetService library, ICompanySettingsService company) : ProtonTool<LookAtSocialPicturesInput>
+public sealed class LookAtSocialPicturesTool(
+    ISocialAssetService library, ICompanySettingsService company, ProtonVideoFrames frames, IOptions<ProtonOptions> options)
+    : ProtonTool<LookAtSocialPicturesInput>
 {
     private const int MaxPictures = 4;
+
+    /// <summary>Pictures taken through each video: a library clip is short, and four of them stay cheap to look at.</summary>
+    private const int FramesPerVideo = 6;
 
     /// <summary>The longest side a picture is sent at: enough to read a sign or see a face, and cheap to look at.</summary>
     private const int Edge = 1568;
@@ -380,9 +444,11 @@ public sealed class LookAtSocialPicturesTool(ISocialAssetService library, ICompa
     public override string Name => "look_at_social_pictures";
 
     public override string Description =>
-        "Look at up to 4 pictures of the Social media library yourself, to say what they show, judge whether they suit a post, " +
+        "Look at up to 4 pictures or videos of the Social media library yourself, to say what they show, judge whether they suit a post, " +
         "notice what to check before posting (faces, number plates, a house number) and write the description read out to people " +
-        "who can't see them. Works only while the company lets Proton read files.";
+        "who can't see them. A video is seen as a few pictures taken through it, without its sound. Look at what Higgsfield made beside " +
+        "the picture it was made from: if the building's lines bend, windows multiply or materials change, say so and don't use it. " +
+        "Works only while the company lets Proton read files.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAssetsController>(nameof(SocialAssetsController.Get));
 
@@ -390,7 +456,7 @@ public sealed class LookAtSocialPicturesTool(ISocialAssetService library, ICompa
 
     public override bool Heavy => true;
 
-    public override int? TimeoutSeconds => 45;
+    public override int? TimeoutSeconds => 90;
 
     protected override async Task<ProtonToolOutput> RunAsync(LookAtSocialPicturesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -413,9 +479,15 @@ public sealed class LookAtSocialPicturesTool(ISocialAssetService library, ICompa
         foreach (var id in ids)
         {
             var picture = await library.ReadWorkingCopyAsync(id, cancellationToken);
-            if (picture is null || Pictures.IsTooLarge(picture.Data))
+            if (picture is null)
             {
-                notRead.Add($"Picture {id} has no file to look at (it is a video, it is still being prepared, or its files have left storage).");
+                await VideoAsync(id, seen, names, notRead, cancellationToken);
+                continue;
+            }
+
+            if (Pictures.IsTooLarge(picture.Data))
+            {
+                notRead.Add($"Picture {id} is too large to look at.");
                 continue;
             }
 
@@ -426,6 +498,36 @@ public sealed class LookAtSocialPicturesTool(ISocialAssetService library, ICompa
         }
 
         return new ProtonToolOutput(new SocialPicturesSeen(names, notRead), []) { Attachments = seen };
+    }
+
+    private async Task VideoAsync(long id, List<ProtonAttachment> seen, List<string> names, List<string> notRead, CancellationToken cancellationToken)
+    {
+        var maxBytes = options.Value.Files.MaxBytes;
+        var video = await library.ReadWorkingVideoAsync(id, maxBytes, cancellationToken);
+        if (video is null)
+        {
+            notRead.Add($"Item {id} has no file to look at (it is still being prepared, or its files have left storage).");
+            return;
+        }
+
+        if (video.Data is null)
+        {
+            notRead.Add($"Video {id} is {video.Bytes / 1_000_000.0:0.#} MB, more than the {maxBytes / 1_000_000.0:0.#} MB Proton reads.");
+            return;
+        }
+
+        try
+        {
+            var taken = await frames.TakeAsync(video.Data, video.Name, FramesPerVideo, cancellationToken);
+            var label = $"Library video {id}: {video.Name}";
+            seen.AddRange(taken.Pictures.Select((p, i) => new ProtonAttachment(ProtonAttachmentKind.Image, "image/jpeg", p, $"{label}, picture {i + 1} of {taken.Pictures.Count}")));
+            names.Add($"{label} ({taken.Pictures.Count} pictures through it, no sound)");
+        }
+        catch (ProtonToolInputException e)
+        {
+            // one video ffmpeg can't read, or reading videos isn't set up here: the others are still looked at
+            notRead.Add($"Video {id}: {e.Message}");
+        }
     }
 }
 
@@ -776,9 +878,10 @@ public sealed class GetSocialOutcomesTool(ISocialOutcomesService outcomes, ICloc
 }
 
 /// <param name="Kind">trend, strategy, underperformance, boost or schedule.</param>
+/// <param name="Tone">good (good news), try (something to try) or look (something to look at), as the page groups them.</param>
 /// <param name="Sample">The posts behind it; null when it stands on the account's days.</param>
 public sealed record SocialFindingLine(
-    string Kind, string Code, string Platform, string What, string Why, string Do, IReadOnlyList<SocialFindingFigureResponse> Figures, int? Sample,
+    string Kind, string Tone, string Code, string Platform, string What, string Why, string Do, IReadOnlyList<SocialFindingFigureResponse> Figures, int? Sample,
     string? Confidence, long? PostId);
 
 public sealed record SocialFindingsReport(DateOnly From, DateOnly To, string? LastRead, bool Stale, IReadOnlyList<SocialFindingLine> Findings);
@@ -809,7 +912,7 @@ public sealed class GetSocialFindingsTool(ISocialFindingsService findings, ICloc
             new SocialFindingsReport(
                 report.From, report.To, report.LastReadAt is { } read ? clock.Local(read) : null, report.Stale,
                 report.Findings.Select(f => new SocialFindingLine(
-                    SocialWords.Of(f.Kind), f.Code, SocialWords.Of(f.Platform), f.What, f.Why, f.Do, f.Figures, f.Sample,
+                    SocialWords.Of(f.Kind), SocialWords.Of(f.Tone), f.Code, SocialWords.Of(f.Platform), f.What, f.Why, f.Do, f.Figures, f.Sample,
                     f.Confidence is { } confidence ? SocialWords.Of(confidence) : null, f.PostId)).ToList()),
             []);
     }

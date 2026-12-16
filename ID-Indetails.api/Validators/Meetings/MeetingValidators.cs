@@ -52,3 +52,12 @@ public sealed class MeetingListQueryValidator : AbstractValidator<MeetingListQue
             .WithMessage("The range must end on or after its start.");
     }
 }
+
+public sealed class SaveMeetingNotesRequestValidator : AbstractValidator<SaveMeetingNotesRequest>
+{
+    public SaveMeetingNotesRequestValidator()
+    {
+        RuleFor(x => x.Notes).MaximumLength(MeetingRules.MaxNotesLength)
+            .WithMessage($"Notes must be at most {MeetingRules.MaxNotesLength} characters.");
+    }
+}

@@ -31,7 +31,7 @@ public sealed class ProtonMemoryService(
         var text = request.Text.Trim();
         // the person's own words: a message they typed in this conversation of theirs, never Proton's answer or data
         var conversation = conversations.Find(userId, request.ConversationId);
-        if (conversation is null || !conversation.Typed.Any(t => t.Contains(text, StringComparison.Ordinal)))
+        if (conversation is null || !conversation.Said.Any(t => t.Contains(text, StringComparison.Ordinal)))
         {
             throw new BusinessRuleException(ErrorCodes.ProtonMemoryRefused, "I can only remember something you wrote to me in this chat.");
         }

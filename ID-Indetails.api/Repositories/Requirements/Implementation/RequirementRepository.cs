@@ -20,6 +20,26 @@ public sealed class RequirementRepository(IdIndetailsDbContext db) : IRequiremen
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ProjectRequirement>> AddedByAsync(
+        long userId,
+        IReadOnlyCollection<string> domains,
+        DateTime doneSince,
+        CancellationToken cancellationToken = default)
+    {
+        var codes = domains.ToList();
+        return await db.ProjectRequirements
+            .AsNoTracking()
+            .Include(r => r.Project)
+            .Include(r => r.Assignees).ThenInclude(a => a.User)
+            .Where(r => r.DeletedAt == null
+                && r.CreatedById == userId
+                && r.Assignees.Any(a => a.UserId != userId)
+                && (!r.IsDone || r.DoneAt >= doneSince)
+                && (r.Project.Status == ProjectStatus.Active || r.Project.Status == ProjectStatus.Hold)
+                && codes.Contains(r.Project.DomainCode))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ProjectRequirement>> AssignedToAsync(
         long userId,
         IReadOnlyCollection<string> domains,

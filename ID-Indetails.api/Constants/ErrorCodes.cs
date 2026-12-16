@@ -411,6 +411,22 @@ public static class ErrorCodes
     public const string ProtonActionsOff = "proton_actions_off";
     public const string ProtonTooManyPending = "proton_too_many_pending";
     public const string ProtonActionLimit = "proton_action_limit";
+
+    /// <summary>A commitment Proton tracked is already done or dropped, so it can't be changed.</summary>
+    public const string ProtonFollowUpClosed = "proton_follow_up_closed";
+
+    /// <summary>A change was asked for a later time, and it is not one that can wait for one (only everyday changes can).</summary>
+    public const string ProtonActionNotSchedulable = "proton_action_not_schedulable";
+
+    /// <summary>A scheduled change is no longer waiting: it ran, failed or was cancelled.</summary>
+    public const string ProtonActionNotScheduled = "proton_action_not_scheduled";
+
+    /// <summary>A scheduled change was found too long after its time (the server was down) and wasn't run.</summary>
+    public const string ProtonActionMissed = "proton_action_missed";
+
+    /// <summary>A scheduled change wasn't run because whoever scheduled it can no longer use Proton, or their access changed.</summary>
+    public const string ProtonActionAccessChanged = "proton_action_access_changed";
+    /// <summary>A strong card was answered in words that hold no plain yes: only Proton sees it, and asks the user for one.</summary>
     public const string ProtonPhraseMismatch = "proton_phrase_mismatch";
 
     /// <summary>Voice is switched off, the provider refused the session, or the session asked about isn't running.</summary>
@@ -424,6 +440,10 @@ public static class ErrorCodes
 
     /// <summary>Not something Proton may remember: not the person's own words, a full list, or not a preference.</summary>
     public const string ProtonMemoryRefused = "proton_memory_refused";
+    public const string ProtonCompanyFactRefused = "proton_company_fact_refused";
+
+    /// <summary>A change made through Proton that can't be put back from the What Proton changed page, or not now.</summary>
+    public const string ProtonUndoUnavailable = "proton_undo_unavailable";
 
     // Client portal
     /// <summary>No invitation matches the link.</summary>
@@ -559,6 +579,21 @@ public static class ErrorCodes
 
     /// <summary>422. A boost would spend more than the cap per boost or the month's cap allows.</summary>
     public const string SocialAdCapExceeded = "social_ad_cap_exceeded";
+
+    /// <summary>409. The recipe already has a saved Higgsfield prompt of this name, whatever its case.</summary>
+    public const string SocialPromptNameTaken = "social_prompt_name_taken";
+
+    /// <summary>422. Making this with Higgsfield would take the month's spending past its cap.</summary>
+    public const string SocialGenerationCapExceeded = "social_generation_cap_exceeded";
+
+    /// <summary>422. Making this with Higgsfield would take a "Plan with Proton" run past the money it was given for media.</summary>
+    public const string SocialGenerationRunLimit = "social_generation_run_limit";
+
+    /// <summary>503. Higgsfield isn't set up on this server, or can't be reached.</summary>
+    public const string SocialGenerationUnavailable = "social_generation_unavailable";
+
+    /// <summary>422. A picture can't be sent to Higgsfield: it is still being prepared, it is a video, or its files are gone.</summary>
+    public const string SocialGenerationSourceNotReady = "social_generation_source_not_ready";
 
     /// <summary>422. Only a post's place that went out can be boosted, with a goal and audience that suit it.</summary>
     public const string SocialAdNotBoostable = "social_ad_not_boostable";

@@ -77,4 +77,38 @@ public class SocialPlanRulesTests
         request.ShouldContain("Sunday 31 January 2027");
         request.ShouldContain("schedule_social_campaign and campaign_id 42");
     }
+
+    [Fact]
+    public void A_campaign_takes_two_questions_when_the_run_has_money_for_media()
+    {
+        SocialPlanRules.QuestionsPerCampaign(withMedia: false).ShouldBe(1);
+        SocialPlanRules.QuestionsPerCampaign(withMedia: true).ShouldBe(2);
+    }
+
+    [Fact]
+    public void The_media_request_names_the_campaign_and_what_is_left_and_schedules_nothing()
+    {
+        var request = SocialPlanRules.MediaRequest("Villa Rizk", 7, new DateOnly(2027, 1, 4), new DateOnly(2027, 1, 10), 1.5m);
+        request.ShouldContain("\"Villa Rizk\" (campaign_id 7)");
+        request.ShouldContain("1.50 USD left for media");
+        request.ShouldContain("make_social_media");
+        request.ShouldContain("Don't schedule or draft posts in this step");
+    }
+
+    [Fact]
+    public void The_plan_is_told_what_is_ready_to_use_and_what_is_not()
+    {
+        SocialPlanRules.MediaNote([]).ShouldBeNull();
+
+        var note = SocialPlanRules.MediaNote([
+            new SocialPlanRules.MadeMedia("a short video", 10, 55, "made"),
+            new SocialPlanRules.MadeMedia("the picture in another light", 11, null, "still being made"),
+        ])!;
+        note.ShouldContain("library item 55 (a short video, from library picture 10)");
+        note.ShouldContain("Not ready, so not to be used: the picture in another light from library picture 11 (still being made)");
+        note.ShouldContain("never captioned as built work");
+
+        var request = SocialPlanRules.Request("Villa Rizk", 7, new DateOnly(2027, 1, 4), new DateOnly(2027, 1, 10), note);
+        request.ShouldEndWith(note);
+    }
 }

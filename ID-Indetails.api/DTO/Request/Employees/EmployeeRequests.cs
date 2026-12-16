@@ -120,6 +120,12 @@ public sealed record MyProtonSuggestionsRequest
     public bool Enabled { get; init; }
 }
 
+/// <summary>Whether Proton may ask the person if they want to hear something, before it tells them.</summary>
+public sealed record MyProtonOffersRequest
+{
+    public bool Enabled { get; init; }
+}
+
 /// <summary>A new sign-in address, set by a super admin.</summary>
 public sealed record ChangeEmailRequest
 {

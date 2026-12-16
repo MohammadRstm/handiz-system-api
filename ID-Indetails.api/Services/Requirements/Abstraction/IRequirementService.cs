@@ -10,6 +10,9 @@ public interface IRequirementService
     /// <summary>The caller's own open requirements across every project they can see.</summary>
     Task<MyRequirementsResponse> ListMineAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>The work the caller handed out: the requirements they added for others, and where each stands.</summary>
+    Task<HandedOutResponse> HandedOutAsync(HandedOutQuery query, CancellationToken cancellationToken = default);
+
     Task<RequirementResponse> CreateAsync(long projectId, SaveRequirementRequest request, CancellationToken cancellationToken = default);
 
     Task<RequirementResponse> UpdateAsync(long projectId, long requirementId, SaveRequirementRequest request, CancellationToken cancellationToken = default);

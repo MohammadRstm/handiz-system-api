@@ -20,4 +20,7 @@ public interface IMeetingService
     Task<MeetingResponse> UpdateAsync(long id, SaveMeetingRequest request, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(long id, CancellationToken cancellationToken = default);
+
+    /// <summary>Writes, changes or removes a meeting's notes (see <c>MeetingRules.CanWriteNotes</c>).</summary>
+    Task<MeetingResponse> SaveNotesAsync(long id, SaveMeetingNotesRequest request, CancellationToken cancellationToken = default);
 }

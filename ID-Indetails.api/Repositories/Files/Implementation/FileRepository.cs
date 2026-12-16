@@ -26,7 +26,8 @@ public sealed class FileRepository(IdIndetailsDbContext db) : IFileRepository
                 || await db.WebsiteProjectImages.AnyAsync(i => i.FileId == id, cancellationToken)
                 || await db.CompanySettings.AnyAsync(s => s.WebsiteFaviconFileId == id, cancellationToken),
             await db.Projects.Where(p => p.PhotoFileId == id).Select(p => p.DomainCode).Distinct().ToListAsync(cancellationToken),
-            await db.SiteLogs.Where(l => l.VoiceFileId == id).Select(l => new SiteLogUse(l.UserId, l.Project.DomainCode)).ToListAsync(cancellationToken),
+            await db.SiteLogs.Where(l => l.VoiceFileId == id || l.Photos.Any(p => p.FileId == id))
+                .Select(l => new SiteLogUse(l.UserId, l.Project.DomainCode)).ToListAsync(cancellationToken),
             await db.Conversations.Where(c => c.PhotoFileId == id).Select(c => c.Id).ToListAsync(cancellationToken));
 
     public async Task<bool> IsSharedPictureAsync(long id, CancellationToken cancellationToken = default)
@@ -48,6 +49,7 @@ public sealed class FileRepository(IdIndetailsDbContext db) : IFileRepository
                 && !db.Projects.Any(p => p.PhotoFileId == f.Id)
                 && !db.WorkEntries.Any(e => e.AttachmentFileId == f.Id)
                 && !db.SiteLogs.Any(l => l.VoiceFileId == f.Id)
+                && !db.SiteLogPhotos.Any(p => p.FileId == f.Id)
                 && !db.Conversations.Any(c => c.PhotoFileId == f.Id))
             .OrderBy(f => f.Id)
             .Take(limit)

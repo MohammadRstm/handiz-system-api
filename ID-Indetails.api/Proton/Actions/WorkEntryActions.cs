@@ -40,8 +40,8 @@ public sealed record CommentWorkEntryInput : ProtonActionInput
 
 /// <summary>
 /// Comments on a work entry, through POST /api/work-entries/{id}/comments once confirmed. Sharing it to the author's
-/// team chat too is a message to all of them: it needs Messaging switched on, a question the user typed, and the
-/// team's name typed to confirm.
+/// team chat too is a message to all of them: it needs Messaging switched on, a question the user typed or said, and the
+/// team's name shown on the card to check.
 /// </summary>
 public sealed class ProposeCommentWorkEntryTool(
     IWorkEntryQueryService workEntries,
@@ -77,7 +77,7 @@ public sealed class ProposeCommentWorkEntryTool(
             entry.Person.Id == context.Access.UserId ? null : $"{entry.Person.Name} is notified.");
         if (input.SendToGroup)
         {
-            CheckGroupAllowed(context.Turn);
+            CheckGroupAllowed(context.OwnWords);
             var team = (await employees.GetAsync(entry.Person.Id, cancellationToken)).Team
                 ?? throw new ProtonToolInputException($"{entry.Person.Name} isn't in a department, so there is no department chat to share it to.");
             var members = (await TeamText.FindAsync(teams, team.Id, cancellationToken)).MemberCount;
@@ -108,14 +108,14 @@ public sealed class ProposeCommentWorkEntryTool(
     }
 
     /// <summary>The comment family is Core; sharing it is a message, held to the Messaging family's rules.</summary>
-    private void CheckGroupAllowed(ProtonTurnOrigin turn)
+    private void CheckGroupAllowed(bool ownWords)
     {
         if (!options.Value.Actions.IsOn(ProtonFamily.Messaging))
         {
             throw new ProtonToolInputException("Sharing to a department chat isn't switched on for Proton yet: post the comment alone, or share it in the app.");
         }
 
-        if (turn != ProtonTurnOrigin.Typed)
+        if (!ownWords)
         {
             throw new ProtonToolInputException("Sharing to a department chat needs the user to ask for it in their own words.");
         }

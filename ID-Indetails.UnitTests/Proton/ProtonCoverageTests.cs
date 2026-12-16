@@ -56,15 +56,16 @@ public class ProtonCoverageTests
     {
         int Count(ProtonCoverageKind kind) => ProtonCoverage.Entries.Count(e => e.Kind == kind);
 
-        Count(ProtonCoverageKind.Action).ShouldBe(183);
-        Count(ProtonCoverageKind.Planned).ShouldBe(16);
-        ProtonCoverage.Entries.Count(e => e is { Kind: ProtonCoverageKind.Planned, Tier: ProtonTier.Standard }).ShouldBe(3);
+        Count(ProtonCoverageKind.Action).ShouldBe(259);
+        Count(ProtonCoverageKind.Planned).ShouldBe(0);
+        ProtonCoverage.Entries.Count(e => e is { Kind: ProtonCoverageKind.Planned, Tier: ProtonTier.Standard }).ShouldBe(0);
         Count(ProtonCoverageKind.Prefill).ShouldBe(0);
-        Count(ProtonCoverageKind.Open).ShouldBe(135);
+        Count(ProtonCoverageKind.Open).ShouldBe(86);
         Count(ProtonCoverageKind.ReadOnly).ShouldBe(4);
         // the demo server's access, forgot and reset are three of them
         Count(ProtonCoverageKind.Elsewhere).ShouldBe(37);
-        Count(ProtonCoverageKind.Own).ShouldBe(11);
+        // deleting a note from one's memory file, or all of them, are two of them; asking for Proton's offer and answering it are two more
+        Count(ProtonCoverageKind.Own).ShouldBe(18);
     }
 
     [Fact]
@@ -111,7 +112,7 @@ public class ProtonCoverageTests
         // putting a project on the website from its presentation file sits with the other website actions, typed and strong
         ProtonCoverage.FamilyOf(ProposeWebsiteFromDesignTool.ToolName).ShouldBe(ProtonFamily.Website);
         ProtonCoverage.TierOf(ProposeWebsiteFromDesignTool.ToolName).ShouldBe(ProtonTier.Strong);
-        ProtonCoverage.NeedsTypedTurn(ProposeWebsiteFromDesignTool.ToolName).ShouldBeTrue();
+        ProtonCoverage.NeedsOwnWords(ProposeWebsiteFromDesignTool.ToolName).ShouldBeTrue();
     }
 
     [Fact]
@@ -176,10 +177,10 @@ public class ProtonCoverageTests
     {
         foreach (var entry in ProtonCoverage.Entries.Where(e => e.Kind == ProtonCoverageKind.Action))
         {
-            ProtonCoverage.NeedsTypedTurn(entry.Tool!).ShouldBe(entry.Family is not (ProtonFamily.Core or ProtonFamily.Lifecycle), entry.Tool);
+            ProtonCoverage.NeedsOwnWords(entry.Tool!).ShouldBe(entry.Family is not (ProtonFamily.Core or ProtonFamily.Lifecycle), entry.Tool);
         }
 
-        ProtonCoverage.NeedsTypedTurn("propose_something_new").ShouldBeTrue();
+        ProtonCoverage.NeedsOwnWords("propose_something_new").ShouldBeTrue();
     }
 
     /// <summary>

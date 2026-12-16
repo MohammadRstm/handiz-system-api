@@ -36,7 +36,6 @@ public sealed class SocialGenerationRunner(
     IClock clock,
     IOptions<HiggsfieldOptions> options,
     IOptions<SocialMediaOptions> mediaOptions,
-    IOptions<DemoOptions> demo,
     ILogger<SocialGenerationRunner> logger) : ISocialGenerationRunner
 {
     /// <summary>How long to leave Higgsfield alone after it couldn't be reached.</summary>
@@ -46,7 +45,7 @@ public sealed class SocialGenerationRunner(
 
     public async Task<bool> ProcessNextAsync(CancellationToken cancellationToken = default)
     {
-        if (!options.Value.Enabled || demo.Value.Enabled || !store.IsAvailable)
+        if (!options.Value.Enabled || !store.IsAvailable)
         {
             return false;
         }

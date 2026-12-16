@@ -35,8 +35,7 @@ public sealed class SocialGenerationService(
     IMemoryCache cache,
     IUnitOfWork unitOfWork,
     IClock clock,
-    IOptions<HiggsfieldOptions> options,
-    IOptions<DemoOptions> demo) : ISocialGenerationService
+    IOptions<HiggsfieldOptions> options) : ISocialGenerationService
 {
     private const int ListSize = 50;
 
@@ -170,8 +169,11 @@ public sealed class SocialGenerationService(
         return ToResponse(row, await SeesPricesAsync(cancellationToken));
     }
 
-    /// <summary>Whether Higgsfield can be used: switched on, never on the demo server, and with file storage to keep what it makes.</summary>
-    private bool Available => Settings.Enabled && !demo.Value.Enabled && store.IsAvailable;
+    /// <summary>
+    /// Whether Higgsfield can be used: switched on, and with file storage to keep what it makes. The Handiz system's demo
+    /// may use it too, with its own key and cap (ID keeps it off there; docs/demo.md, "Higgsfield").
+    /// </summary>
+    private bool Available => Settings.Enabled && store.IsAvailable;
 
     private void RequireAvailable()
     {
@@ -179,9 +181,7 @@ public sealed class SocialGenerationService(
         {
             throw new ServiceUnavailableException(
                 ErrorCodes.SocialGenerationUnavailable,
-                demo.Value.Enabled
-                    ? "Making media with Higgsfield is switched off on the demo."
-                    : "Making media with Higgsfield isn't set up on this server yet. Ask the developer to configure it.");
+                "Making media with Higgsfield isn't set up on this server yet. Ask the developer to configure it.");
         }
     }
 

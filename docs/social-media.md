@@ -638,8 +638,8 @@ nobody sees a card, may use a saved prompt but never write its own.
 
 A picture can be sent while it is in the library, a picture (not a video), prepared and still in storage; otherwise
 `422 social_generation_source_not_ready`. A made picture can be the source of another job (relight, then animate).
-Higgsfield is off while `Demo:Enabled` is on, so a demo never spends anything, and needs the content store; while it
-can't be used, making answers `503 social_generation_unavailable` and the list says `available: false`. A local content
+Higgsfield needs the content store (the Handiz system's demo may use it too, with its own key and cap:
+[demo.md](demo.md#higgsfield)); while it can't be used, making answers `503 social_generation_unavailable` and the list says `available: false`. A local content
 store also needs `Social:Publishing:PublicBaseUrl`, as publishing does, for Higgsfield to download the pictures.
 
 Higgsfield's Console has an **Exclude data from training** switch that is off by default: switch it on.

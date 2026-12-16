@@ -201,10 +201,10 @@ public sealed record OpenPageInput
     [Description("talent_jobs only: open this job opening (id from get_job_openings).")]
     public long? JobId { get; init; }
 
-    [Description("company_reports and company_calendar only: the year to open on.")]
+    [Description("company_reports, company_calendar and calendar only: the year to open on.")]
     public int? Year { get; init; }
 
-    [Description("company_reports and company_calendar only, with year: the month to open on, 1 to 12.")]
+    [Description("company_reports, company_calendar and calendar only, with year: the month to open on, 1 to 12.")]
     public int? Month { get; init; }
 
     [Description("company_calendar only: the day to open, instead of a year or month.")]
@@ -267,10 +267,11 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
             [ProtonPage.TimeOff] = (ProtonEndpoint.Of<TimeOffController>(nameof(TimeOffController.List)), null, true, "time off"),
             [ProtonPage.CompanyReports] = (ProtonEndpoint.Of<CompanyReportsController>(nameof(CompanyReportsController.Monthly)), null, true, "the company's reports"),
             [ProtonPage.CompanyCalendar] = (ProtonEndpoint.Of<CompanyCalendarController>(nameof(CompanyCalendarController.Year)), null, true, "the company calendar"),
+            // everyone's own Calendar in the two businesses (since 16 Dec 2026): the meetings they see and what Proton keeps track of for them
+            [ProtonPage.Calendar] = (ProtonEndpoint.Of<MeetingsController>(nameof(MeetingsController.List)), null, false, "your calendar"),
             // the person's own pages: their route decides who has them (employees)
             [ProtonPage.MyWork] = (null, null, false, "your work"),
             [ProtonPage.MyProfile] = (null, null, false, "your profile"),
-            [ProtonPage.Calendar] = (ProtonEndpoint.Of<MeetingsController>(nameof(MeetingsController.List)), null, false, "your calendar"),
             [ProtonPage.MyTimeOff] = (ProtonEndpoint.Of<MeTimeOffController>(nameof(MeTimeOffController.Mine)), DomainCodes.Design, false, "your time off"),
             // Execution's own: the pocket money and everyone's daily logs for admins, a site staff member's daily log and sites
             [ProtonPage.Pocket] = (ProtonEndpoint.Of<PocketController>(nameof(PocketController.Get)), DomainCodes.Execution, false, "the pocket money"),
@@ -344,7 +345,7 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
     /// <summary>The person's own pages: only employees have them (an admin's profile is the company area's).</summary>
     private static readonly IReadOnlySet<ProtonPage> EmployeePages = new HashSet<ProtonPage>
     {
-        ProtonPage.MyWork, ProtonPage.MyProfile, ProtonPage.DailyLog, ProtonPage.MySites, ProtonPage.Calendar, ProtonPage.MyTimeOff,
+        ProtonPage.MyWork, ProtonPage.MyProfile, ProtonPage.DailyLog, ProtonPage.MySites, ProtonPage.MyTimeOff,
     };
 
     /// <summary>Pages an employee has only in Design: site staff work from My sites and their daily log instead.</summary>
@@ -392,9 +393,10 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
         "the overview, expenses, schedules, salaries, project pay, Proton's budget, company settings, the profile, the " +
         "start page, time_off (everyone's time off, for those who decide it), company_reports (the monthly or annual reports, " +
         "optionally on a year and month) and company_calendar (Design hours, holidays and time off, optionally on a year, month or day); " +
-        "in Execution the pocket money (optionally its transactions tab) and everyone's daily logs (site_logs); for employees their own my_work (Design), " +
-        "my_time_off (Design), daily_log and my_sites (Execution site staff), calendar (the meetings they see, by month) and my_profile (they don't see " +
-        "their pay); in the Website area (the company's public " +
+        "in Execution the pocket money (optionally its transactions tab) and everyone's daily logs (site_logs); calendar, the user's own " +
+        "Calendar in Design or Execution (the meetings they see and what you keep track of for them, by month; optionally a year and month); " +
+        "for employees their own my_work (Design), my_time_off (Design), daily_log and my_sites (Execution site staff) and my_profile (they " +
+        "don't see their pay); in the Website area (the company's public " +
         "website) its projects, analytics, services, locations, contact (email and social links), site (favicon, under " +
         "construction, watermark check), staff and settings; in the Social media area (the company's posts on Facebook and Instagram) its " +
         "social_calendar, social_posts, social_library, social_campaigns, social_accounts, social_analytics (optionally a tab), social_ads (what the ads spent and brought) social_leads (who filled in the ad forms) and social_enquiries (who wrote through the website's contact form); in the Leads area " +
@@ -549,8 +551,9 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
     }
 
     /// <summary>
-    /// The period the company's reports or calendar open on: a year, a month of a year, or (the calendar) a day. The
-    /// reports go no further than this month; the calendar to the end of next year, as the pages do.
+    /// The period the company's reports or calendar open on: a year, a month of a year, or (the calendar) a day; the
+    /// person's own Calendar on a month. The reports go no further than this month; the calendars to the end of next
+    /// year, as the pages do.
     /// </summary>
     private static (int? Year, int? Month, DateOnly? Day) PeriodOf(OpenPageInput input, ProtonPageTab? tab, ProtonToolContext context)
     {
@@ -560,9 +563,14 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
         }
 
         var reports = input.Page == ProtonPage.CompanyReports;
-        if (!reports && input.Page != ProtonPage.CompanyCalendar)
+        if (!reports && input.Page != ProtonPage.CompanyCalendar && input.Page != ProtonPage.Calendar)
         {
-            throw new ProtonToolInputException("Only company_reports and company_calendar open on a year, month or day.");
+            throw new ProtonToolInputException("Only company_reports, company_calendar and calendar open on a period.");
+        }
+
+        if (input.Page == ProtonPage.Calendar && (input.Day is not null || input.Month is null))
+        {
+            throw new ProtonToolInputException("The calendar opens on a year and month.");
         }
 
         var today = context.Today;

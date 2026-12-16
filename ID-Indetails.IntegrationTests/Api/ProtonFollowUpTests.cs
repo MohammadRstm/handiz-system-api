@@ -95,6 +95,27 @@ public class ProtonFollowUpTests(ProtonApiFactory api) : IClassFixture<ProtonApi
             return commitment.Id;
         });
 
+    private Task<HttpResponseMessage> CalendarResponseAsync(AuthResponse who, DateOnly from, DateOnly to)
+        => Client.GetAsync($"/api/proton/follow-ups/calendar?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}", who.AccessToken);
+
+    /// <summary>A change to put <paramref name="project"/> on hold at nine on <paramref name="day"/>, proposed in a chat of its own and confirmed unless asked not to.</summary>
+    private async Task<(Guid Id, Guid ConversationId)> ScheduleHoldAsync(AuthResponse who, ProjectResponse project, DateOnly day, bool confirm = true)
+    {
+        api.Anthropic.Reset();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("propose_change_project_status", new { project_id = project.Id, change = "hold", run_at = $"{day:yyyy-MM-dd}T09:00" }),
+            FakeAnthropic.Text("Confirm?"));
+        var asked = await AskAsync(who, new { text = $"Put {project.Title} on hold on {day:yyyy-MM-dd} at 9" });
+        var card = asked.PendingAction.ShouldNotBeNull();
+        if (confirm)
+        {
+            var confirmed = await ConfirmAsync(who, card.Id, asked.ConversationId);
+            confirmed.StatusCode.ShouldBe(HttpStatusCode.OK, await confirmed.Content.ReadAsStringAsync());
+        }
+
+        return (card.Id, asked.ConversationId);
+    }
+
     private Task<ProjectStatus> ProjectStatusAsync(AuthResponse who, long projectId)
         => GetAsync<ProjectResponse>(who, $"/api/projects/{projectId}").ContinueWith(t => t.Result.Status);
 
@@ -214,6 +235,82 @@ public class ProtonFollowUpTests(ProtonApiFactory api) : IClassFixture<ProtonApi
             .ReadAsync<ProtonCommitmentResponse>();
         closed.Status.ShouldBe(ProtonCommitmentStatus.Dropped);
         (await FollowUpsAsync(superAdmin)).Commitments.ShouldNotContain(c => c.Id == promise);
+    }
+
+    /// <summary>
+    /// The Calendar shows the person's own on its days (16 Dec 2026): their commitments due then, open or closed, and the
+    /// changes they confirmed for then, waiting, done, missed or cancelled. Never one with no time, a day outside the
+    /// range, a card that was never confirmed, or anyone else's.
+    /// </summary>
+    [Fact]
+    public async Task The_calendar_shows_the_users_own_on_their_days_open_or_closed()
+    {
+        var superAdmin = await SuperAdminAsync();
+        var (_, _, other) = await _steps.ActiveSuperAdminAsync();
+        var project = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var day = today.AddDays(10);
+        static DateTime At(DateOnly d) => d.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Utc);
+
+        var promise = await SeedCommitmentAsync(superAdmin, ProtonCommitmentKind.Promise, "Send the drawings", At(day));
+        var reminder = await SeedCommitmentAsync(superAdmin, ProtonCommitmentKind.Reminder, "Call the bank", At(day.AddDays(-1)));
+        var wait = await SeedCommitmentAsync(superAdmin, ProtonCommitmentKind.WaitingOn, "The signed permit", At(day.AddDays(1)));
+        await SeedCommitmentAsync(superAdmin, ProtonCommitmentKind.Promise, "With no time", null);
+        await SeedCommitmentAsync(superAdmin, ProtonCommitmentKind.Promise, "After the days asked for", At(day.AddDays(6)));
+        await SeedCommitmentAsync(other, ProtonCommitmentKind.Promise, "Someone else's", At(day));
+        (await Client.PostJsonAsync($"/api/proton/commitments/{reminder}/close", new { done = true }, superAdmin.AccessToken)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Client.PostJsonAsync($"/api/proton/commitments/{wait}/close", new { done = false }, superAdmin.AccessToken)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var waiting = await ScheduleHoldAsync(superAdmin, project, day);
+        var cancelled = await ScheduleHoldAsync(superAdmin, project, day.AddDays(2));
+        (await Client.PostEmptyAsync($"/api/proton/scheduled/{cancelled.Id}/cancel", superAdmin.AccessToken)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await ScheduleHoldAsync(superAdmin, project, day.AddDays(3), confirm: false);
+        var refused = await ScheduleHoldAsync(superAdmin, project, day.AddDays(4), confirm: false);
+        (await Client.PostJsonAsync($"/api/proton/actions/{refused.Id}/cancel", new { conversationId = refused.ConversationId }, superAdmin.AccessToken))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        var missed = await ScheduleHoldAsync(superAdmin, project, day.AddDays(5));
+        await MakeDueAsync(missed.Id, TimeSpan.FromHours(13));
+        await RunScheduledAsync(missed.Id);
+        var ran = await ScheduleHoldAsync(superAdmin, project, day.AddDays(5));
+        await MakeDueAsync(ran.Id, TimeSpan.FromMinutes(1));
+        await RunScheduledAsync(ran.Id);
+
+        var response = await CalendarResponseAsync(superAdmin, today.AddDays(-2), day.AddDays(5));
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var calendar = await response.ReadAsync<ProtonCalendarResponse>();
+
+        calendar.Commitments.Select(c => (c.Id, c.Status)).ShouldBe(
+            [(reminder, ProtonCommitmentStatus.Done), (promise, ProtonCommitmentStatus.Open), (wait, ProtonCommitmentStatus.Dropped)]);
+        calendar.Scheduled.Select(s => (s.Id, s.Status)).ShouldBe(
+            [(missed.Id, ProtonActionStatus.Failed), (ran.Id, ProtonActionStatus.Succeeded), (waiting.Id, ProtonActionStatus.Scheduled), (cancelled.Id, ProtonActionStatus.Cancelled)]);
+        var shown = calendar.Scheduled.Single(s => s.Id == waiting.Id);
+        shown.Title.ShouldNotBeNullOrWhiteSpace();
+        shown.Message.ShouldBeNull();
+        calendar.Scheduled.Single(s => s.Id == missed.Id).Message.ShouldNotBeNullOrWhiteSpace();
+
+        var theirs = await (await CalendarResponseAsync(other, today.AddDays(-2), day.AddDays(5))).ReadAsync<ProtonCalendarResponse>();
+        theirs.Commitments.Select(c => c.Text).ShouldBe(["Someone else's"]);
+        theirs.Scheduled.ShouldBeEmpty();
+    }
+
+    /// <summary>The Calendar's days are asked for a few weeks at a time, by someone who uses Proton.</summary>
+    [Fact]
+    public async Task The_calendar_reads_a_few_weeks_at_a_time_for_those_who_use_proton()
+    {
+        var superAdmin = await SuperAdminAsync();
+        var (_, _, websiteAdmin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Website);
+        var day = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        (await CalendarResponseAsync(superAdmin, day, day.AddDays(ID_Indetails.api.Validators.Proton.ProtonCalendarQueryValidator.MaxDays - 1)))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        await (await CalendarResponseAsync(superAdmin, day, day.AddDays(ID_Indetails.api.Validators.Proton.ProtonCalendarQueryValidator.MaxDays)))
+            .ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
+        await (await CalendarResponseAsync(superAdmin, day, day.AddDays(-1))).ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
+        await (await Client.GetAsync($"/api/proton/follow-ups/calendar?from={day:yyyy-MM-dd}", superAdmin.AccessToken))
+            .ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
+        (await Client.GetAsync($"/api/proton/follow-ups/calendar?from={day:yyyy-MM-dd}&to={day:yyyy-MM-dd}")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        // the website's staff don't use Proton by default
+        await (await CalendarResponseAsync(websiteAdmin, day, day)).ShouldFailWithAsync(403, ErrorCodes.Forbidden);
     }
 
     [Fact]

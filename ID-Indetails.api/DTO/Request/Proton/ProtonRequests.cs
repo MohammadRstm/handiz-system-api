@@ -158,6 +158,14 @@ public sealed record CloseProtonCommitmentRequest
     public bool? Done { get; init; }
 }
 
+/// <summary>The days of the caller's Calendar to fill with what Proton keeps track of for them: company days, both inclusive.</summary>
+public sealed record ProtonCalendarQuery
+{
+    public DateOnly? From { get; init; }
+
+    public DateOnly? To { get; init; }
+}
+
 /// <summary>What Proton changed: the caller's own changes, or everyone's for those who manage Proton.</summary>
 public sealed class ProtonChangesQuery
 {

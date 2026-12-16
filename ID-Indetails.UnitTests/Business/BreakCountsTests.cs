@@ -48,6 +48,24 @@ public class BreakCountsTests
         => SalaryCalculator.Calculate(new SalaryCalculator.Input(December, Today, new(2026, 1, 1), true, [Monthly], Calendar, work, []))!;
 
     [Fact]
+    public void Short_days_count_as_the_ledger_does_from_December()
+    {
+        // Monday 7th: 5 of the 7 required hours; Tuesday 8th: 7 hours (not short); every other day nothing
+        var work = Overtime.Of([new Work(1, new(2026, 12, 7), 540, 300), new Work(2, Tuesday, 540, 420)], Calendar);
+        var excuses = new HoursLedger.Excuses(false, 0, new HashSet<DateOnly>());
+
+        var days = HoursLedger.ShortDays(December, Today, new(2026, 1, 1), Calendar, work, excuses);
+
+        days.Count.ShouldBe(22);
+        days.ShouldNotContain(d => d.Day == Tuesday);
+        // a day with work has its break counted with it, so it is short of its 7 required hours
+        days.Single(d => d.Day == new DateOnly(2026, 12, 7)).ShouldBe(new HoursLedger.ShortDay(new(2026, 12, 7), 480, 300, 60, 120));
+        // a day with nothing logged is short its whole 8 hours, as the month's ledger counts it
+        days.Single(d => d.Day == new DateOnly(2026, 12, 1)).ShouldBe(new HoursLedger.ShortDay(new(2026, 12, 1), 480, 0, 0, 480));
+        days.Sum(d => d.Short).ShouldBe(HoursLedger.Build(December, Today, new(2026, 1, 1), Calendar, work, excuses).Short);
+    }
+
+    [Fact]
     public void A_full_9_to_5_is_the_break_worked_not_overtime_from_December()
     {
         Overtime.Of([new Work(1, Tuesday, 540, 480)], Calendar).Single().Overtime.ShouldBe(0);

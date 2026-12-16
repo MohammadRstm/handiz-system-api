@@ -111,6 +111,25 @@ public sealed class MyTimeService(
     public async Task<MyOvertimeResponse> OvertimeAsync(SalaryMonthQuery query, CancellationToken cancellationToken = default)
         => await OvertimeOfAsync(await MeAsync(cancellationToken), query, withLedger: true, cancellationToken);
 
+    public async Task<MyShortDaysResponse> ShortDaysAsync(SalaryMonthQuery query, CancellationToken cancellationToken = default)
+    {
+        var me = await MeAsync(cancellationToken);
+        var month = SelfService.MonthOf(query.Month, clock.CompanyToday, inputs.EmploymentOf(me).JoinedOn);
+        var inProgress = clock.CompanyToday < month.AddMonths(1);
+        if (!PayrollInputs.LedgerApplies(me))
+        {
+            return new MyShortDaysResponse(month, inProgress, false, []);
+        }
+
+        var input = (await inputs.ForAsync([me], [month], cancellationToken))[0].Input;
+        var days = SalaryCalculator.ShortDaysOf(input, Overtime.Of(input.Work, input.Calendar));
+        return new MyShortDaysResponse(
+            month,
+            inProgress,
+            true,
+            days.Select(d => new MyShortDayResponse(d.Day, d.Expected, d.Worked, d.Break, d.Short)).ToList());
+    }
+
     public async Task<MyOvertimeResponse> OvertimeForPersonAsync(long userId, SalaryMonthQuery query, CancellationToken cancellationToken = default)
     {
         (await permissions.GetAccessAsync(currentUser.Id, cancellationToken)).Require(PermissionCodes.WorkEntryViewAll);

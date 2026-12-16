@@ -26,6 +26,19 @@ public sealed class ProtonScheduledChangeService(IProtonActionRepository actions
             .ToList();
 
     /// <summary>
+    /// The person's own changes confirmed for a time on these company days, for their Calendar: those waiting, and what
+    /// became of the others. Why one failed is the message they were told.
+    /// </summary>
+    public async Task<IReadOnlyList<ProtonCalendarChangeResponse>> OnDaysAsync(long userId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+        => (await actions.ScheduledBetweenAsync(userId, clock.FromCompanyTime(from, 0), clock.FromCompanyTime(to.AddDays(1), 0), cancellationToken))
+            .Select(a => a.RunAt is { } runAt && ProtonActionService.Preview(a) is { } preview
+                ? new ProtonCalendarChangeResponse(
+                    a.PublicId, a.Tool, preview.Title, preview.Changes, runAt, a.Status, a.Status == ProtonActionStatus.Failed ? a.ErrorMessage : null)
+                : null)
+            .OfType<ProtonCalendarChangeResponse>()
+            .ToList();
+
+    /// <summary>
     /// Cancels the person's own scheduled change before it runs. Anyone else's reads as not found; one that already ran
     /// or was cancelled is a conflict. Nothing in Hourline changes: it simply won't run.
     /// </summary>

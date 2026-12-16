@@ -88,6 +88,27 @@ public class ProtonNavigationReachTests(ProtonApiFactory api) : IClassFixture<Pr
         Status((await CallAsync(designAdmin, "open_page", new { page = "my_time_off" })).Result).ShouldNotBe("ok");
     }
 
+    /// <summary>
+    /// The person's own Calendar, with what Proton keeps track of for them, opens for admins and super admins too (16 Dec
+    /// 2026), on a month when asked, and on no other period.
+    /// </summary>
+    [Fact]
+    public async Task The_calendar_opens_for_admins_and_super_admins_on_a_month()
+    {
+        var (superAdmin, designAdmin) = await PeopleAsync();
+        var year = DateTime.UtcNow.Year;
+
+        (await CallAsync(designAdmin, "open_page", new { page = "calendar" })).Opened.ShouldBe(new ProtonUiCommand(
+            ProtonUiCommandType.OpenPage, "your calendar", Domain: DomainCodes.Design, Page: ProtonPage.Calendar));
+        (await CallAsync(superAdmin, "open_page", new { page = "calendar", domain = "execution", year, month = 2 })).Opened.ShouldBe(new ProtonUiCommand(
+            ProtonUiCommandType.OpenPage, "your calendar", Domain: DomainCodes.Execution, Page: ProtonPage.Calendar, Year: year, Month: 2));
+
+        // a month needs its year, and the calendar has no day or year of its own
+        Status((await CallAsync(designAdmin, "open_page", new { page = "calendar", month = 2 })).Result).ShouldBe("invalid");
+        Status((await CallAsync(designAdmin, "open_page", new { page = "calendar", year })).Result).ShouldBe("invalid");
+        Status((await CallAsync(designAdmin, "open_page", new { page = "calendar", day = $"{year}-02-03" })).Result).ShouldBe("invalid");
+    }
+
     /// <summary>The company's reports and calendar open on the period asked for, and on none that isn't one.</summary>
     [Fact]
     public async Task The_company_reports_and_calendar_open_on_a_real_period()

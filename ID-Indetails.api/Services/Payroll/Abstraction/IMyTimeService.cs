@@ -16,6 +16,9 @@ public interface IMyTimeService
 
     Task<MyOvertimeResponse> OvertimeAsync(SalaryMonthQuery query, CancellationToken cancellationToken = default);
 
+    /// <summary>The caller's working days in a month short of their required hours.</summary>
+    Task<MyShortDaysResponse> ShortDaysAsync(SalaryMonthQuery query, CancellationToken cancellationToken = default);
+
     /// <summary>Someone's hours ledger, as they see it themselves; up to the month they left.</summary>
     Task<MyHoursResponse> HoursForPersonAsync(long userId, MyHoursQuery query, CancellationToken cancellationToken = default);
 

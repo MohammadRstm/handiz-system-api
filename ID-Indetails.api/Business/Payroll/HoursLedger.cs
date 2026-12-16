@@ -118,6 +118,49 @@ public static class HoursLedger
     }
 
     /// <summary>
+    /// A working day short of its hours: what it expected (its whole span once the break counts), the normal work
+    /// logged, the break that counts with it, and what is missing.
+    /// </summary>
+    public sealed record ShortDay(DateOnly Day, int Expected, int Worked, int Break, int Short);
+
+    /// <summary>
+    /// The days of a month short of their hours, oldest first: working days (as the month's ledger counts them, up to
+    /// yesterday while it runs) whose normal work is under what they require. Each is short as the ledger counts it:
+    /// once the break counts, a day with work has its break counted with it (taken, or paid by the company on a short
+    /// day), so it is short of its required hours; a day with nothing logged is short its whole span. Excused days,
+    /// whole-day holidays and a whole-month excuse leave none; overtime on other days doesn't fill a day (the ledger's balance does).
+    /// </summary>
+    public static IReadOnlyList<ShortDay> ShortDays(
+        DateOnly month,
+        DateOnly today,
+        DateOnly joinedOn,
+        PersonCalendar calendar,
+        IReadOnlyList<Overtime.Split> work,
+        Excuses excuses,
+        DateOnly? leftOn = null,
+        IReadOnlyList<Employment.Gap>? gaps = null)
+    {
+        if (excuses.WholeMonth)
+        {
+            return [];
+        }
+
+        var next = month.AddMonths(1);
+        var until = today >= month && today < next ? today : next;
+        var normalByDay = work.GroupBy(w => w.Day).ToDictionary(g => g.Key, g => g.Sum(w => w.Normal));
+        return WorkingDaysIn(month, until, joinedOn, leftOn, calendar, gaps)
+            .Where(d => !excuses.Days.Contains(d.Day) && calendar.WorkingHoursOn(d.Day) is not null)
+            .Select(d => (d.Day, d.Hours, Worked: normalByDay.GetValueOrDefault(d.Day)))
+            .Where(d => d.Worked < d.Hours.Required)
+            .Select(d =>
+            {
+                var breakCounted = d.Hours.BreakCounts ? d.Hours.BreakTaken(d.Worked) + d.Hours.BreakUnshared(d.Worked) : 0;
+                return new ShortDay(d.Day, d.Hours.Expected, d.Worked, breakCounted, Math.Max(0, d.Hours.Expected - d.Worked - breakCounted));
+            })
+            .ToList();
+    }
+
+    /// <summary>
     /// The break excused minutes bring once the break counts: they have no day, so their share at the month's own
     /// break to required hours (3 excused hours of a 7-hour day with an hour's break bring 26 minutes). 0 before.
     /// </summary>

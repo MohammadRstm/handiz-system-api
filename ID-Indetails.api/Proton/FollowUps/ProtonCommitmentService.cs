@@ -135,6 +135,18 @@ public sealed class ProtonCommitmentService(
     public async Task<IReadOnlyList<ProtonCommitmentResponse>> MineAsync(long userId, CancellationToken cancellationToken)
         => await OpenAsync(await permissions.GetAccessAsync(userId, cancellationToken), cancellationToken);
 
+    /// <summary>
+    /// The caller's own commitments due on these company days, open or closed, for their Calendar: a closed one stays
+    /// on its day until it is deleted (<c>RetentionDays</c>). One with no time is on no day.
+    /// </summary>
+    public async Task<IReadOnlyList<ProtonCommitmentResponse>> OnDaysAsync(long userId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        var access = await permissions.GetAccessAsync(userId, cancellationToken);
+        var now = clock.UtcNow;
+        var due = await commitments.DueBetweenAsync(userId, clock.FromCompanyTime(from, 0), clock.FromCompanyTime(to.AddDays(1), 0), cancellationToken);
+        return due.Select(c => Response(c, access, now)).ToList();
+    }
+
     /// <summary>The caller marks one of their own done, or drops it, from the app's list.</summary>
     public async Task<ProtonCommitmentResponse> CloseMineAsync(long userId, long id, bool done, CancellationToken cancellationToken)
         => await CloseAsync(

@@ -73,6 +73,13 @@ public interface IProtonActionRepository
 
     Task<int> CountScheduledAsync(long userId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The person's changes confirmed for a time from <paramref name="from"/> to before <paramref name="until"/>: those
+    /// still waiting, and those that ran, failed or were cancelled while they waited. A card for a later time that was
+    /// never confirmed isn't one. Soonest first, not tracked.
+    /// </summary>
+    Task<IReadOnlyList<ProtonAction>> ScheduledBetweenAsync(long userId, DateTime from, DateTime until, CancellationToken cancellationToken = default);
+
     /// <summary>The scheduled changes whose time has come, oldest first.</summary>
     Task<IReadOnlyList<Guid>> DueScheduledAsync(DateTime now, int take, CancellationToken cancellationToken = default);
 

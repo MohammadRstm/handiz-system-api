@@ -315,6 +315,15 @@ public static class SalaryCalculator
             input.LeftOn,
             input.Gaps);
 
+    /// <summary>The month's days short of their required hours, by the same days and excuses as <see cref="LedgerOf"/>.</summary>
+    public static IReadOnlyList<HoursLedger.ShortDay> ShortDaysOf(Input input, IReadOnlyList<Overtime.Split> work)
+        => HoursLedger.ShortDays(input.Month, input.Today, input.JoinedOn, input.Calendar, work, new HoursLedger.Excuses(
+            input.Excuses.Any(e => e.Kind == ExcuseKind.WholeMonth),
+            input.Excuses.Sum(e => e.Minutes ?? 0),
+            input.Excuses.SelectMany(e => e.Days).ToHashSet()),
+            input.LeftOn,
+            input.Gaps);
+
     /// <summary>The pay in force on a day: the latest that has started (pay history holds only active entries).</summary>
     public static PayTerms? TermsOn(IEnumerable<PayTerms> history, DateOnly day)
         => history.Where(t => t.EffectiveFrom <= day).OrderBy(t => t.EffectiveFrom).LastOrDefault();

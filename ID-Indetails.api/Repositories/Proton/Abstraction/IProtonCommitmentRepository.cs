@@ -17,6 +17,12 @@ public interface IProtonCommitmentRepository
     Task<int> CountOpenAsync(long userId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The person's commitments due from <paramref name="from"/> to before <paramref name="until"/>, open or closed, with
+    /// what they are linked to, soonest first. Not tracked.
+    /// </summary>
+    Task<List<ProtonCommitment>> DueBetweenAsync(long userId, DateTime from, DateTime until, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Open commitments past their time whose owner hasn't been told since it passed, or was last told before
     /// <paramref name="raisedBefore"/> about one due since <paramref name="dueSince"/>. Oldest due first, tracked.
     /// </summary>

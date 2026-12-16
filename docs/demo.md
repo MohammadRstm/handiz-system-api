@@ -112,6 +112,28 @@ clean copy (`demo_clean`: `db.sql`, `files/`, `portal-content/`). It puts the da
 - on every deployment (`deploy.sh`): the clean copy is put back, migrated, and saved as the clean copy again, so a reset
   never brings back an old schema.
 
+## Demo data
+
+`deploy/demo-seed/` fills the live demo so every page has something to show and Proton has something to work on:
+December's hours with clearly different loads, the company area (running costs, holidays, working weeks, time off,
+excused hours, salary advances, budgets), Proton's own data (company facts, follow-ups, memory, handed-out work),
+social media (analytics history, boosts and their leads, website visits and enquiries, Higgsfield prompts and past
+media), chats, meetings and comments, Talent (jobs and applicants with real CVs), Lead Search, and real Proton chats.
+
+```bash
+node deploy/demo-seed/seed-demo.mjs            # every part, in order (or name parts: hours company proton ...)
+node deploy/demo-seed/verify.mjs               # each page's own API call, with how much it returns
+```
+
+It runs from the owner's PC over `ssh handiz-demo`: through the demo's API as the lead's own people where an endpoint
+exists (so the app's rules hold), and with SQL for history no endpoint can date back. The access code and the database
+password are read on the server each time and never printed. Each step skips what is already there. Back the database
+up first, and afterwards run `./demo-reset.sh save` (`docker compose run --rm demo-reset save`) so the nightly reset
+keeps the new data. Its dates follow the day it runs: run it again in a later month for that month's hours.
+
+The demo's Facebook Page id in `docker-compose.demo.yml` (`100000000000077`) must stay the one in the lead's data, or
+the API marks the lead's Page disconnected and makes an empty one.
+
 ## Loading a lead
 
 A lead is prepared locally like the BAD demo: a database, its uploads (with its presentation at

@@ -53,6 +53,16 @@ public sealed record MyOvertimeEntryResponse(
 
 public sealed record MyOvertimeDayResponse(DateOnly Date, bool DayOff, int OvertimeMinutes, IReadOnlyList<MyOvertimeEntryResponse> Entries);
 
+/// <summary>
+/// A working day short of its hours: what it expected (its whole span once the break counts), the normal work logged
+/// on it, the break counted with that work (0 before the break counts, and on a day with nothing logged), and what is missing.
+/// </summary>
+public sealed record MyShortDayResponse(DateOnly Date, int ExpectedMinutes, int WorkedMinutes, int BreakMinutes, int ShortMinutes);
+
+/// <param name="Applies">Whether the person keeps an hours balance at all (Design employees on a salary); no days when not.</param>
+/// <param name="Days">The month's working days short of their hours, oldest first; while the month runs, up to yesterday.</param>
+public sealed record MyShortDaysResponse(DateOnly Month, bool InProgress, bool Applies, IReadOnlyList<MyShortDayResponse> Days);
+
 /// <param name="MadeUpMinutes">Overtime that made up missing hours; null as on each entry.</param>
 /// <param name="PaidMinutes">Overtime paid as overtime; null as on each entry.</param>
 /// <param name="Days">Days with overtime, newest first.</param>

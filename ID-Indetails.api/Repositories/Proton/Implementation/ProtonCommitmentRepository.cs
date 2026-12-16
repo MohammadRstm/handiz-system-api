@@ -22,6 +22,12 @@ public sealed class ProtonCommitmentRepository(IdIndetailsDbContext db) : IProto
     public Task<int> CountOpenAsync(long userId, CancellationToken cancellationToken = default)
         => db.ProtonCommitments.CountAsync(c => c.UserId == userId && c.Status == ProtonCommitmentStatus.Open, cancellationToken);
 
+    public Task<List<ProtonCommitment>> DueBetweenAsync(long userId, DateTime from, DateTime until, CancellationToken cancellationToken = default)
+        => Linked(db.ProtonCommitments.AsNoTracking())
+            .Where(c => c.UserId == userId && c.DueAt >= from && c.DueAt < until)
+            .OrderBy(c => c.DueAt).ThenBy(c => c.Id)
+            .ToListAsync(cancellationToken);
+
     public Task<List<ProtonCommitment>> DueAsync(DateTime now, DateTime raisedBefore, DateTime dueSince, int take, CancellationToken cancellationToken = default)
         => db.ProtonCommitments
             .Where(c => c.Status == ProtonCommitmentStatus.Open && c.DueAt <= now

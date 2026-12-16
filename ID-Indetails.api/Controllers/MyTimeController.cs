@@ -36,6 +36,11 @@ public sealed class MyTimeController(IMyTimeService myTime) : ControllerBase
     public Task<MyHoursResponse> Hours([FromQuery] MyHoursQuery query, CancellationToken cancellationToken)
         => myTime.HoursAsync(query, cancellationToken);
 
+    /// <summary>The caller's working days in a month (this month by default) short of their required hours.</summary>
+    [HttpGet("short-days")]
+    public Task<MyShortDaysResponse> ShortDays([FromQuery] SalaryMonthQuery query, CancellationToken cancellationToken)
+        => myTime.ShortDaysAsync(query, cancellationToken);
+
     /// <summary>The caller's overtime in a month, day by day.</summary>
     [HttpGet("overtime")]
     public Task<MyOvertimeResponse> Overtime([FromQuery] SalaryMonthQuery query, CancellationToken cancellationToken)

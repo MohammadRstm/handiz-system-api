@@ -49,6 +49,16 @@ Rules (`Business/Requirements/MyRequirements.cs`):
 - `status` is `excused` (the whole month), `short` (a closed month still short), `behind` (the month in progress is short so far), `on_track` or `complete` (`Business/Payroll/MyTime.cs`).
 - Someone else's ledger, for their profile, is `GET /api/employees/{id}/hours` (`salary:view`; see [design.md](design.md)).
 
+## My short days
+
+| Method and path | Needs | Purpose |
+|---|---|---|
+| `GET /api/me/short-days?month=YYYY-MM` | `work_entry:view_own` | The caller's working days in a month (this month by default) short of their required hours: Home's "Days you were short" |
+
+- The days are the ones the month's ledger counts (from the day they joined, up to yesterday while the month runs), oldest first, each with what it expected, the normal work logged on it, the break counted with that work and what is missing, as the month's ledger counts it (`Business/Payroll/HoursLedger.cs`, `ShortDays`). From 1 December 2026 a day expects its whole span: a day with work has its break counted with it (taken, or paid by the company on a short day), so it is short of its required hours; a day with nothing logged is short its whole span (8h for a 9 to 5).
+- A day with all its required hours in isn't listed. Neither are excused days (time off, holidays, day excuses), and a month excused whole lists none. Overtime on another day doesn't fill a day: the month's balance (above) is where overtime makes up missing hours.
+- The month can't be in the future or before the caller joined (`400`). `applies` is false, with no days, for whoever keeps no hours balance.
+
 ## My overtime
 
 | Method and path | Needs | Purpose |

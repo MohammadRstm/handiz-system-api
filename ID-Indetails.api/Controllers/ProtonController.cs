@@ -273,6 +273,17 @@ public sealed class ProtonController(
     public async Task<ProtonFollowUpsResponse> FollowUps(CancellationToken cancellationToken)
         => new(await commitments.MineAsync(currentUser.Id, cancellationToken), await scheduled.MineAsync(currentUser.Id, cancellationToken));
 
+    /// <summary>
+    /// What the caller's Calendar shows of Proton on some company days (both inclusive, at most 62): their own
+    /// commitments due then, open or closed, and the changes they confirmed for then, waiting or done. Their own only.
+    /// </summary>
+    [HttpGet("follow-ups/calendar")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    public async Task<ProtonCalendarResponse> FollowUpsCalendar([FromQuery] ProtonCalendarQuery query, CancellationToken cancellationToken)
+        => new(
+            await commitments.OnDaysAsync(currentUser.Id, query.From!.Value, query.To!.Value, cancellationToken),
+            await scheduled.OnDaysAsync(currentUser.Id, query.From!.Value, query.To!.Value, cancellationToken));
+
     /// <summary>The caller marks one of their own commitments done, or drops it. Anyone else's is not found.</summary>
     [HttpPost("commitments/{commitmentId:long}/close")]
     [HasPermission(PermissionCodes.ProtonUse)]

@@ -139,6 +139,37 @@ public class SelfServiceTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Short_days_list_the_working_days_short_of_their_hours_and_leave_out_full_and_excused_ones()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var project = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var me = await JuneMonthAsync(superAdmin, project.Id, 1760m);
+        // Wednesday 3 June: 2 of its 7 hours
+        await AddWorkAsync(me, project.Id, new DateTime(2026, 6, 3, 6, 0, 0, DateTimeKind.Utc), minutes: 120);
+
+        var june = await OkAsync<MyShortDaysResponse>(Client.GetAsync("/api/me/short-days?month=2026-06", me.AccessToken));
+
+        june.ShouldSatisfyAllConditions(
+            j => j.Month.ShouldBe(new DateOnly(2026, 6, 1)),
+            j => j.InProgress.ShouldBeFalse(),
+            j => j.Applies.ShouldBeTrue());
+        // the full Monday and the excused Tuesday aren't short; nothing on a weekend is expected
+        june.Days.Select(d => d.Date.Day).ShouldNotContain(1);
+        june.Days.Select(d => d.Date.Day).ShouldNotContain(2);
+        june.Days.ShouldAllBe(d => d.Date.DayOfWeek != DayOfWeek.Saturday && d.Date.DayOfWeek != DayOfWeek.Sunday);
+        june.Days.Select(d => d.Date).ShouldBeInOrder();
+        june.Days[0].ShouldSatisfyAllConditions(
+            d => d.Date.ShouldBe(new DateOnly(2026, 6, 3)),
+            d => d.ExpectedMinutes.ShouldBe(420),
+            d => d.WorkedMinutes.ShouldBe(120),
+            d => d.BreakMinutes.ShouldBe(0),
+            d => d.ShortMinutes.ShouldBe(300));
+        june.Days[1].ShouldSatisfyAllConditions(d => d.Date.ShouldBe(new DateOnly(2026, 6, 4)), d => d.WorkedMinutes.ShouldBe(0), d => d.ShortMinutes.ShouldBe(420));
+
+        await (await Client.GetAsync("/api/me/short-days?month=2099-01", me.AccessToken)).ShouldFailWithAsync(400, ErrorCodes.SalaryMonthInFuture);
+    }
+
+    [Fact]
     public async Task Employees_can_t_see_their_own_pay()
     {
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
@@ -155,7 +186,7 @@ public class SelfServiceTests(ApiFactory api) : IClassFixture<ApiFactory>
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
         var (_, _, admin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Design);
 
-        foreach (var url in new[] { "/api/me/schedule", "/api/me/hours", "/api/me/overtime", "/api/me/work-entries" })
+        foreach (var url in new[] { "/api/me/schedule", "/api/me/hours", "/api/me/overtime", "/api/me/short-days", "/api/me/work-entries" })
         {
             await (await Client.GetAsync(url, admin.AccessToken)).ShouldFailWithAsync(403, ErrorCodes.Forbidden);
             await (await Client.GetAsync(url, superAdmin.AccessToken)).ShouldFailWithAsync(403, ErrorCodes.Forbidden);
@@ -171,7 +202,7 @@ public class SelfServiceTests(ApiFactory api) : IClassFixture<ApiFactory>
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
         var (_, _, siteStaff) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Execution);
 
-        foreach (var url in new[] { "/api/me/schedule", "/api/me/hours", "/api/me/overtime" })
+        foreach (var url in new[] { "/api/me/schedule", "/api/me/hours", "/api/me/overtime", "/api/me/short-days" })
         {
             await (await Client.GetAsync(url, siteStaff.AccessToken)).ShouldFailWithAsync(403, ErrorCodes.Forbidden);
         }

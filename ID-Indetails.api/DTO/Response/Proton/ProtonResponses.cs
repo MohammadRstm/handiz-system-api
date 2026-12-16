@@ -93,6 +93,27 @@ public sealed record ProtonFollowUpsResponse(
     IReadOnlyList<ProtonCommitmentResponse> Commitments,
     IReadOnlyList<ProtonScheduledChangeResponse> Scheduled);
 
+/// <summary>A change the person confirmed for a later time, on their Calendar: still waiting for it, or what became of it.</summary>
+/// <param name="Changes">What its card showed.</param>
+/// <param name="Status"><c>scheduled</c> while it waits, then <c>executing</c>, <c>succeeded</c>, <c>failed</c> (missed included) or <c>cancelled</c>.</param>
+/// <param name="Message">Why it wasn't done, for one that failed.</param>
+public sealed record ProtonCalendarChangeResponse(
+    Guid Id,
+    string Tool,
+    string Title,
+    IReadOnlyList<ID_Indetails.api.Proton.Actions.ProtonChange> Changes,
+    DateTime RunAt,
+    ID_Indetails.api.Enums.ProtonActionStatus Status,
+    string? Message);
+
+/// <summary>
+/// What the person's Calendar shows of Proton on some days, soonest first: their commitments due then, open or closed,
+/// and the changes they confirmed for then.
+/// </summary>
+public sealed record ProtonCalendarResponse(
+    IReadOnlyList<ProtonCommitmentResponse> Commitments,
+    IReadOnlyList<ProtonCalendarChangeResponse> Scheduled);
+
 /// <summary>
 /// A person's own Proton allowance this month, in questions — never in money.
 /// </summary>

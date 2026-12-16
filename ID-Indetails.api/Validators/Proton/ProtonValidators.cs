@@ -178,6 +178,22 @@ public sealed class RenameProtonConversationRequestValidator : AbstractValidator
     }
 }
 
+public sealed class ProtonCalendarQueryValidator : AbstractValidator<ProtonCalendarQuery>
+{
+    /// <summary>A month on the Calendar is at most six weeks of days; this leaves room for a page that shows a little more.</summary>
+    public const int MaxDays = 62;
+
+    public ProtonCalendarQueryValidator()
+    {
+        RuleFor(x => x.From).NotNull().WithMessage("Give the first day.");
+        RuleFor(x => x.To).NotNull().WithMessage("Give the last day.");
+        RuleFor(x => x.To)
+            .Must((query, to) => to >= query.From && to!.Value.DayNumber - query.From!.Value.DayNumber < MaxDays)
+            .When(x => x.From is not null && x.To is not null)
+            .WithMessage($"The days must end on or after the first, and cover at most {MaxDays}.");
+    }
+}
+
 public sealed class ProtonChangesQueryValidator : AbstractValidator<ProtonChangesQuery>
 {
     public const int MaxDays = 90;

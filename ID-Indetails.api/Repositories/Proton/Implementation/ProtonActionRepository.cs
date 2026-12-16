@@ -113,6 +113,17 @@ public sealed class ProtonActionRepository(IdIndetailsDbContext db) : IProtonAct
     public Task<int> CountScheduledAsync(long userId, CancellationToken cancellationToken = default)
         => db.ProtonActions.CountAsync(a => a.UserId == userId && a.Status == ProtonActionStatus.Scheduled, cancellationToken);
 
+    // a confirmed one is finished once it ran, failed or was cancelled while it waited (FinishAsync, TryCancelScheduledAsync);
+    // a card cancelled before its yes is closed without a finish time, and an expired or superseded one never waited
+    public async Task<IReadOnlyList<ProtonAction>> ScheduledBetweenAsync(long userId, DateTime from, DateTime until, CancellationToken cancellationToken = default)
+        => await db.ProtonActions.AsNoTracking()
+            .Where(a => a.UserId == userId && a.RunAt >= from && a.RunAt < until
+                && (a.Status == ProtonActionStatus.Scheduled || a.Status == ProtonActionStatus.Executing
+                    || (a.FinishedAt != null
+                        && (a.Status == ProtonActionStatus.Succeeded || a.Status == ProtonActionStatus.Failed || a.Status == ProtonActionStatus.Cancelled))))
+            .OrderBy(a => a.RunAt).ThenBy(a => a.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Guid>> DueScheduledAsync(DateTime now, int take, CancellationToken cancellationToken = default)
         => await db.ProtonActions.AsNoTracking()
             .Where(a => a.Status == ProtonActionStatus.Scheduled && a.RunAt <= now)

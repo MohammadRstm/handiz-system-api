@@ -152,7 +152,8 @@ public sealed class ListFollowUpsTool(ProtonCommitmentService commitments, Proto
     public override string Description =>
         "Everything you are keeping track of for the user (their promises, what they are waiting for from others, their reminders) and " +
         "the changes they confirmed for a later time, soonest first, each with its id. For \"what am I waiting on\", \"what did I " +
-        "promise\", \"what do I have to follow up\", \"what's scheduled\", \"anything due today\". Times are in the company's time. " +
+        "promise\", \"what do I have to follow up\", \"what's scheduled\", \"anything due today\". Times are in the company's time; those " +
+        "with a time are on the user's Calendar too (open_page calendar). " +
         "These are the user's own notes to themselves, not Hourline's data: check Hourline with the other tools before saying a thing happened.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.FollowUps));

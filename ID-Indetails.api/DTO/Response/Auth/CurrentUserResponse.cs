@@ -45,6 +45,9 @@ public sealed record CurrentUserResponse
 
     /// <summary>Whether Proton suggests replies to them in the discussions with clients: their own choice.</summary>
     public required bool ProtonReplySuggestions { get; init; }
+
+    /// <summary>Whether Proton may ask them if they want to hear something: their own choice.</summary>
+    public required bool ProtonSpeaksFirst { get; init; }
 }
 
 public sealed record TeamSummaryResponse(long Id, string Name);

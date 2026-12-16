@@ -77,6 +77,50 @@ public class ProtonRepliesTests(ProtonApiFactory api) : IClassFixture<ProtonApiF
         reply.Suggestions.ShouldBe(["Open it"]);
     }
 
+    /// <summary>
+    /// Regression (the first run on Claude Sonnet 5.5): refused once, the model added the buttons again with only "The
+    /// summary is above", and wrote the answer after. The pointer is dropped: nothing was above it.
+    /// </summary>
+    [Fact]
+    public async Task A_line_that_points_above_before_the_real_answer_is_dropped()
+    {
+        var superAdmin = await SuperAdminAsync();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("list_projects", new { }),
+            FakeAnthropic.ToolUse("suggest_replies", new { replies = new[] { "Open it" } }, id: "toolu_2"),
+            FakeAnthropic.Blocks("tool_use",
+                new { type = "text", text = "The summary is above. I can also open one of them." },
+                new { type = "tool_use", id = "toolu_3", name = "suggest_replies", input = new { replies = new[] { "Open it" } } }),
+            FakeAnthropic.Text("Two projects are active: Villa and Cafe."));
+
+        var reply = await AskAsync(superAdmin, new { text = "Which projects are active?" });
+        reply.Reply.ShouldBe("Two projects are active: Villa and Cafe.");
+        reply.Suggestions.ShouldBe(["Open it"]);
+    }
+
+    /// <summary>
+    /// Regression (the same run): the buttons came twice with no answer, and the closing line said it was "written
+    /// above". After the second refusal the model is given no tools, so it can only write, and an answer never opens
+    /// by pointing above.
+    /// </summary>
+    [Fact]
+    public async Task Buttons_twice_with_no_answer_leave_the_model_only_writing()
+    {
+        var superAdmin = await SuperAdminAsync();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("list_projects", new { }),
+            FakeAnthropic.ToolUse("suggest_replies", new { replies = new[] { "Open it" } }, id: "toolu_2"),
+            FakeAnthropic.ToolUse("suggest_replies", new { replies = new[] { "Open it" } }, id: "toolu_3"),
+            FakeAnthropic.Text("I've written the answer above. Two projects are active: Villa and Cafe."));
+
+        var reply = await AskAsync(superAdmin, new { text = "Which projects are active?" });
+        api.Anthropic.ToolResults(3).Single()["content"]!.GetValue<string>().ShouldContain("Write your whole answer");
+        api.Anthropic.Requests[2]["tool_choice"]!["type"]!.GetValue<string>().ShouldBe("auto");
+        api.Anthropic.Requests[3]["tool_choice"]!["type"]!.GetValue<string>().ShouldBe("none");
+        reply.Reply.ShouldBe("Two projects are active: Villa and Cafe.");
+        reply.Suggestions.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_suggested_reply_is_sent_by_its_place_and_its_text_comes_from_the_server()
     {

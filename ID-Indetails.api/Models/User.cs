@@ -69,6 +69,12 @@ public class User
     /// <summary>Whether Proton suggests replies to them in the discussions with clients: their own choice, on by default.</summary>
     public bool ProtonReplySuggestions { get; set; } = true;
 
+    /// <summary>
+    /// Whether Proton may ask them if they want to hear something (<see cref="ProtonOffer"/>): their own choice, on by
+    /// default. Off, it only ever answers.
+    /// </summary>
+    public bool ProtonSpeaksFirst { get; set; } = true;
+
     public DateTime CreatedAt { get; set; }
 
     /// <summary>Who invited this person. Null for accounts created by the developer tool.</summary>

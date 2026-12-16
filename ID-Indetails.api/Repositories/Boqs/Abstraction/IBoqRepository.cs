@@ -1,3 +1,4 @@
+using ID_Indetails.api.Enums;
 using ID_Indetails.api.Models;
 
 namespace ID_Indetails.api.Repositories.Boqs.Abstraction;
@@ -10,6 +11,10 @@ public sealed record BoqListRow(Boq Boq, int LineCount);
 /// VO's work total, and the agreed VOs' permits.
 /// </summary>
 public sealed record AgreedBoqs(bool ClientAgreed, decimal ClientTotal, IReadOnlyList<decimal> VoTotals, decimal ClientPermits, decimal VoPermits);
+
+/// <summary>A client BOQ or VO still a draft that was sent to the client, with when it was first and last sent (UTC).</summary>
+public sealed record SentDraftRow(long Id, long ProjectId, BoqKind Kind, string? Number, string Title, decimal TotalUsd, decimal PermitsUsd,
+    DateTime FirstSentAt, DateTime LastSentAt);
 
 public interface IBoqRepository
 {
@@ -33,6 +38,12 @@ public interface IBoqRepository
 
     /// <summary>Names of the given users, for "by" and "sent by".</summary>
     Task<IReadOnlyDictionary<long, string>> NamesAsync(IReadOnlyCollection<long> userIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The projects' live client BOQs and VOs that are still drafts and were sent at least once. Not tracked.</summary>
+    Task<IReadOnlyList<SentDraftRow>> SentDraftsAsync(IReadOnlyCollection<long> projectIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Which of the projects have their client BOQ agreed.</summary>
+    Task<IReadOnlySet<long>> ClientAgreedAsync(IReadOnlyCollection<long> projectIds, CancellationToken cancellationToken = default);
 
     void Add(Boq boq);
 

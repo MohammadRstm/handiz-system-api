@@ -13,6 +13,12 @@ public interface ISocialAssetService
     /// <summary>A ready picture's working copy, whole, for Proton to look at; null when the item has no file to read.</summary>
     Task<SocialPictureBytes?> ReadWorkingCopyAsync(long id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// A ready video's working copy, for Proton to take pictures through; null when the item has no video to read. A file
+    /// larger than <paramref name="maxBytes"/> is not downloaded: only its size comes back.
+    /// </summary>
+    Task<SocialWorkingVideo?> ReadWorkingVideoAsync(long id, long maxBytes, CancellationToken cancellationToken = default);
+
     /// <summary>A link that downloads the working copy, or the original while it is kept.</summary>
     Task<SocialAssetLinkResponse> LinkAsync(long id, bool original, CancellationToken cancellationToken = default);
 
@@ -60,3 +66,6 @@ public interface ISocialMediaMaintenance
 
 /// <summary>A library picture as read whole.</summary>
 public sealed record SocialPictureBytes(long Id, string Name, string ContentType, byte[] Data);
+
+/// <param name="Data">The file; null when it is larger than asked for.</param>
+public sealed record SocialWorkingVideo(long Id, string Name, long Bytes, byte[]? Data);

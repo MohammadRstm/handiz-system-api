@@ -104,6 +104,8 @@ public sealed record SiteLogProjectResponse(long Id, string Title);
 /// <param name="Body">Empty when the log is a voice note only.</param>
 /// <param name="VoiceNote">The recording, played through <c>GET /api/files/{id}</c>; null when there is none.</param>
 /// <param name="CanEdit">The caller wrote it, today (company time): a log is only changed on the day it was written.</param>
+/// <param name="Photos">The log's photos, in order, each opened through <c>GET /api/files/{id}</c>.</param>
+/// <param name="VoiceTranscript">The voice note written out in words, while the company allows it; null until then, or when it couldn't be.</param>
 public sealed record SiteLogResponse(
     long Id,
     SiteLogProjectResponse Project,
@@ -112,7 +114,9 @@ public sealed record SiteLogResponse(
     FileResponse? VoiceNote,
     DateTime CreatedAt,
     DateTime? UpdatedAt,
-    bool CanEdit);
+    bool CanEdit,
+    IReadOnlyList<FileResponse> Photos,
+    string? VoiceTranscript);
 
 /// <summary>A site the caller oversees.</summary>
 public sealed record MySiteResponse(long Id, string Title, string? ClientName, ProjectStatus Status, string? Location, DateTime AssignedAt);

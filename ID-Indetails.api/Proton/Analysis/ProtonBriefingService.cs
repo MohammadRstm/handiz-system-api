@@ -38,37 +38,46 @@ public sealed class ProtonBriefingService(
             throw new ServiceUnavailableException(ErrorCodes.ProtonUnavailable, "Proton isn't switched on.");
         }
 
+        var groups = await GroupsAsync(caller, userId, cancellationToken);
+        return new ProtonBriefingResponse(
+            groups.Take(Items).Select(g => new ProtonBriefingItem(
+                    g.ProjectId is { } id ? new ProtonRef(ProtonRefType.Project, id, g.ProjectName ?? "", g.Domain) : null,
+                    g.Domain,
+                    g.Signals.Select(s => s.Fact).ToList()))
+                .ToList(),
+            Math.Max(0, groups.Count - Items));
+    }
+
+    /// <summary>
+    /// Everything the attention rules find for the person, one entry a project, most pressing first: what the briefing
+    /// shows the top of, and what Proton's offers are decided from. Kept as the briefing is.
+    /// </summary>
+    public async Task<IReadOnlyList<ProtonSignalGroup>> GroupsAsync(ClaimsPrincipal caller, long userId, CancellationToken cancellationToken)
+    {
         var access = await permissions.GetAccessAsync(userId, cancellationToken);
         var key = $"proton:briefing:{userId}:{string.Join(',', access.Permissions)}:{string.Join(',', access.VisibleDomains)}";
-        if (cache.TryGetValue(key, out ProtonBriefingResponse? kept) && kept is not null)
+        if (cache.TryGetValue(key, out IReadOnlyList<ProtonSignalGroup>? kept) && kept is not null)
         {
             return kept;
         }
 
-        var briefing = await ScanAsync(caller, userId, cancellationToken);
-        cache.Set(key, briefing, KeepFor);
-        return briefing;
+        var groups = await ScanAsync(caller, userId, cancellationToken);
+        cache.Set(key, groups, KeepFor);
+        return groups;
     }
 
-    private async Task<ProtonBriefingResponse> ScanAsync(ClaimsPrincipal caller, long userId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ProtonSignalGroup>> ScanAsync(ClaimsPrincipal caller, long userId, CancellationToken cancellationToken)
     {
         var tools = await toolbox.OpenAsync(caller, userId, new ProtonOrigin(Guid.Empty, options.Value.Model, ProtonPrompts.ChatVersion), cancellationToken);
         // exactly when the user could ask for it: the briefing is get_attention's answer, read the same way
         if (!tools.Tools.Any(t => t is GetAttentionTool))
         {
-            return new ProtonBriefingResponse([], 0);
+            return [];
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.ToolTimeoutSeconds));
         var scan = await ProtonReadOnly.RunAsync(() => analysis.SignalsAsync(tools.Context, null, timeout.Token));
-        var (groups, more) = ProtonSignals.Rank(scan.Signals, Items);
-        return new ProtonBriefingResponse(
-            groups.Select(g => new ProtonBriefingItem(
-                    g.ProjectId is { } id ? new ProtonRef(ProtonRefType.Project, id, g.ProjectName ?? "", g.Domain) : null,
-                    g.Domain,
-                    g.Signals.Select(s => s.Fact).ToList()))
-                .ToList(),
-            more);
+        return ProtonSignals.Rank(scan.Signals, int.MaxValue).Groups;
     }
 }

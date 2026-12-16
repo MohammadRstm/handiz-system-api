@@ -272,6 +272,12 @@ public class DesignVoTests(ApiFactory api) : IClassFixture<ApiFactory>
         await Work.SetDesignSettingsAsync(superAdmin.AccessToken);
         var (_, _, designer) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
         var project = await ProjectAsync(superAdmin, [await _steps.DesignDepartmentAsync()]);
+        // the work below is four hours old, which soon after the company's midnight is the day before: the project
+        // starts a week back, so the work counts whenever the test runs
+        var moved = await Client.PutJsonAsync($"/api/projects/{project.Id}",
+            new { title = project.Title, ownerId = project.Owner.Id, startDate = project.StartDate.AddDays(-7).ToString("yyyy-MM-dd") }, superAdmin.AccessToken);
+        ((int)moved.StatusCode).ShouldBe(200, await moved.Content.ReadAsStringAsync());
+        project = await moved.ReadAsync<ProjectResponse>();
         var start = WorkEntryTestSteps.HoursAgoOnOneDay(4, 45);
         ((int)(await Client.PostJsonAsync("/api/work-entries",
                 new { projectId = project.Id, description = "The client's new terrace", startedAt = start, endedAt = start.AddMinutes(45), outsideScope = true },

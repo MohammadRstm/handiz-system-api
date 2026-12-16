@@ -142,6 +142,10 @@ A summary is `{ slug, title, city, country, countryCode, workplace, contractType
 `pay` is `{ min, max, currency }` (either end may be null) or null when it isn't shown. Answers may be cached for a
 minute.
 
+**For search engines** the careers page and each open job are also served whole to crawlers, a job with its
+`JobPosting` data for Google's job search; a closed job is a `404` there, and leaves the sitemap
+([website.md](website.md#search-engines)).
+
 **The form:**
 
 | Field | Rule |
@@ -202,9 +206,19 @@ category ([notifications.md](notifications.md)).
 
 - **`get_job_openings`** reads the jobs (title, place, status, whether they take applications, closing day, who is
   hiring) and how many applied to each, and to the general pool. It never says who applied or reads a CV.
+- **`get_job_opening`** reads one job in full: its place, workplace and contract, its whole description, its
+  requirements in order, the portfolio rule, closing day, status, who is hiring and how many applied. Never who applied,
+  and never the pay range.
 - **`open_page`** opens `talent_jobs` and `talent_applicants` for people who see the Talent area.
-- **Every Talent write is `Open`**: hiring decisions and anything about a person who applied stay with a person on the
-  page. Proton never moves, rejects or emails an applicant. The careers form is `Elsewhere`: a visitor's, without
+- **Job openings are cards** (15 December 2026), for holders of `talent:manage`: `propose_job` writes a job (a draft),
+  changes it, opens it onto the careers page or closes it, in the `Website` family, since the careers page is the public
+  website's; `propose_delete_job` deletes one nobody applied to, in `Deletes`. The card shows the description and
+  requirements whole, and checks fairness, the country and the closing day before anything is saved. **A job's pay range
+  never reaches Proton**: it isn't read, shown or kept with the card, a job Proton writes has none, and a change keeps the
+  job's own, read again when it is confirmed. Who is hiring is kept too (the person confirming, for a new job). Both stay
+  on the job's page.
+- **Every other Talent write is `Open`**: hiring decisions and anything about a person who applied stay with a person on
+  the page. Proton never moves, rejects or emails an applicant. The careers form is `Elsewhere`: a visitor's, without
   signing in.
 - The prompt's navigation part (`Proton/Prompts/navigation.md`) tells it never to rank, judge or suggest moving on
   someone who applied.

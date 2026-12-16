@@ -1143,6 +1143,10 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("use_24_hour_time");
 
+                    b.Property<bool>("VoiceTranscripts")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("voice_transcripts");
+
                     b.Property<string>("Website")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)")
@@ -4403,6 +4407,11 @@ namespace ID_Indetails.api.Data.Migrations
                         },
                         new
                         {
+                            Code = "higgsfield_budget:manage",
+                            Description = "See what Higgsfield spends making media for social posts, and set its monthly cap"
+                        },
+                        new
+                        {
                             Code = "lead_search:view",
                             Description = "See the leads Lead Search found, their quotes, the searches and what they cost",
                             DomainCode = "leads"
@@ -4434,6 +4443,11 @@ namespace ID_Indetails.api.Data.Migrations
                         {
                             Code = "proton_budget:manage",
                             Description = "See Proton's costs and usage, and top up its monthly budget"
+                        },
+                        new
+                        {
+                            Code = "proton_memory:use",
+                            Description = "Have Proton keep a memory file about them: notes it takes from what they tell it, to use in later chats"
                         });
                 });
 
@@ -6381,6 +6395,20 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasColumnType("datetime(3)")
                         .HasColumnName("ends_at");
 
+                    b.Property<string>("Notes")
+                        .HasMaxLength(255)
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
+                    b.Property<DateTime?>("NotesUpdatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("notes_updated_at");
+
+                    b.Property<long?>("NotesUpdatedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("notes_updated_by_id");
+
                     b.Property<long?>("ProjectId")
                         .HasColumnType("bigint")
                         .HasColumnName("project_id");
@@ -6412,6 +6440,9 @@ namespace ID_Indetails.api.Data.Migrations
 
                     b.HasIndex("DomainCode")
                         .HasDatabaseName("ix_project_meetings_domain_code");
+
+                    b.HasIndex("NotesUpdatedById")
+                        .HasDatabaseName("ix_project_meetings_notes_updated_by_id");
 
                     b.HasIndex("UpdatedById")
                         .HasDatabaseName("ix_project_meetings_updated_by_id");
@@ -6840,6 +6871,11 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasColumnType("varchar(32)")
                         .HasColumnName("role");
 
+                    b.Property<DateTime?>("RunAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("run_at");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -6885,7 +6921,7 @@ namespace ID_Indetails.api.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_proton_actions_risk", "`risk` IN ('low', 'medium')");
 
-                            t.HasCheckConstraint("ck_proton_actions_status", "`status` IN ('pending', 'executing', 'succeeded', 'failed', 'cancelled', 'superseded', 'expired')");
+                            t.HasCheckConstraint("ck_proton_actions_status", "`status` IN ('pending', 'scheduled', 'executing', 'succeeded', 'failed', 'cancelled', 'superseded', 'expired')");
                         });
                 });
 
@@ -6936,6 +6972,95 @@ namespace ID_Indetails.api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ID_Indetails.api.Models.ProtonCommitment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("ClientId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("closed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DueAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("due_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTime?>("LastRaisedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("last_raised_at");
+
+                    b.Property<long?>("PersonId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("person_id");
+
+                    b.Property<long?>("ProjectId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("text");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_proton_commitments");
+
+                    b.HasIndex("ClientId")
+                        .HasDatabaseName("ix_proton_commitments_client_id");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_proton_commitments_person_id");
+
+                    b.HasIndex("ProjectId")
+                        .HasDatabaseName("ix_proton_commitments_project_id");
+
+                    b.HasIndex("Status", "DueAt")
+                        .HasDatabaseName("ix_proton_commitments_status_due_at");
+
+                    b.HasIndex("UserId", "Status", "DueAt")
+                        .HasDatabaseName("ix_proton_commitments_user_id_status_due_at");
+
+                    b.ToTable("proton_commitments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_proton_commitments_kind", "`kind` IN ('promise', 'waiting_on', 'reminder')");
+
+                            t.HasCheckConstraint("ck_proton_commitments_status", "`status` IN ('open', 'done', 'dropped')");
+                        });
+                });
+
             modelBuilder.Entity("ID_Indetails.api.Models.ProtonMemory", b =>
                 {
                     b.Property<long>("Id")
@@ -6967,6 +7092,79 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasDatabaseName("ix_proton_memories_user_id_created_at");
 
                     b.ToTable("proton_memories", (string)null);
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.ProtonOffer", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Answer")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("answer");
+
+                    b.Property<DateTime?>("AnsweredAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("answered_at");
+
+                    b.Property<string>("Ask")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("ask");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Items")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("text")
+                        .HasColumnName("items");
+
+                    b.Property<string>("Moment")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("moment");
+
+                    b.Property<long?>("ProjectId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("text");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_proton_offers");
+
+                    b.HasIndex("ProjectId")
+                        .HasDatabaseName("ix_proton_offers_project_id");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_proton_offers_user_id_created_at");
+
+                    b.ToTable("proton_offers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_proton_offers_answer", "`answer` IN ('accepted', 'declined', 'ignored', 'aloud')");
+
+                            t.HasCheckConstraint("ck_proton_offers_moment", "`moment` IN ('day_start', 'page', 'news')");
+                        });
                 });
 
             modelBuilder.Entity("ID_Indetails.api.Models.ProtonStoredConversation", b =>
@@ -7059,6 +7257,11 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasPrecision(3)
                         .HasColumnType("datetime(3)")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("Memory")
+                        .HasMaxLength(255)
+                        .HasColumnType("json")
+                        .HasColumnName("memory");
 
                     b.Property<string>("Origin")
                         .HasMaxLength(20)
@@ -7930,6 +8133,11 @@ namespace ID_Indetails.api.Data.Migrations
                         new
                         {
                             RoleCode = "super_admin",
+                            PermissionCode = "higgsfield_budget:manage"
+                        },
+                        new
+                        {
+                            RoleCode = "super_admin",
                             PermissionCode = "lead_search:view"
                         },
                         new
@@ -7956,6 +8164,11 @@ namespace ID_Indetails.api.Data.Migrations
                         {
                             RoleCode = "super_admin",
                             PermissionCode = "proton_budget:manage"
+                        },
+                        new
+                        {
+                            RoleCode = "super_admin",
+                            PermissionCode = "proton_memory:use"
                         },
                         new
                         {
@@ -8535,6 +8748,16 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("voice_file_id");
 
+                    b.Property<DateTime?>("VoiceTranscribedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("voice_transcribed_at");
+
+                    b.Property<string>("VoiceTranscript")
+                        .HasMaxLength(255)
+                        .HasColumnType("text")
+                        .HasColumnName("voice_transcript");
+
                     b.HasKey("Id")
                         .HasName("pk_site_logs");
 
@@ -8548,6 +8771,29 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasDatabaseName("ix_site_logs_user_id_created_at");
 
                     b.ToTable("site_logs", (string)null);
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.SiteLogPhoto", b =>
+                {
+                    b.Property<long>("SiteLogId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("site_log_id");
+
+                    b.Property<long>("FileId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("file_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int")
+                        .HasColumnName("position");
+
+                    b.HasKey("SiteLogId", "FileId")
+                        .HasName("pk_site_log_photos");
+
+                    b.HasIndex("FileId")
+                        .HasDatabaseName("ix_site_log_photos_file_id");
+
+                    b.ToTable("site_log_photos", (string)null);
                 });
 
             modelBuilder.Entity("ID_Indetails.api.Models.SocialAccount", b =>
@@ -9216,7 +9462,7 @@ namespace ID_Indetails.api.Data.Migrations
 
                             t.HasCheckConstraint("ck_social_assets_original_bytes_positive", "`original_bytes` > 0");
 
-                            t.HasCheckConstraint("ck_social_assets_source", "`source` IN ('upload', 'website', 'project')");
+                            t.HasCheckConstraint("ck_social_assets_source", "`source` IN ('upload', 'website', 'project', 'generated')");
 
                             t.HasCheckConstraint("ck_social_assets_status", "`status` IN ('processing', 'ready', 'failed')");
 
@@ -9382,6 +9628,203 @@ namespace ID_Indetails.api.Data.Migrations
                     b.ToTable("social_follower_hours", null, t =>
                         {
                             t.HasCheckConstraint("ck_social_follower_hours_hour", "`hour` BETWEEN 0 AND 23");
+                        });
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.SocialGeneration", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("ByProton")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("by_proton");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasPrecision(12, 6)
+                        .HasColumnType("decimal(12,6)")
+                        .HasColumnName("cost_usd");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("int")
+                        .HasColumnName("duration_seconds");
+
+                    b.Property<string>("EndpointId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)")
+                        .HasColumnName("endpoint_id");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("error");
+
+                    b.Property<decimal>("EstimateUsd")
+                        .HasPrecision(12, 6)
+                        .HasColumnType("decimal(12,6)")
+                        .HasColumnName("estimate_usd");
+
+                    b.Property<string>("ExternalRequestId")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)")
+                        .HasColumnName("external_request_id");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("note");
+
+                    b.Property<long?>("PlanRunId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plan_run_id");
+
+                    b.Property<string>("Preset")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)")
+                        .HasColumnName("preset");
+
+                    b.Property<string>("Prompt")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("prompt");
+
+                    b.Property<long>("RequestedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("requested_by_id");
+
+                    b.Property<long?>("ResultAssetId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("result_asset_id");
+
+                    b.Property<long?>("SecondAssetId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("second_asset_id");
+
+                    b.Property<long>("SourceAssetId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_asset_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("SubmitKey")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("submit_key");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("submitted_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_social_generations");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_social_generations_created_at");
+
+                    b.HasIndex("PlanRunId")
+                        .HasDatabaseName("ix_social_generations_plan_run_id");
+
+                    b.HasIndex("RequestedById")
+                        .HasDatabaseName("ix_social_generations_requested_by_id");
+
+                    b.HasIndex("ResultAssetId")
+                        .HasDatabaseName("ix_social_generations_result_asset_id");
+
+                    b.HasIndex("SecondAssetId")
+                        .HasDatabaseName("ix_social_generations_second_asset_id");
+
+                    b.HasIndex("SourceAssetId")
+                        .HasDatabaseName("ix_social_generations_source_asset_id");
+
+                    b.HasIndex("SubmitKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_social_generations_submit_key");
+
+                    b.HasIndex("Status", "Id")
+                        .HasDatabaseName("ix_social_generations_status_id");
+
+                    b.ToTable("social_generations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_social_generations_duration", "`duration_seconds` IS NULL OR `duration_seconds` > 0");
+
+                            t.HasCheckConstraint("ck_social_generations_kind", "`kind` IN ('animate', 'transition', 'relight', 'stage')");
+
+                            t.HasCheckConstraint("ck_social_generations_money", "`estimate_usd` >= 0 AND `cost_usd` >= 0");
+
+                            t.HasCheckConstraint("ck_social_generations_status", "`status` IN ('queued', 'running', 'done', 'failed', 'refused')");
+                        });
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.SocialGenerationCap", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("AmountUsd")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)")
+                        .HasColumnName("amount_usd");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTime>("SetAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("set_at");
+
+                    b.Property<long>("SetById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("set_by_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_social_generation_caps");
+
+                    b.HasIndex("SetById")
+                        .HasDatabaseName("ix_social_generation_caps_set_by_id");
+
+                    b.HasIndex("Month", "Id")
+                        .HasDatabaseName("ix_social_generation_caps_month_id");
+
+                    b.ToTable("social_generation_caps", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_social_generation_caps_amount", "`amount_usd` >= 0");
                         });
                 });
 
@@ -9636,6 +10079,11 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasColumnType("datetime(3)")
                         .HasColumnName("finished_at");
 
+                    b.Property<decimal>("MediaLimitUsd")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)")
+                        .HasColumnName("media_limit_usd");
+
                     b.Property<DateTime?>("StartedAt")
                         .HasPrecision(3)
                         .HasColumnType("datetime(3)")
@@ -9662,6 +10110,8 @@ namespace ID_Indetails.api.Data.Migrations
 
                     b.ToTable("social_plan_runs", null, t =>
                         {
+                            t.HasCheckConstraint("ck_social_plan_runs_media_limit_non_negative", "`media_limit_usd` >= 0");
+
                             t.HasCheckConstraint("ck_social_plan_runs_period", "`date_to` >= `date_from`");
 
                             t.HasCheckConstraint("ck_social_plan_runs_status", "`status` IN ('queued', 'running', 'done', 'failed', 'stopped')");
@@ -9754,6 +10204,19 @@ namespace ID_Indetails.api.Data.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<bool?>("AiLabel")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("ai_label");
+
+                    b.Property<DateTime?>("AiLabelSetAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("ai_label_set_at");
+
+                    b.Property<long?>("AiLabelSetById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("ai_label_set_by_id");
+
                     b.Property<DateTime?>("ApprovedAt")
                         .HasPrecision(3)
                         .HasColumnType("datetime(3)")
@@ -9832,6 +10295,9 @@ namespace ID_Indetails.api.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_social_posts");
+
+                    b.HasIndex("AiLabelSetById")
+                        .HasDatabaseName("ix_social_posts_ai_label_set_by_id");
 
                     b.HasIndex("ApprovedById")
                         .HasDatabaseName("ix_social_posts_approved_by_id");
@@ -10135,6 +10601,63 @@ namespace ID_Indetails.api.Data.Migrations
                             t.HasCheckConstraint("ck_social_post_targets_placement", "`placement` IN ('feed', 'story', 'reel')");
 
                             t.HasCheckConstraint("ck_social_post_targets_status", "`status` IN ('pending', 'publishing', 'published', 'failed', 'unknown', 'missed')");
+                        });
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.SocialPrompt", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("created_by_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("text");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_social_prompts");
+
+                    b.HasIndex("CreatedById")
+                        .HasDatabaseName("ix_social_prompts_created_by_id");
+
+                    b.HasIndex("Kind", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_social_prompts_kind_name");
+
+                    b.ToTable("social_prompts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_social_prompts_kind", "`kind` IN ('animate', 'transition', 'relight', 'stage')");
                         });
                 });
 
@@ -10762,6 +11285,10 @@ namespace ID_Indetails.api.Data.Migrations
                     b.Property<bool>("ProtonReplySuggestions")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("proton_reply_suggestions");
+
+                    b.Property<bool>("ProtonSpeaksFirst")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("proton_speaks_first");
 
                     b.Property<string>("RoleCode")
                         .IsRequired()
@@ -13572,6 +14099,12 @@ namespace ID_Indetails.api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_project_meetings_domains_domain_code");
 
+                    b.HasOne("ID_Indetails.api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("NotesUpdatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_project_meetings_users_notes_updated_by_id");
+
                     b.HasOne("ID_Indetails.api.Models.Project", "Project")
                         .WithMany("Meetings")
                         .HasForeignKey("ProjectId")
@@ -13680,6 +14213,42 @@ namespace ID_Indetails.api.Data.Migrations
                     b.Navigation("AddedBy");
                 });
 
+            modelBuilder.Entity("ID_Indetails.api.Models.ProtonCommitment", b =>
+                {
+                    b.HasOne("ID_Indetails.api.Models.Client", "Client")
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_proton_commitments_clients_client_id");
+
+                    b.HasOne("ID_Indetails.api.Models.User", "Person")
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_proton_commitments_users_person_id");
+
+                    b.HasOne("ID_Indetails.api.Models.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_proton_commitments_projects_project_id");
+
+                    b.HasOne("ID_Indetails.api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_proton_commitments_users_user_id");
+
+                    b.Navigation("Client");
+
+                    b.Navigation("Person");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ID_Indetails.api.Models.ProtonMemory", b =>
                 {
                     b.HasOne("ID_Indetails.api.Models.User", "User")
@@ -13688,6 +14257,26 @@ namespace ID_Indetails.api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_proton_memories_users_user_id");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.ProtonOffer", b =>
+                {
+                    b.HasOne("ID_Indetails.api.Models.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_proton_offers_projects_project_id");
+
+                    b.HasOne("ID_Indetails.api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_proton_offers_users_user_id");
+
+                    b.Navigation("Project");
 
                     b.Navigation("User");
                 });
@@ -13901,6 +14490,27 @@ namespace ID_Indetails.api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("ID_Indetails.api.Models.SiteLogPhoto", b =>
+                {
+                    b.HasOne("ID_Indetails.api.Models.StoredFile", "File")
+                        .WithMany()
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_site_log_photos_files_file_id");
+
+                    b.HasOne("ID_Indetails.api.Models.SiteLog", "SiteLog")
+                        .WithMany("Photos")
+                        .HasForeignKey("SiteLogId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_site_log_photos_site_logs_site_log_id");
+
+                    b.Navigation("File");
+
+                    b.Navigation("SiteLog");
+                });
+
             modelBuilder.Entity("ID_Indetails.api.Models.SocialAccountBreakdown", b =>
                 {
                     b.HasOne("ID_Indetails.api.Models.SocialAccount", null)
@@ -14022,6 +14632,53 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasConstraintName("fk_social_follower_hours_social_accounts_account_id");
                 });
 
+            modelBuilder.Entity("ID_Indetails.api.Models.SocialGeneration", b =>
+                {
+                    b.HasOne("ID_Indetails.api.Models.SocialPlanRun", null)
+                        .WithMany()
+                        .HasForeignKey("PlanRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_social_generations_social_plan_runs_plan_run_id");
+
+                    b.HasOne("ID_Indetails.api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_social_generations_users_requested_by_id");
+
+                    b.HasOne("ID_Indetails.api.Models.SocialAsset", null)
+                        .WithMany()
+                        .HasForeignKey("ResultAssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_social_generations_social_assets_result_asset_id");
+
+                    b.HasOne("ID_Indetails.api.Models.SocialAsset", null)
+                        .WithMany()
+                        .HasForeignKey("SecondAssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_social_generations_social_assets_second_asset_id");
+
+                    b.HasOne("ID_Indetails.api.Models.SocialAsset", null)
+                        .WithMany()
+                        .HasForeignKey("SourceAssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_social_generations_social_assets_source_asset_id");
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.SocialGenerationCap", b =>
+                {
+                    b.HasOne("ID_Indetails.api.Models.User", "SetBy")
+                        .WithMany()
+                        .HasForeignKey("SetById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_social_generation_caps_users_set_by_id");
+
+                    b.Navigation("SetBy");
+                });
+
             modelBuilder.Entity("ID_Indetails.api.Models.SocialLead", b =>
                 {
                     b.HasOne("ID_Indetails.api.Models.SocialAdCampaign", "Campaign")
@@ -14074,6 +14731,12 @@ namespace ID_Indetails.api.Data.Migrations
 
             modelBuilder.Entity("ID_Indetails.api.Models.SocialPost", b =>
                 {
+                    b.HasOne("ID_Indetails.api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("AiLabelSetById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_social_posts_users_ai_label_set_by_id");
+
                     b.HasOne("ID_Indetails.api.Models.User", null)
                         .WithMany()
                         .HasForeignKey("ApprovedById")
@@ -14155,6 +14818,16 @@ namespace ID_Indetails.api.Data.Migrations
                     b.Navigation("Account");
 
                     b.Navigation("Post");
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.SocialPrompt", b =>
+                {
+                    b.HasOne("ID_Indetails.api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_social_prompts_users_created_by_id");
                 });
 
             modelBuilder.Entity("ID_Indetails.api.Models.SocialPublishedItem", b =>
@@ -14730,6 +15403,11 @@ namespace ID_Indetails.api.Data.Migrations
             modelBuilder.Entity("ID_Indetails.api.Models.SalaryAdvance", b =>
                 {
                     b.Navigation("Repayments");
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.SiteLog", b =>
+                {
+                    b.Navigation("Photos");
                 });
 
             modelBuilder.Entity("ID_Indetails.api.Models.SocialPlanRun", b =>

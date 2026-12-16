@@ -22,7 +22,8 @@ public sealed record CompanySettingsResponse(
     DateTime? UpdatedAt,
     bool ProtonReadsFiles,
     bool ProtonReplySuggestions,
-    BrandLookResponse Branding);
+    BrandLookResponse Branding,
+    bool VoiceTranscripts);
 
 /// <summary>The look of the app, from Company settings; the defaults are the app's own look.</summary>
 /// <param name="SignInPictureFileId">Shown beside the sign-in form (<c>GET /api/company/sign-in-picture</c>); null keeps the plain page.</param>

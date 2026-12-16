@@ -3,6 +3,7 @@ using System.Globalization;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Website;
+using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
@@ -17,7 +18,7 @@ namespace ID_Indetails.api.Proton.Actions;
  * Puts one of the company's projects on its public website in one card. Proton reads
  * the project, its files and above all its presentation PDF, then proposes the whole website project: its text, type,
  * place, concept and pictures taken from the project itself (its photo and the images among its files). Confirmed with
- * the title typed, it creates the website project linked to the project (so its status and year follow it), copies the
+ * the title shown on the card to check, it creates the website project linked to the project (so its status and year follow it), copies the
  * chosen pictures in, and publishes it. In the Website family, like the other website actions.
  */
 
@@ -74,7 +75,7 @@ public sealed record WebsiteFromDesignInput : ProtonActionInput
 
 /// <summary>
 /// Puts a project on the public website, filled from the project and its presentation file, with its pictures copied
-/// from the project. Confirmed with the title typed.
+/// from the project. Confirmed with the title shown on the card to check.
 /// </summary>
 public sealed class ProposeWebsiteFromDesignTool(
     IWebsiteProjectService website, IProjectService projects, IPortalContentService files, IFileService uploads) : ProtonActionTool<WebsiteFromDesignInput, WebsiteFromDesignArgs>
@@ -82,13 +83,12 @@ public sealed class ProposeWebsiteFromDesignTool(
     public const string ToolName = "propose_website_from_design";
 
     private const int MaxGallery = 8;
-    private const long MaxPictureBytes = 30 * 1024 * 1024;
 
     public override string Name => ToolName;
 
     public override string Description =>
         "Propose putting one of the company's projects (usually Design) on the public website, all at once: its text, " +
-        "type, place, concept and pictures from the project itself, published once the user types the title. First read " +
+        "type, place, concept and pictures from the project itself, published once the user checks the title on the card. First read " +
         "the project, list its files with get_project_files, and read its presentation PDF (usually titled presentation, " +
         "concept or booklet) with read_project_file to write the description and concept and find the type, place and " +
         "year. Pick the pictures among the project's image files (renders, photos): a strong exterior view for the page " +
@@ -111,26 +111,10 @@ public sealed class ProposeWebsiteFromDesignTool(
         }
 
         // the pictures: images among the project's own files, or its photo
-        var images = project.Domain == DomainCodes.Design
-            ? (await files.GetAsync(project.Id, cancellationToken)).Items.Where(i => !i.Removed && i.CanBeHero).ToDictionary(i => i.Id, i => i.Title)
-            : new Dictionary<long, string>();
-        WebsitePictureSource Source(long? itemId, string what)
-        {
-            if (itemId is { } id)
-            {
-                return images.TryGetValue(id, out var title)
-                    ? new WebsitePictureSource(id, title)
-                    : throw new ProtonToolInputException($"File {id} isn't one of {project.Title}'s pictures: use the item_id of a JPEG, PNG or WebP image from get_project_files.");
-            }
-
-            return project.PhotoFileId is not null
-                ? new WebsitePictureSource(null, "the project's photo")
-                : throw new ProtonToolInputException($"{project.Title} has no photo: choose the {what} among its image files (get_project_files).");
-        }
-
-        var card = Source(input.CardItemId, "card picture");
-        var page = Source(input.PageItemId, "page picture");
-        var gallery = (input.GalleryItemIds ?? []).Distinct().Take(MaxGallery).Select(id => Source(id, "gallery")).ToList();
+        var images = await WebsiteCopies.ImagesAsync(files, project, cancellationToken);
+        var card = WebsiteCopies.Source(project, images, input.CardItemId, "card picture");
+        var page = WebsiteCopies.Source(project, images, input.PageItemId, "page picture");
+        var gallery = (input.GalleryItemIds ?? []).Distinct().Take(MaxGallery).Select(id => WebsiteCopies.Source(project, images, id, "gallery")).ToList();
 
         var request = new WebsiteProjectRequest
         {
@@ -168,14 +152,14 @@ public sealed class ProposeWebsiteFromDesignTool(
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteFromDesignArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var project = await projects.GetAsync(args.ProjectId, cancellationToken);
-        var card = await CopyAsync(project.Id, project.PhotoFileId, args.Card, cancellationToken);
+        var card = await WebsiteCopies.CopyAsync(files, uploads, project, args.Card, cancellationToken);
         // its own copy even when it is the same picture: a file is attached to one thing only
-        var page = await CopyAsync(project.Id, project.PhotoFileId, args.Page, cancellationToken);
+        var page = await WebsiteCopies.CopyAsync(files, uploads, project, args.Page, cancellationToken);
         var created = await website.CreateAsync(args.Request with { ThumbnailFileId = card, HeroFileId = page }, cancellationToken);
 
         foreach (var picture in args.Gallery)
         {
-            var file = await CopyAsync(project.Id, project.PhotoFileId, picture, cancellationToken);
+            var file = await WebsiteCopies.CopyAsync(files, uploads, project, picture, cancellationToken);
             await website.AddImageAsync(created.Id, new WebsiteImageRequest { FileId = file, Alt = picture.Name }, cancellationToken);
         }
 
@@ -183,21 +167,52 @@ public sealed class ProposeWebsiteFromDesignTool(
         return new ProtonActionDone($"{shown} {created.Title} on the website, with {2 + args.Gallery.Count} pictures from the project.", "website_project", created.Id,
             [new ProtonRef(ProtonRefType.WebsiteProject, created.Id, created.Title, DomainCodes.Website)]);
     }
+}
+
+/// <summary>
+/// A company project's pictures as the website takes them: the images among its files (read with the same access as the
+/// file's link) or its photo, copied in as the user's own upload so the website's own checks (type, size, owner) apply.
+/// </summary>
+internal static class WebsiteCopies
+{
+    public const long MaxPictureBytes = 30 * 1024 * 1024;
+
+    /// <summary>The project's image files by item id: a Design project's files only, as the website takes them.</summary>
+    public static async Task<IReadOnlyDictionary<long, string>> ImagesAsync(IPortalContentService files, ProjectResponse project, CancellationToken cancellationToken)
+        => project.Domain == DomainCodes.Design
+            ? (await files.GetAsync(project.Id, cancellationToken)).Items.Where(i => !i.Removed && i.CanBeHero).ToDictionary(i => i.Id, i => i.Title)
+            : new Dictionary<long, string>();
+
+    /// <summary>One of <paramref name="images"/>, or the project's photo when no item is named.</summary>
+    public static WebsitePictureSource Source(ProjectResponse project, IReadOnlyDictionary<long, string> images, long? itemId, string what)
+    {
+        if (itemId is { } id)
+        {
+            return images.TryGetValue(id, out var title)
+                ? new WebsitePictureSource(id, title)
+                : throw new ProtonToolInputException($"File {id} isn't one of {project.Title}'s pictures: use the item_id of a JPEG, PNG or WebP image from get_project_files.");
+        }
+
+        return project.PhotoFileId is not null
+            ? new WebsitePictureSource(null, "the project's photo")
+            : throw new ProtonToolInputException($"{project.Title} has no photo: choose the {what} among its image files (get_project_files).");
+    }
 
     /// <summary>A copy of one of the project's pictures, uploaded as the user's own file so the website can take it.</summary>
-    private async Task<long> CopyAsync(long projectId, long? photoFileId, WebsitePictureSource source, CancellationToken cancellationToken)
+    public static async Task<long> CopyAsync(
+        IPortalContentService files, IFileService uploads, ProjectResponse project, WebsitePictureSource source, CancellationToken cancellationToken)
     {
         byte[] bytes;
         string name;
         if (source.ItemId is { } itemId)
         {
-            var file = await files.ReadAsync(projectId, itemId, MaxPictureBytes, cancellationToken);
+            var file = await files.ReadAsync(project.Id, itemId, MaxPictureBytes, cancellationToken);
             bytes = file.Data ?? throw new BusinessRuleException(ErrorCodes.FileTypeNotAllowed, $"{file.Title} is too large to copy to the website.");
             name = file.FileName;
         }
         else
         {
-            var photo = await uploads.OpenAsync(photoFileId ?? throw new NotFoundException("The project has no photo."), null, cancellationToken);
+            var photo = await uploads.OpenAsync(project.PhotoFileId ?? throw new NotFoundException("The project has no photo."), null, cancellationToken);
             await using var content = photo.Content;
             using var buffer = new MemoryStream();
             await content.CopyToAsync(buffer, cancellationToken);

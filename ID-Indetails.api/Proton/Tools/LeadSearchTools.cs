@@ -203,3 +203,72 @@ public sealed class GetLeadSearchesTool(ILeadSearchRunService runs, IClock clock
         r.Id, SocialWords.Of(r.Kind), r.LeadId, r.StartedBy?.Name, SocialWords.Of(r.Status), r.StopReason is { } stop ? SocialWords.Of(stop) : null,
         r.EstimateUsd, r.CapUsd, r.SpentUsd, r.Objectives, r.Results, r.Kept, r.Checked, r.Qualified, clock.Local(r.QueuedAt), clock.Local(r.FinishedAt));
 }
+
+public sealed record LeadSearchSetupInput
+{
+    [Description("Also the objectives that are switched off. Leave out for the active ones only.")]
+    public bool? IncludeInactive { get; init; }
+
+    [Description("Only the objectives of this market, by its code (such as LB).")]
+    public string? Market { get; init; }
+
+    [Description("Only the objectives whose code, city, category or brief holds these words.")]
+    public string? Search { get; init; }
+}
+
+public sealed record LeadMarketRow(string Code, string Name, IReadOnlyList<string> Languages);
+
+/// <param name="Window">signal (a plan or project being talked about) or tender (a published call).</param>
+/// <param name="Queries">The web searches it sends, as the setup page lists them.</param>
+/// <param name="NeedsReview">Its queries were changed by hand and are waiting for someone to check them.</param>
+public sealed record LeadObjectiveRow(
+    long Id, string Code, string Market, string Language, bool Dialect, string? City, string Category, string Window, string Intent, string Brief,
+    IReadOnlyList<string> Queries, bool Active, bool HighValue, bool NeedsReview);
+
+/// <param name="Description">The company as every search describes it.</param>
+/// <param name="PagesToCheck">How many pages a search reads at most.</param>
+/// <param name="CanEdit">This user may change the setup, on its page.</param>
+/// <param name="Objectives">How many objectives there are in all.</param>
+/// <param name="Matching">How many match what was asked; at most the first 20 of them are in <paramref name="Shown"/>.</param>
+public sealed record LeadSearchSetup(
+    string Description, IReadOnlyList<string> Services, IReadOnlyList<string> ProjectTypes, IReadOnlyList<LeadMarketRow> Markets,
+    IReadOnlyList<string> IdealClients, IReadOnlyList<string> Exclusions, IReadOnlyList<string> Signals, int PagesToCheck, string Updated,
+    string? UpdatedBy, bool CanEdit, int Objectives, int Matching, IReadOnlyList<LeadObjectiveRow> Shown);
+
+/// <summary>Lead Search's setup as its page shows it: the profile every search is given and the objectives. No provider key is part of it.</summary>
+public sealed class GetLeadSearchSetupTool(ILeadSearchSetupService setup, IClock clock) : ProtonTool<LeadSearchSetupInput>
+{
+    public override string Name => "get_lead_search_setup";
+
+    public override string Description =>
+        "Lead Search's setup (the Leads area's Setup page): the company profile every search is given (its description, " +
+        "services, project types, markets with their languages, ideal clients, exclusions, signals and how many pages a search " +
+        "reads) and its objectives: each one's code, market, language, city, category, window, intent, brief and web queries, " +
+        "and whether it is active, at most 20 at a time (narrow them by market or words). Proton never changes them: that is " +
+        "done on the page.";
+
+    private const int MaxShown = 20;
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<LeadSearchSetupController>(nameof(LeadSearchSetupController.GetSettings));
+
+    public override string? OnlyInDomain => DomainCodes.Leads;
+
+    protected override async Task<ProtonToolOutput> RunAsync(LeadSearchSetupInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var s = await setup.GetSettingsAsync(cancellationToken);
+        var objectives = (await setup.ListObjectivesAsync(cancellationToken)).Items;
+        var words = input.Search?.Trim();
+        var matching = objectives
+            .Where(o => o.Active || input.IncludeInactive == true)
+            .Where(o => string.IsNullOrWhiteSpace(input.Market) || string.Equals(o.Market, input.Market.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Where(o => string.IsNullOrEmpty(words) || new[] { o.Code, o.City, o.Category, o.Brief }.Any(t => t?.Contains(words, StringComparison.OrdinalIgnoreCase) == true))
+            .ToList();
+        var shown = matching.Take(MaxShown).Select(o => new LeadObjectiveRow(
+            o.Id, o.Code, o.Market, o.Language, o.Dialect, o.City, o.Category, SocialWords.Of(o.Window), SocialWords.Of(o.Intent), o.Brief,
+            o.Queries, o.Active, o.HighValue, o.NeedsReview)).ToList();
+        return new ProtonToolOutput(new LeadSearchSetup(
+            s.Description, s.Services, s.ProjectTypes, s.Markets.Select(m => new LeadMarketRow(m.Code, m.Name, m.Languages)).ToList(),
+            s.IdealClients, s.Exclusions, s.Signals, s.PagesToCheck, clock.Local(s.UpdatedAt), s.UpdatedBy?.Name, s.CanEdit,
+            objectives.Count, matching.Count, shown), []);
+    }
+}

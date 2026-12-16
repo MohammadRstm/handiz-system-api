@@ -107,6 +107,7 @@ public static class PermissionExplanations
         [PermissionCodes.SocialAnalyticsView] = "See how the company's social media does: each account's followers and how they move, and each published post's reach, views, likes, comments, shares and saves, as Facebook and Instagram report them. It changes nothing.",
         [PermissionCodes.SocialAdsManage] = "Spend the company's money on Facebook and Instagram ads: boost a published post with a budget and an audience, pause, start again or stop an ad, and set the caps on what one boost and one month may spend. Also see every ad's spend and results. Ad spend is a company expense.",
         [PermissionCodes.SocialEnquiriesView] = "See the name, email, phone and message of everyone who wrote through the website's contact form, with the link they arrived by, and mark each as contacted, a new client or not interested.",
+        [PermissionCodes.HiggsfieldBudgetManage] = "See what Higgsfield, which makes videos and pictures for social posts, spends each month: by kind, by person, by Proton and by Plan with Proton runs. Set the monthly cap that every new job is held to. Making media itself needs \"Add media to the social media library\".",
         [PermissionCodes.SocialLeadsView] = "See the name, phone, email and answers of everyone who filled in one of the company's ad forms, and mark each as contacted, a new client or not interested.",
         [PermissionCodes.SocialPublish] = "Approve drafts, schedule posts and publish them on the company's Facebook Page and Instagram account, where everyone can see them. Also check the connection to the platforms and change how long media is kept.",
 
@@ -120,5 +121,6 @@ public static class PermissionExplanations
         // Proton
         [PermissionCodes.ProtonUse] = "Ask Proton about the company and have it prepare changes. It sees only what this person could see in Hourline themselves, and changes nothing until they confirm.",
         [PermissionCodes.ProtonBudgetManage] = "See what Proton costs and who uses it, and top up its monthly budget.",
+        [PermissionCodes.ProtonMemoryUse] = "Proton keeps a small memory file about this person: notes it takes by itself from what they tell it, read in their later chats. It says so each time it saves one, and they can read and delete them.",
     };
 }

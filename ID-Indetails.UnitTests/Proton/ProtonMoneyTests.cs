@@ -112,26 +112,58 @@ public class ProtonMoneyTests
 
     [Fact]
     public void Typed_amounts_are_read_as_people_write_them()
-        => MoneyText.TypedFigures("Karim paid $1,500 and 2.5k, rent is 4.5m LBP, markup 15%, 2 million later; 10 months on, 320.5 more")
+        => MoneyText.FiguresIn("Karim paid $1,500 and 2.5k, rent is 4.5m LBP, markup 15%, 2 million later; 10 months on, 320.5 more")
             .ShouldBe([1500m, 2500m, 4_500_000m, 15m, 2_000_000m, 10m, 320.5m]);
 
     /// <summary>
-    /// Typing the card's amount only proves it was read: an amount the model took from an invoice or a note, or worked
-    /// out, never reaches a card.
+    /// Agreeing to the card's amount only proves it was read: an amount the model took from an invoice or a note, or
+    /// worked out, never reaches a card.
     /// </summary>
     [Fact]
-    public void A_money_card_takes_only_amounts_the_user_typed()
+    public void A_money_card_takes_only_amounts_the_user_gave()
     {
-        var context = new ProtonToolContext(
+        var context = Context(ProtonTurnOrigin.Typed, "Record Karim's payment of 4,000 for the kitchen invoice");
+
+        Should.NotThrow(() => MoneyText.RequireGiven(context, 4000m, null));
+        Should.Throw<ProtonToolInputException>(() => MoneyText.RequireGiven(context, 12000m)).Message.ShouldContain("didn't give 12000");
+        context.ReadBack.ShouldBeFalse();
+
+        // a button's text is the app's, never the user's: nothing in it is an amount they gave
+        var tapped = Context(ProtonTurnOrigin.Choice, "Record Karim's payment of 4,000 for the kitchen invoice");
+        Should.NotThrow(() => MoneyText.RequireGiven(tapped, 4000m));
+        Should.Throw<ProtonToolInputException>(() => MoneyText.RequireGiven(tapped, 12000m));
+    }
+
+    /// <summary>
+    /// A transcript writes numbers its own way ("four thousand"), so a spoken amount that isn't in it as digits still
+    /// reaches a card. The card is then read back and never runs at once, and the amount is named as only heard.
+    /// </summary>
+    [Fact]
+    public void A_spoken_amount_reaches_the_card_and_is_read_back()
+    {
+        var context = Context(ProtonTurnOrigin.Spoken, "Record Karim's payment of four thousand for the kitchen invoice");
+
+        Should.NotThrow(() => MoneyText.RequireGiven(context, 4000m));
+        context.ReadBack.ShouldBeTrue();
+        context.Heard.ShouldBe(["4000"]);
+
+        // each call starts clean, and an amount the transcript does hold is read back without being doubted
+        context.BeginCall();
+        context.ReadBack.ShouldBeFalse();
+        context.Heard.ShouldBeEmpty();
+        context.UserWords = "Record Karim's payment of 4,000";
+        Should.NotThrow(() => MoneyText.RequireGiven(context, 4000m));
+        context.ReadBack.ShouldBeTrue();
+        context.Heard.ShouldBeEmpty();
+    }
+
+    private static ProtonToolContext Context(ProtonTurnOrigin turn, string words)
+        => new(
             new ClaimsPrincipal(), new UserAccess(1, RoleCodes.SuperAdmin, null, [], false, DomainCodes.All),
             Mock.Of<IAuthorizationService>(), Mock.Of<IServiceProvider>(), DateOnly.FromDateTime(Now), DayOfWeek.Monday)
         {
-            TypedText = "Record Karim's payment of 4,000 for the kitchen invoice",
+            Turn = turn, UserWords = words,
         };
-
-        Should.NotThrow(() => MoneyText.RequireTyped(context, 4000m, null));
-        Should.Throw<ProtonToolInputException>(() => MoneyText.RequireTyped(context, 12000m)).Message.ShouldContain("didn't give 12000");
-    }
 
     [Fact]
     public void An_unconverted_cost_says_its_currency_and_source()

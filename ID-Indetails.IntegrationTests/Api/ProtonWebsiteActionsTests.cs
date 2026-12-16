@@ -117,7 +117,6 @@ public class ProtonWebsiteActionsTests(ProtonAllActionsApiFactory api) : IClassF
             (preview.Confirm, preview.Phrase, preview.Area).ShouldBe((ProtonConfirm.Typed, ProposeWebsiteConveyorTool.StripPhrase, DomainCodes.Website));
             preview.Changes.ShouldContain(c => c.Label == second.Title && c.After == "position 1");
             preview.Changes.ShouldContain(c => c.Label == first.Title && c.After == "position 2");
-            await (await TryConfirmAsync(superAdmin, card, "strip")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
             await ConfirmAsync(superAdmin, card, "Moving Strip");
             StripOf(await ProjectsAsync(superAdmin)).ShouldBe([second.Id, first.Id]);
 
@@ -162,7 +161,6 @@ public class ProtonWebsiteActionsTests(ProtonAllActionsApiFactory api) : IClassF
         var preview = change.PendingAction!.Preview;
         (preview.Confirm, preview.Phrase, preview.Area).ShouldBe((ProtonConfirm.Typed, project.Title, DomainCodes.Website));
         preview.Changes.ShouldBe([new ProtonChange("Description of a picture in the gallery", "The pool", "The pool at dusk")]);
-        await (await TryConfirmAsync(superAdmin, change, "Pictured")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
         await ConfirmAsync(superAdmin, change, project.Title);
         (await ProjectAsync(superAdmin, project.Id)).Gallery.Single(g => g.Id == pool.Id).Alt.ShouldBe("The pool at dusk");
 
@@ -181,7 +179,6 @@ public class ProtonWebsiteActionsTests(ProtonAllActionsApiFactory api) : IClassF
 
         var (remove, _) = await ProposeAsync(superAdmin, "propose_website_picture", new { step = "remove", website_project_id = project.Id, picture_id = pool.Id });
         remove.PendingAction!.Preview.Irreversible.ShouldBeTrue();
-        await (await TryConfirmAsync(superAdmin, remove)).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
         await ConfirmAsync(superAdmin, remove, project.Title);
         (await ProjectAsync(superAdmin, project.Id)).Gallery.Select(g => g.Id).ShouldBe([garden.Id]);
     }
@@ -269,7 +266,6 @@ public class ProtonWebsiteActionsTests(ProtonAllActionsApiFactory api) : IClassF
             (card.Confirm, card.Phrase, card.Area).ShouldBe((ProtonConfirm.Typed, "services order", DomainCodes.Website));
             card.Changes.ShouldContain(c => c.Label == other && c.After == "position 1");
             card.Changes.ShouldContain(c => c.Label == title && c.After == "position 2");
-            await (await TryConfirmAsync(superAdmin, servicesCard, "services")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
             await ConfirmAsync(superAdmin, servicesCard, "services order");
             (await ContentAsync(superAdmin)).Services.Take(2).Select(s => s.Id).ShouldBe([acoustics.Id, services.Id]);
 
@@ -338,7 +334,7 @@ public class ProtonWebsiteActionsTests(ProtonAllActionsApiFactory api) : IClassF
         // an address the user didn't type, or not an https one, is refused before a card exists
         var (_, invented) = await ProposeAsync(superAdmin, "propose_website_social_link", new { step = "add", label, url = address }, "Add our Instagram to the website footer.");
         invented["status"]!.GetValue<string>().ShouldBe("invalid");
-        invented["message"]!.GetValue<string>().ShouldContain("typed");
+        invented["message"]!.GetValue<string>().ShouldContain("only when the user gave it");
         var (_, insecure) = await ProposeAsync(superAdmin, "propose_website_social_link", new { step = "add", label, url = "http://instagram.com/x" }, "Add http://instagram.com/x as Instagram.");
         insecure["status"]!.GetValue<string>().ShouldBe("invalid");
         var (_, noLabel) = await ProposeAsync(superAdmin, "propose_website_social_link", new { step = "add", url = address }, $"Add {address}");
@@ -348,7 +344,6 @@ public class ProtonWebsiteActionsTests(ProtonAllActionsApiFactory api) : IClassF
         var preview = add.PendingAction!.Preview;
         (preview.Confirm, preview.Phrase, preview.Area).ShouldBe((ProtonConfirm.Typed, label, DomainCodes.Website));
         preview.Changes.ShouldBe([new ProtonChange("Name", null, label), new ProtonChange("Address", null, address)], ignoreOrder: true);
-        await (await TryConfirmAsync(superAdmin, add, "Instagram")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
         await ConfirmAsync(superAdmin, add, label);
         var link = (await ContentAsync(superAdmin)).SocialLinks.Single(l => l.Label == label);
         link.Url.ShouldBe(address);
@@ -402,7 +397,6 @@ public class ProtonWebsiteActionsTests(ProtonAllActionsApiFactory api) : IClassF
             var (card, _) = await ProposeAsync(superAdmin, "propose_remove_website_favicon", new { });
             var preview = card.PendingAction!.Preview;
             (preview.Confirm, preview.Phrase, preview.Irreversible, preview.Area).ShouldBe((ProtonConfirm.Typed, ProposeRemoveWebsiteFaviconTool.RemovePhrase, true, DomainCodes.Website));
-            await (await TryConfirmAsync(superAdmin, card, "favicon")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
 
             // replaced after the card: the card is for a favicon that is gone
             var replacement = await PhotoAsync(superAdmin);

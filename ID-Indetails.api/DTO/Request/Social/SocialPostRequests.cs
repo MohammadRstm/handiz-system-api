@@ -129,6 +129,13 @@ public sealed record ResolveSocialTargetRequest
     public bool Published { get; init; }
 }
 
+/// <summary>Whether Instagram is told a post was made with AI.</summary>
+public sealed record SetSocialAiLabelRequest
+{
+    /// <summary>True or false is the person's choice; null leaves it to Hourline again (on whenever a picture was made with Higgsfield).</summary>
+    public bool? On { get; init; }
+}
+
 /// <summary>Sends a post for approval, with the time its writer would like it to go out, if any.</summary>
 public sealed record SubmitSocialPostRequest
 {

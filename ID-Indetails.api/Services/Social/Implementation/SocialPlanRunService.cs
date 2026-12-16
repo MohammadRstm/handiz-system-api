@@ -28,6 +28,8 @@ public sealed class SocialPlanRunService(
     ISocialPlanRunRepository runs,
     ISocialCampaignRepository campaigns,
     ISocialPostRepository posts,
+    ISocialGenerationService generations,
+    ISocialGenerationRepository generationRows,
     ProtonUsageService usage,
     IPermissionService permissions,
     ICurrentUser currentUser,
@@ -43,6 +45,7 @@ public sealed class SocialPlanRunService(
     public async Task<SocialPlanEstimateResponse> EstimateAsync(SocialPlanEstimateQuery query, CancellationToken cancellationToken = default)
     {
         var count = query.CampaignIds.Length;
+        var questions = count * SocialPlanRules.QuestionsPerCampaign(query.WithMedia);
         var mine = await usage.MineAsync(currentUser.Id, cancellationToken);
         decimal? usd = null;
         var basedOn = 0;
@@ -51,10 +54,11 @@ public sealed class SocialPlanRunService(
             var settings = options.Value.SocialPlanning;
             var estimate = SocialPlanRules.EstimateOf(
                 await runs.RecentCampaignCostsAsync(settings.EstimateFromLast, cancellationToken), count, settings.FallbackRunsNeeded, settings.FallbackUsdPerCampaign);
-            (usd, basedOn) = (estimate.Usd, estimate.BasedOnRuns);
+            // the median is of whole campaigns; the media question is about as large as the plan's
+            (usd, basedOn) = (estimate.Usd * SocialPlanRules.QuestionsPerCampaign(query.WithMedia), estimate.BasedOnRuns);
         }
 
-        return new SocialPlanEstimateResponse(count, count, mine.QuestionsRemaining, usd, basedOn);
+        return new SocialPlanEstimateResponse(count, questions, mine.QuestionsRemaining, usd, basedOn, await generations.MonthLeftUsdAsync(cancellationToken));
     }
 
     public async Task<SocialPlanRunResponse> StartAsync(StartSocialPlanRunRequest request, CancellationToken cancellationToken = default)
@@ -71,13 +75,21 @@ public sealed class SocialPlanRunService(
             throw new BusinessRuleException(ErrorCodes.ProtonActionsOff, "Proton can't schedule social media posts now: it is switched off.");
         }
 
-        // what a question checks (Proton on, the budget, the allowance), then room for one question per campaign
+        var withMedia = request.MediaLimitUsd > 0;
+        if (withMedia)
+        {
+            await CheckMediaLimitAsync(request.MediaLimitUsd, cancellationToken);
+        }
+
+        // what a question checks (Proton on, the budget, the allowance), then room for each campaign's questions
         var mine = await usage.EnsureCanAskAsync(userId, cancellationToken);
-        if (mine.QuestionsRemaining < request.CampaignIds.Count)
+        var perCampaign = SocialPlanRules.QuestionsPerCampaign(withMedia);
+        if (mine.QuestionsRemaining < request.CampaignIds.Count * perCampaign)
         {
             throw new BusinessRuleException(
                 ErrorCodes.ProtonAllowanceUsed,
-                $"Each campaign takes one of your Proton questions, and you have {mine.QuestionsRemaining} left this month. Choose fewer campaigns.");
+                (perCampaign == 1 ? "Each campaign takes one of your Proton questions" : "With money for media, each campaign takes two of your Proton questions")
+                + $", and you have {mine.QuestionsRemaining} left this month. Choose fewer campaigns.");
         }
 
         long id;
@@ -94,6 +106,7 @@ public sealed class SocialPlanRunService(
                 StartedById = userId,
                 DateFrom = request.From,
                 DateTo = request.To,
+                MediaLimitUsd = request.MediaLimitUsd,
                 Status = SocialPlanRunStatus.Queued,
                 CreatedAt = clock.UtcNow,
                 Campaigns = request.CampaignIds
@@ -145,6 +158,20 @@ public sealed class SocialPlanRunService(
         return await GetAsync(id, cancellationToken);
     }
 
+    /// <summary>Money for media needs Higgsfield set up, and no more than what is left of the month's cap.</summary>
+    private async Task CheckMediaLimitAsync(decimal limitUsd, CancellationToken cancellationToken)
+    {
+        var left = await generations.MonthLeftUsdAsync(cancellationToken)
+                   ?? throw new ServiceUnavailableException(
+                       ErrorCodes.SocialGenerationUnavailable, "Making media with Higgsfield isn't set up here, so a plan can't be given money for it.");
+        if (limitUsd > left)
+        {
+            throw new RequestValidationException(
+                ErrorCodes.ValidationFailed, "mediaLimitUsd",
+                string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Only {left:0.00} USD of this month's Higgsfield cap is left."));
+        }
+    }
+
     private async Task<bool> SeesMoneyAsync(CancellationToken cancellationToken)
         => (await permissions.GetAccessAsync(currentUser.Id, cancellationToken)).Has(PermissionCodes.ProtonBudgetManage);
 
@@ -164,6 +191,8 @@ public sealed class SocialPlanRunService(
             run.FinishedAt,
             run.Campaigns.Sum(c => c.PostsScheduled),
             seesMoney ? Math.Round(run.CostUsd, 4) : null,
+            run.MediaLimitUsd,
+            run.MediaLimitUsd > 0 ? Math.Round(await generationRows.UsedByPlanRunAsync(run.Id, cancellationToken), 4) : 0,
             run.Campaigns.OrderBy(c => c.Position)
                 .Select(c => new SocialPlanRunCampaignResponse(
                     c.CampaignId, names.GetValueOrDefault(c.CampaignId) ?? string.Empty, c.Status, c.PostsScheduled, c.Error, c.Summary))

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Notifications;
+using ID_Indetails.api.DTO.Response.Notifications;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Messaging.Abstraction;
 using ID_Indetails.api.Services.Notifications.Abstraction;
@@ -117,14 +118,28 @@ public sealed record NotificationsInput
 /// <param name="Id">What propose_mark_notifications_read takes.</param>
 /// <param name="What">The kind of notification in words ("requirement assigned").</param>
 /// <param name="BlockedChangeId">On a "change blocked" or "log department blocked" notification: the refused change waiting for a decision (propose_blocked_change).</param>
-public sealed record NotificationRow(long Id, string What, string? From, ProtonNamed? Project, int Count, string When, bool Read, long? BlockedChangeId = null);
+/// <param name="Subject">What it is about besides its project ("invoice", "payment", "boq", "time_off", "client"...), with its id in <paramref name="SubjectId"/>. Never pay: a salary advance or a held pay change has none.</param>
+public sealed record NotificationRow(
+    long Id, string What, string? From, ProtonNamed? Project, int Count, string When, bool Read, long? BlockedChangeId = null,
+    string? Subject = null, long? SubjectId = null);
 
 /// <summary>The user's own notifications, newest first: what happened, who did it, and on which project.</summary>
 public sealed class GetMyNotificationsTool(INotificationService notifications, IClock clock) : ProtonTool<NotificationsInput>
 {
     public override string Name => "get_my_notifications";
 
-    public override string Description => "The user's own notifications, newest first: what happened, who did it, on which project, and when.";
+    public override string Description => "The user's own notifications, newest first: what happened, who did it, on which project, what " +
+        "it is about, and when. open_page notifications with notification_id opens what one is about, as clicking it would.";
+
+    /// <summary>
+    /// Subjects Proton is never given: pay (a salary advance, a held pay change) and the blocked changes, which come as
+    /// <see cref="NotificationRow.BlockedChangeId"/> only on the kinds Proton may decide.
+    /// </summary>
+    private static readonly HashSet<string> HiddenSubjects = ["salary_advance", "blocked_change"];
+
+    private static bool ShowsSubject(NotificationResponse n) =>
+        n.SubjectType is { } subject && !HiddenSubjects.Contains(subject)
+        && !n.Kind.StartsWith("salary_advance", StringComparison.Ordinal) && n.Kind is not (NotificationKinds.PayChangeHeld or NotificationKinds.PayChanged);
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationsController>(nameof(NotificationsController.List));
 
@@ -140,7 +155,9 @@ public sealed class GetMyNotificationsTool(INotificationService notifications, I
                 n.Count,
                 clock.Local(n.CreatedAt),
                 n.ReadAt is not null,
-                n.Kind is NotificationKinds.ChangeBlocked or NotificationKinds.LogDepartmentBlocked && n.SubjectType == "blocked_change" ? n.SubjectId : null))
+                n.Kind is NotificationKinds.ChangeBlocked or NotificationKinds.LogDepartmentBlocked && n.SubjectType == "blocked_change" ? n.SubjectId : null,
+                ShowsSubject(n) ? n.SubjectType : null,
+                ShowsSubject(n) ? n.SubjectId : null))
             .ToList();
         var refs = page.Items.Where(n => n.Project is not null)
             .Select(n => new ProtonRef(ProtonRefType.Project, n.Project!.Id, n.Project.Title, n.Project.Domain))

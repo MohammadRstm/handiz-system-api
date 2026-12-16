@@ -30,6 +30,12 @@ public sealed record ProtonEndpoint(string Name, IReadOnlyList<string> Policies,
         "Company.GetSettings", "DomainSettings.Get",
         // the company holidays: every signed-in staff member reads them
         "Holidays.List",
+        // who is off and until when, for the Off flags: every signed-in person reads it, never whether it is paid nor why
+        "TimeOff.Away",
+        // the company's working week, its project types and the reopened months: every signed-in person reads them
+        "Company.GetWorkingTime", "ProjectTypes.List", "ReopenedMonths.Open",
+        // a business's expense categories, as its expense forms list them: its service answers 404 for a business the user can't see
+        "ExpenseCategories.List",
         // the person's own saved card order for a dashboard
         "BoardLayouts.Get",
         // the person's own phones and push settings: their service reads only the caller's
@@ -55,7 +61,7 @@ public sealed record ProtonEndpoint(string Name, IReadOnlyList<string> Policies,
         "ProjectPortalDiscussion.Send", "ProjectPortalDiscussion.Comment", "ProjectPortalDiscussion.EditMessage",
         "ProjectPortalDiscussion.EditComment", "ProjectPortalDiscussion.DeleteMessage", "ProjectPortalDiscussion.DeleteComment",
         "ProjectPortalDiscussion.Read",
-        "Profile.RemovePhoto", "Profile.SetProtonSuggestions", "Devices.Delete", "NotificationSettings.Save",
+        "Profile.RemovePhoto", "Profile.SetProtonSuggestions", "Profile.SetProtonOffers", "Devices.Delete", "NotificationSettings.Save",
     };
 
     /// <summary>A write endpoint from <see cref="RuleBasedWrites"/>: its service decides who it may reach.</summary>
@@ -86,7 +92,8 @@ public sealed record ProtonEndpoint(string Name, IReadOnlyList<string> Policies,
 
     private static ProtonEndpoint Build<TController>(string action, bool writes) where TController : ControllerBase
     {
-        var methods = typeof(TController).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+        // the controller's own actions: ControllerBase's helpers share some of their names (Content, File)
+        var methods = typeof(TController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.Name == action)
             .ToList();
         if (methods.Count != 1)

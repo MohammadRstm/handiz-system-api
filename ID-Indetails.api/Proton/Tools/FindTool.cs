@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Clients;
@@ -8,6 +9,7 @@ using ID_Indetails.api.Services.Clients.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 using ID_Indetails.api.Services.Website.Abstraction;
+using ID_Indetails.api.Validators.Employees;
 
 namespace ID_Indetails.api.Proton.Tools;
 
@@ -22,16 +24,27 @@ public sealed record FindInput
 
 public sealed record FoundRecord(ProtonRefType Type, long Id, string Name, string? Domain, string? Detail);
 
-public sealed record FindResult(IReadOnlyList<FoundRecord> Matches, IReadOnlyList<ProtonRefType> NotAllowed);
+/// <param name="Closest">
+/// Only when nothing matched: records whose names are spelled or sound nearly like what was asked for. Guesses, kept
+/// apart from <paramref name="Matches"/>.
+/// </param>
+public sealed record FindResult(IReadOnlyList<FoundRecord> Matches, IReadOnlyList<ProtonRefType> NotAllowed, IReadOnlyList<FoundRecord>? Closest = null);
 
 /// <summary>
 /// Turns a name into ids through the same list endpoints the app's search boxes use. Filler words are dropped, and
-/// when the whole phrase matches nothing each significant word is tried on its own.
+/// when the whole phrase matches nothing each significant word is tried on its own. When that finds nothing either, the
+/// names the user can see are compared with what was asked for (<see cref="ProtonNameMatch"/>): a name typed or heard
+/// wrong still leads to its record, offered as a guess.
 /// </summary>
 public sealed class FindTool(IProjectService projects, IClientService clients, IEmployeeService employees, IWebsiteProjectService websiteProjects)
     : ProtonTool<FindInput>
 {
     private const int PerType = 8;
+
+    /// <summary>How many names of a kind are compared when nothing matched: the first pages of its list.</summary>
+    private const int ComparedPerType = 300;
+
+    private const int ClosestShown = 3;
 
     private static readonly HashSet<string> Filler = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -53,7 +66,9 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
         "Find projects (by name or by code: ID26Q4001-VK, ID26Q4001 or VK), clients or people by name and get their ids, " +
         "or a project on the company's website (type " +
         "website_project). Use it before any other tool whenever the user names something. Several matches: ask the " +
-        "user which one. No match: say so.";
+        "user which one. No match: `closest` may hold records whose names are spelled or sound nearly the same (a name " +
+        "typed or heard wrong). When one of them is plainly what the user meant, go on with it and say which you took " +
+        "it for; when it isn't plain, ask. Nothing close either: say so.";
 
     public override ProtonEndpoint Endpoint => ProjectList;
 
@@ -73,6 +88,7 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
         var types = (input.Types is { Count: > 0 } ? input.Types.Distinct() : ByDefault).Where(t => t != ProtonRefType.Team);
         var matches = new List<FoundRecord>();
         var notAllowed = new List<ProtonRefType>();
+        var searched = new List<ProtonRefType>();
         foreach (var type in types)
         {
             if (!await context.CanCallAsync(EndpointOf(type)))
@@ -93,9 +109,17 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
             }
 
             matches.AddRange(found);
+            searched.Add(type);
         }
 
         var phrase = string.Join(' ', words);
+        if (matches.Count == 0)
+        {
+            var close = await ClosestAsync(searched, phrase, context, cancellationToken);
+            // guesses name no record: no links under the answer until the user or a card settles which one
+            return new ProtonToolOutput(new FindResult([], notAllowed, close.Count > 0 ? close : null), []);
+        }
+
         var ranked = matches
             .DistinctBy(m => (m.Type, m.Id))
             .OrderBy(m => Rank(m.Name, phrase))
@@ -104,6 +128,27 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
         return new ProtonToolOutput(
             new FindResult(ranked, notAllowed),
             ranked.Select(m => new ProtonRef(m.Type, m.Id, m.Name, m.Domain)).ToList());
+    }
+
+    /// <summary>The names nearest to what was asked for, among the records of each kind the caller can list.</summary>
+    private async Task<IReadOnlyList<FoundRecord>> ClosestAsync(
+        IReadOnlyList<ProtonRefType> types, string phrase, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var all = new List<FoundRecord>();
+        foreach (var type in types)
+        {
+            for (var page = 1; all.Count(r => r.Type == type) < ComparedPerType; page++)
+            {
+                var rows = await SearchAsync(type, null, context, cancellationToken, page, EmployeeListQueryValidator.MaxPageSize);
+                all.AddRange(rows);
+                if (rows.Count < EmployeeListQueryValidator.MaxPageSize || type == ProtonRefType.WebsiteProject)
+                {
+                    break;
+                }
+            }
+        }
+
+        return ProtonNameMatch.Closest(phrase, all, r => r.Name, ClosestShown);
     }
 
     private static ProtonEndpoint EndpointOf(ProtonRefType type) => type switch
@@ -121,25 +166,25 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
             : 3;
 
     private async Task<List<FoundRecord>> SearchAsync(
-        ProtonRefType type, string search, ProtonToolContext context, CancellationToken cancellationToken)
+        ProtonRefType type, string? search, ProtonToolContext context, CancellationToken cancellationToken, int page = 1, int pageSize = PerType)
     {
         switch (type)
         {
             case ProtonRefType.Project:
             {
-                var query = new ProjectListQuery { Search = search, PageSize = PerType };
+                var query = new ProjectListQuery { Search = search, Page = page, PageSize = pageSize };
                 await context.ValidateAsync(query, cancellationToken);
-                var page = await projects.ListAsync(query, cancellationToken);
-                return page.Items
+                var found = await projects.ListAsync(query, cancellationToken);
+                return found.Items
                     .Select(p => new FoundRecord(type, p.Id, p.Title, p.Domain, $"{p.Code}, {p.Status}, client: {p.Client?.DisplayName ?? "internal"}"))
                     .ToList();
             }
             case ProtonRefType.Client:
             {
-                var query = new ClientListQuery { Search = search, IncludeArchived = true, PageSize = PerType };
+                var query = new ClientListQuery { Search = search, IncludeArchived = true, Page = page, PageSize = pageSize };
                 await context.ValidateAsync(query, cancellationToken);
-                var page = await clients.ListAsync(query, cancellationToken);
-                return page.Items
+                var found = await clients.ListAsync(query, cancellationToken);
+                return found.Items
                     .Select(c => new FoundRecord(type, c.Id, c.DisplayName, c.Domain, c.IsArchived ? "archived" : $"{c.ProjectCount} projects"))
                     .ToList();
             }
@@ -148,17 +193,17 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
                 // the website's projects are few: the list is read whole and matched here, as its page does
                 var list = await websiteProjects.ListAsync(cancellationToken);
                 return list.Projects
-                    .Where(p => p.Title.Contains(search, StringComparison.OrdinalIgnoreCase))
-                    .Take(PerType)
+                    .Where(p => search is null || p.Title.Contains(search, StringComparison.OrdinalIgnoreCase))
+                    .Take(search is null ? ComparedPerType : PerType)
                     .Select(p => new FoundRecord(type, p.Id, p.Title, DomainCodes.Website, p.Published ? "website project, published" : "website project, draft"))
                     .ToList();
             }
             default:
             {
-                var query = new EmployeeListQuery { Search = search, PageSize = PerType };
+                var query = new EmployeeListQuery { Search = search, Page = page, PageSize = pageSize };
                 await context.ValidateAsync(query, cancellationToken);
-                var page = await employees.ListAsync(query, cancellationToken);
-                return page.Items
+                var found = await employees.ListAsync(query, cancellationToken);
+                return found.Items
                     .Select(e => new FoundRecord(type, e.Id, $"{e.FirstName} {e.LastName}".Trim(), e.Domain, $"{e.Role}, {e.Position ?? "no position"}"))
                     .ToList();
             }

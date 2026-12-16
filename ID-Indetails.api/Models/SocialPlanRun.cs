@@ -21,6 +21,12 @@ public class SocialPlanRun
 
     public SocialPlanRunStatus Status { get; set; }
 
+    /// <summary>
+    /// What Proton may spend on Higgsfield media for this run, in USD; 0 for none. Set when it starts, within what is left
+    /// of the month's cap, and never more than that (docs/social-media.md, "Planning with Proton").
+    /// </summary>
+    public decimal MediaLimitUsd { get; set; }
+
     /// <summary>What its campaigns cost so far, estimated like every Proton question. Shown only to super admins.</summary>
     public decimal CostUsd { get; set; }
 

@@ -15,8 +15,27 @@ namespace ID_Indetails.api.Controllers;
 [ApiController]
 [Route("api/finance/insights")]
 [HasPermission(PermissionCodes.FinancialView)]
-public sealed class FinanceInsightsController(IFinanceInsightService insights, IDomainInsightService domains) : ControllerBase
+public sealed class FinanceInsightsController(
+    IFinanceInsightService insights,
+    IDomainInsightService domains,
+    ICashForecastService forecast,
+    IPipelineService pipeline) : ControllerBase
 {
+    /// <summary>The company's cash this month and the months ahead, in three cases: company-wide, so company:view too.</summary>
+    [HttpGet("company/forecast")]
+    [HasPermission(PermissionCodes.CompanyView)]
+    public Task<CashForecastResponse> Forecast([FromQuery] CashForecastQuery query, CancellationToken cancellationToken)
+        => forecast.ForecastAsync(query, cancellationToken);
+
+    /// <summary>
+    /// The company's pipeline: leads worth a look (lead_search:view only), prices sent and not agreed, agreed work not yet
+    /// invoiced and invoices not yet paid, for each business the caller sees. Company-wide, so company:view too.
+    /// </summary>
+    [HttpGet("company/pipeline")]
+    [HasPermission(PermissionCodes.CompanyView)]
+    public Task<PipelineResponse> Pipeline(CancellationToken cancellationToken)
+        => pipeline.PipelineAsync(cancellationToken);
+
     /// <summary>The domain's client projects with a financial risk, most pressing first, each risk with the rule that fired.</summary>
     [HttpGet("{domain}/risks")]
     public Task<ProjectRisksResponse> Risks(string domain, CancellationToken cancellationToken)

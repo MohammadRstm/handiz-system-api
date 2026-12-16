@@ -23,8 +23,8 @@ public sealed record BlockedChangeInput : ProtonActionInput
     [Description("A refused change waiting for a decision. Its id is on the change blocked or log department blocked notification (get_my_notifications); otherwise the user gives it.")]
     public required long BlockedChangeId { get; init; }
 
-    [Description("force: make the refused change anyway, past the profit floor. dismiss: drop it. Only when the user said which. " +
-                 "Hours waiting for their logger's department are never forced: they go through once the department is added to the project. " +
+    [Description("force: make the refused change anyway, past the profit floor; for hours waiting for their logger's department, approve " +
+                 "these hours alone, without adding the department. dismiss: drop it (waiting hours are turned down). Only when the user said which. " +
                  "Hours logged on a day of someone's time off are decided in the app, never here.")]
     public required ProtonBlockedChangeStep Step { get; init; }
 }
@@ -33,7 +33,9 @@ public sealed record BlockedChangeInput : ProtonActionInput
 /// Decides a change the profit floor refused, through POST /api/blocked-changes/{id}/force or /dismiss once confirmed.
 /// Forcing makes a change that takes the project's profit to zero or below, once: a person's deliberate call, so the user
 /// types the project's name. Dismissing drops it. Hours logged by someone whose department isn't on the project wait the
-/// same way, but are only dismissed: adding the department lets them through.
+/// same way: forcing approves these hours alone, without adding the department (they count outside the project's
+/// departments), dismissing turns them down, and adding the department instead lets every hour waiting for it through
+/// (docs/projects.md, "Departments").
 /// </summary>
 public sealed class ProposeBlockedChangeTool(IBlockedChangeService changes) : ProtonActionTool<BlockedChangeInput, BlockedChangeArgs>
 {
@@ -42,9 +44,10 @@ public sealed class ProposeBlockedChangeTool(IBlockedChangeService changes) : Pr
     public override string Description =>
         "Propose forcing through, or dropping, a change the profit floor refused (it would take a project's profit to zero or " +
         "below), such as a cost, a payment change or a Design VO that lowers the price. Forcing makes it anyway, once, and the user " +
-        "confirms by typing the project's name; dropping keeps the profit as it is. Hours waiting because their logger's department " +
-        "isn't on the project can only be dropped: adding the department (propose_project_departments) lets them through. " +
-        "Only when the user asked for one of the two.";
+        "checks the project's name on the card before confirming; dropping keeps the profit as it is. Hours waiting because their logger's department " +
+        "isn't on the project are approved by forcing (these hours alone go through, counted outside the project's departments, and the department " +
+        "isn't added) or turned down by dropping; to let every hour from that department through, add the department instead " +
+        "(propose_project_departments). Only when the user asked for one of these.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

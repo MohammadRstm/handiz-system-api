@@ -22,6 +22,9 @@ public interface ICompanySettingsService
     /// <summary>Lets Proton suggest replies in the discussions with clients, for everyone, or stops it.</summary>
     Task<CompanySettingsResponse> SetProtonSuggestionsAsync(CompanyProtonSwitchRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>Whether daily logs' voice notes are written out in words: each recording is then sent to OpenAI.</summary>
+    Task<CompanySettingsResponse> SetVoiceTranscriptsAsync(CompanyProtonSwitchRequest request, CancellationToken cancellationToken = default);
+
     Task<CompanySettingsResponse> SetLogoAsync(AttachFileRequest request, CancellationToken cancellationToken = default);
 
     Task<CompanySettingsResponse> RemoveLogoAsync(CancellationToken cancellationToken = default);

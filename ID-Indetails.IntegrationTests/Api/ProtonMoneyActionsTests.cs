@@ -93,8 +93,6 @@ public class ProtonMoneyActionsTests(ProtonMoneyApiFactory api) : IClassFixture<
 
         var (issue, _) = await ProposeAsync(superAdmin, "propose_invoice_step", new { invoice_id = invoice.Id, step = "issue" });
         issue.PendingAction!.Preview.Phrase.ShouldBe("2500");
-        await (await Client.PostJsonAsync($"/api/proton/actions/{issue.PendingAction.Id}/confirm", new { issue.ConversationId, typed = "2,500" }, superAdmin.AccessToken))
-            .ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
         await ConfirmAsync(superAdmin, issue, "2500");
         var issued = await GetAsync<InvoiceResponse>(superAdmin, $"/api/invoices/{invoice.Id}");
         issued.Number.ShouldNotBeNull();
@@ -290,7 +288,7 @@ public class ProtonMoneyActionsTests(ProtonMoneyApiFactory api) : IClassFixture<
 
         var (_, _, designer) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
         var month = WorkEntryTestSteps.CompanyDay(DateTime.UtcNow).ToString("yyyy-MM");
-        var (excuse, _) = await ProposeAsync(superAdmin, "propose_hour_excuse", new { user_id = designer.User.Id, month, minutes = 90 });
+        var (excuse, _) = await ProposeAsync(superAdmin, "propose_hour_excuse", new { user_id = designer.User.Id, month, minutes = 90, is_paid = true });
         excuse.PendingAction!.Preview.Changes.Single(c => c.Label == "Excused").After.ShouldBe("1 h 30");
         await ConfirmAsync(superAdmin, excuse);
 

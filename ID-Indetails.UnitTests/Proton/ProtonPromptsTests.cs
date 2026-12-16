@@ -117,6 +117,22 @@ public class ProtonPromptsTests
         ProtonPrompts.Chat.ShouldContain("- Utilization:");
     }
 
+    /// <summary>
+    /// Who is overloaded and who has room comes from the tool's rules with their facts, one person is recommended by the
+    /// room rank, logging under the hours is never only "free", and nobody is judged or linked to pay.
+    /// </summary>
+    [Fact]
+    public void The_chat_prompt_says_how_to_present_workload()
+    {
+        ProtonPrompts.Chat.ShouldContain("# Who is overloaded, and who has room");
+        ProtonPrompts.Chat.ShouldContain("`analyze_team_workload`");
+        ProtonPrompts.Chat.ShouldContain("A level comes only from the rules, never your judgement");
+        ProtonPrompts.Chat.ShouldContain("recommend one person by `room_rank`");
+        ProtonPrompts.Chat.ShouldContain("may mean room or hours not yet logged");
+        ProtonPrompts.Chat.ShouldContain("Someone away soon is never said to have room");
+        ProtonPrompts.Chat.ShouldContain("never how well they work");
+    }
+
     /// <summary>Charts and tables come from present_data, built from the data; never drawn in text or invented.</summary>
     [Fact]
     public void The_chat_prompt_shows_figures_only_through_present_data()
@@ -124,5 +140,72 @@ public class ProtonPromptsTests
         ProtonPrompts.Chat.ShouldContain("`present_data`");
         ProtonPrompts.Chat.ShouldContain("show the closest form that fits");
         ProtonPrompts.Chat.ShouldContain("never a table drawn in");
+    }
+
+    /// <summary>The future comes from the forecast's cases and the country's outlook, and a question asking for advice gets it.</summary>
+    [Fact]
+    public void Proton_forecasts_only_from_its_cases_weighs_the_countrys_outlook_and_advises()
+    {
+        ProtonPrompts.Chat.ShouldContain("`forecast_company_cash`");
+        ProtonPrompts.Chat.ShouldContain("It is the only source of a figure about the future");
+        ProtonPrompts.Chat.ShouldContain("economy, the news and the security situation");
+        ProtonPrompts.Chat.ShouldContain("Recommend one option and say why");
+        ProtonPrompts.Chat.ShouldContain("work out or hint at anyone's pay");
+    }
+
+    /// <summary>
+    /// The pipeline keeps its stages apart (a quote is no money expected, a lead has none), says whether TVA is in a
+    /// figure, and turns advice into one next step.
+    /// </summary>
+    [Fact]
+    public void The_chat_prompt_says_how_to_read_the_pipeline()
+    {
+        ProtonPrompts.Chat.ShouldContain("## The pipeline");
+        ProtonPrompts.Chat.ShouldContain("`read_pipeline`");
+        ProtonPrompts.Chat.ShouldContain("a quote is a price sent, not work won");
+        ProtonPrompts.Chat.ShouldContain("quoted `revenue` leaves TVA out");
+        ProtonPrompts.Chat.ShouldContain("recommend one next step");
+        ProtonPrompts.Chat.ShouldContain("tab `pipeline`");
+    }
+
+    [Fact]
+    public void The_chat_prompt_says_how_to_put_a_change_back_with_a_card()
+    {
+        ProtonPrompts.Chat.ShouldContain("# What you changed, and putting it back");
+        ProtonPrompts.Chat.ShouldContain("`list_proton_changes`");
+        ProtonPrompts.Chat.ShouldContain("call that tool with exactly `undo_input`");
+        ProtonPrompts.Chat.ShouldContain("Never put a change back unasked, and never someone else's.");
+        ProtonPrompts.Chat.ShouldContain("`open_page` `proton_changes`");
+    }
+
+    [Fact]
+    public void The_chat_prompt_says_where_looking_online_helps_and_never_for_people()
+    {
+        ProtonPrompts.Chat.ShouldContain("- Where looking it up helps, when web search is available.");
+        ProtonPrompts.Chat.ShouldContain("never the amount, the site or the supplier");
+        ProtonPrompts.Chat.ShouldContain("after the company's own holidays (`list_holidays`)");
+        ProtonPrompts.Chat.ShouldContain("never a client's or a lead's name");
+        ProtonPrompts.Chat.ShouldContain("**Never for people:**");
+    }
+
+    [Fact]
+    public void The_chat_prompt_says_how_to_hand_out_work_and_report_back()
+    {
+        ProtonPrompts.Chat.ShouldContain("## You hand out work, and report back");
+        ProtonPrompts.Chat.ShouldContain("`propose_add_requirement`");
+        ProtonPrompts.Chat.ShouldContain("look first (`analyze_team_workload`)");
+        ProtonPrompts.Chat.ShouldContain("(`propose_send_message`)");
+        ProtonPrompts.Chat.ShouldContain("`read_handed_out_work`");
+        ProtonPrompts.Chat.ShouldContain("`open_page` `handed_out`");
+    }
+
+    [Fact]
+    public void The_chat_prompt_says_company_facts_are_background_and_saved_with_a_card()
+    {
+        ProtonPrompts.Chat.ShouldContain("## Company facts");
+        ProtonPrompts.Chat.ShouldContain("the data wins");
+        ProtonPrompts.Chat.ShouldContain("`propose_company_fact`");
+        ProtonPrompts.Chat.ShouldContain("`propose_forget_company_fact`");
+        ProtonPrompts.Chat.ShouldContain("about themselves is not a company fact");
     }
 }

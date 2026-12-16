@@ -1,5 +1,6 @@
 using ID_Indetails.api.Authorization;
 using ID_Indetails.api.Constants;
+using ID_Indetails.api.DTO.Request.Requirements;
 using ID_Indetails.api.DTO.Request.WorkEntries;
 using ID_Indetails.api.DTO.Response.Common;
 using ID_Indetails.api.DTO.Response.Requirements;
@@ -50,6 +51,15 @@ public sealed class MyWorkController(
     [HasPermission(PermissionCodes.RequirementView)]
     public Task<MyRequirementsResponse> Requirements(CancellationToken cancellationToken)
         => requirementService.ListMineAsync(cancellationToken);
+
+    /// <summary>
+    /// The work the caller handed out: the requirements they added and assigned to others, late first, then due soon,
+    /// then the rest open, then what was done in the last days. In both businesses.
+    /// </summary>
+    [HttpGet("handed-out")]
+    [HasPermission(PermissionCodes.RequirementManage)]
+    public Task<HandedOutResponse> HandedOut([FromQuery] HandedOutQuery query, CancellationToken cancellationToken)
+        => requirementService.HandedOutAsync(query, cancellationToken);
 
     /// <summary>The caller's entries and the domain's meetings on one day (the day timeline). Defaults to today.</summary>
     [HttpGet("day")]

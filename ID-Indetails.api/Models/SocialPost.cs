@@ -42,6 +42,17 @@ public class SocialPost
     /// <summary>Whether Proton drafted it.</summary>
     public bool ByProton { get; set; }
 
+    /// <summary>
+    /// Whether Instagram is told it was made with AI: null leaves it to Hourline (on while any of its media was made with
+    /// Higgsfield), true or false is a person's choice (docs/social-media.md, "The AI label").
+    /// </summary>
+    public bool? AiLabel { get; set; }
+
+    /// <summary>Who last chose the AI label, and when.</summary>
+    public long? AiLabelSetById { get; set; }
+
+    public DateTime? AiLabelSetAt { get; set; }
+
     /// <summary>The campaign it belongs to, if any.</summary>
     public long? CampaignId { get; set; }
 

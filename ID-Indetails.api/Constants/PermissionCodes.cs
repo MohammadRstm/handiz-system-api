@@ -110,6 +110,9 @@ public static class PermissionCodes
     public const string SocialLeadsView = "social_leads:view";
     public const string SocialEnquiriesView = "social_enquiries:view";
 
+    // Higgsfield, which makes media for social posts: its spending and monthly cap, a company matter
+    public const string HiggsfieldBudgetManage = "higgsfield_budget:manage";
+
     // Lead Search: business opportunities found on the web
     public const string LeadSearchView = "lead_search:view";
     public const string LeadSearchRun = "lead_search:run";
@@ -121,4 +124,5 @@ public static class PermissionCodes
     // Proton, the company assistant
     public const string ProtonUse = "proton:use";
     public const string ProtonBudgetManage = "proton_budget:manage";
+    public const string ProtonMemoryUse = "proton_memory:use";
 }

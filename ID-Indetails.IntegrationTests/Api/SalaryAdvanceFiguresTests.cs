@@ -186,7 +186,8 @@ public class SalaryAdvanceFiguresTests(ApiFactory api) : IClassFixture<ApiFactor
         after.PaidLeave.ShouldBe(before.PaidLeave);
         after.OvertimePremium.ShouldBe(before.OvertimePremium);
         after.Expenses.ShouldBe(
-            after.Overhead + after.OneOffExpenses + after.FixedSalaries + after.PaidLeave + after.OvertimePremium + after.AdvanceWriteOffs);
+            after.Overhead + after.OneOffExpenses + after.FixedSalaries + after.PaidLeave + after.OvertimePremium + after.AdvanceWriteOffs
+            + after.Advertising + after.AiMedia);
 
         // only on its own day
         (await OkAsync<CompanyOverviewResponse>(Client.GetAsync("/api/company/overview?from=2023-05-21&to=2023-05-31", token)))

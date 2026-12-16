@@ -100,6 +100,9 @@ public sealed class ProtonOptions
     /// <summary>Looking things up online with the model provider's own web search and fetch. Off unless switched on.</summary>
     public ProtonWebOptions Web { get; init; } = new();
 
+    /// <summary>The company's cash forecast: its pace, its cases, and the country whose outlook Proton looks up.</summary>
+    public ProtonForecastOptions Forecast { get; init; } = new();
+
     public ProtonVoiceOptions Voice { get; init; } = new();
 
     public ProtonHistoryOptions History { get; init; } = new();
@@ -111,6 +114,12 @@ public sealed class ProtonOptions
     public ProtonSuggestionOptions Suggestions { get; init; } = new();
 
     public ProtonSocialPlanningOptions SocialPlanning { get; init; } = new();
+
+    public ProtonMemoryFileOptions MemoryFile { get; init; } = new();
+
+    public ProtonOfferOptions Offers { get; init; } = new();
+
+    public ProtonFollowUpOptions FollowUps { get; init; } = new();
 }
 
 /// <summary>
@@ -150,6 +159,17 @@ public sealed class ProtonSocialPlanningOptions
     /// <summary>Fewer planned campaigns than this, and the estimate uses <see cref="FallbackUsdPerCampaign"/>.</summary>
     [Range(1, 100)]
     public int FallbackRunsNeeded { get; init; } = 3;
+
+    /// <summary>
+    /// How long a run given money for media waits for what Higgsfield is making for a campaign before planning its posts
+    /// with what is ready. A clip takes a few minutes.
+    /// </summary>
+    [Range(0, 1800)]
+    public int MediaWaitSeconds { get; init; } = 600;
+
+    /// <summary>How often that wait looks whether the media is ready.</summary>
+    [Range(1, 60)]
+    public int MediaCheckSeconds { get; init; } = 10;
 }
 
 /// <summary>Replies Proton suggests in the discussions with clients: how many a person gets a day, and how much each reads and writes.</summary>
@@ -281,6 +301,23 @@ public sealed class ProtonVoiceOptions
     public int CloseWaitSeconds { get; init; } = 15;
 
     public bool IsOn => Enabled && !string.IsNullOrWhiteSpace(ApiKey);
+
+    /// <summary>
+    /// The model that writes daily logs' voice notes out in words (<c>POST {BaseUrl}audio/transcriptions</c>), with the
+    /// same key, while the company allows it (<c>company_settings.voice_transcripts</c>).
+    /// </summary>
+    [Required]
+    public string TranscriptionModel { get; init; } = "gpt-4o-transcribe";
+
+    /// <summary>Off in tests, which run the transcripts themselves.</summary>
+    public bool TranscriptWorkerEnabled { get; init; } = true;
+
+    /// <summary>Voice notes older than this are left as they are: switching transcripts on doesn't send old recordings.</summary>
+    [Range(1, 90)]
+    public int TranscriptMaxAgeDays { get; init; } = 7;
+
+    /// <summary>A voice note is written out only with a key to send it with.</summary>
+    public bool CanTranscribe => !string.IsNullOrWhiteSpace(ApiKey);
 }
 
 /// <summary>
@@ -354,6 +391,37 @@ public sealed class ProtonActionOptions
 /// Financial Intelligence's risks and expense anomalies (docs/finance.md, "Financial Intelligence"). Without one of
 /// these rules firing, nothing is called notable, unusual or at risk.
 /// </summary>
+/// <summary>
+/// The company's cash forecast (<c>Proton:Forecast</c>): the months its pace is taken over and how far each case
+/// falls short of it. The cases are the owner's: Proton only says which one the country's outlook supports.
+/// </summary>
+public sealed class ProtonForecastOptions
+{
+    /// <summary>The country the company works in, whose economy, news and security Proton looks up online.</summary>
+    [Required, StringLength(80)]
+    public string Country { get; init; } = "Lebanon";
+
+    /// <summary>The full months before this one that money in is averaged over.</summary>
+    [Range(1, 24)]
+    public int ReceiptsMonths { get; init; } = 6;
+
+    /// <summary>The full months before this one that costs are averaged over.</summary>
+    [Range(1, 24)]
+    public int CostMonths { get; init; } = 3;
+
+    /// <summary>Money in, in the cautious case, as a share of the recent pace.</summary>
+    [Range(0, 1)]
+    public decimal CautiousIncome { get; init; } = 0.7m;
+
+    /// <summary>Money in, in the worse case, as a share of the recent pace.</summary>
+    [Range(0, 1)]
+    public decimal WorseIncome { get; init; } = 0.4m;
+
+    /// <summary>In the cautious case, invoices overdue longer than this many days are taken as at risk; in the worse case, all of them.</summary>
+    [Range(1, 3650)]
+    public int CautiousOverdueDays { get; init; } = 90;
+}
+
 public sealed class ProtonInsightOptions
 {
     [Range(1, 1_000)]
@@ -409,6 +477,50 @@ public sealed class ProtonInsightOptions
     /// </summary>
     [Range(0, 31)]
     public int DuplicateDays { get; init; } = 0;
+
+    /// <summary>Workload (15 Dec 2026): overtime in the last 4 weeks that makes a Design employee overloaded on its own.</summary>
+    [Range(1, 200)]
+    public int LoadOvertimeHours { get; init; } = 12;
+
+    /// <summary>Workload: requirements assigned to someone and due in the next 2 weeks that make a sign.</summary>
+    [Range(1, 100)]
+    public int LoadDueRequirements { get; init; } = 3;
+
+    /// <summary>Workload: someone's projects or sites due in the next 2 weeks (or overdue) that make a sign.</summary>
+    [Range(1, 50)]
+    public int LoadDueProjects { get; init; } = 2;
+
+    /// <summary>Workload: open projects a Design employee worked on in the last 2 weeks that make a sign.</summary>
+    [Range(2, 50)]
+    public int LoadSpreadProjects { get; init; } = 4;
+
+    /// <summary>Workload: active sites that make a site staff member overloaded on their own.</summary>
+    [Range(2, 50)]
+    public int LoadManySites { get; init; } = 4;
+
+    /// <summary>Workload: active sites that make a sign.</summary>
+    [Range(2, 50)]
+    public int LoadSites { get; init; } = 3;
+
+    /// <summary>Workload: logged under this percentage of the hours there were to log in the last 4 weeks shows room.</summary>
+    [Range(1, 100)]
+    public int LoadRoomPacePct { get; init; } = 80;
+
+    /// <summary>Workload: off this many working days or more in the next 2 weeks keeps someone from having room.</summary>
+    [Range(1, 14)]
+    public int LoadAwayWorkingDays { get; init; } = 3;
+
+    /// <summary>Pipeline (16 Dec 2026): an invoice due, or a lead's deadline, within this many days is "due soon".</summary>
+    [Range(1, 120)]
+    public int PipelineDueSoonDays { get; init; } = 30;
+
+    /// <summary>Pipeline: a price sent this many days ago or more and still not agreed is worth chasing.</summary>
+    [Range(1, 365)]
+    public int PipelineChaseQuoteDays { get; init; } = 21;
+
+    /// <summary>Pipeline: how many quotes, projects and leads each list names.</summary>
+    [Range(1, 50)]
+    public int PipelineTopItems { get; init; } = 10;
 }
 
 /// <summary>
@@ -449,4 +561,104 @@ public sealed class ProtonPrices
 
     [Range(0, 1_000)]
     public decimal LongCacheWritePerMillion { get; init; } = 0.625m;
+}
+
+/// <summary>
+/// Proton asking before it speaks (docs/proton.md, "Asking before it speaks"): how often it may ask a person whether
+/// they want to hear something, and how long what it offered counts as told.
+/// </summary>
+public sealed class ProtonOfferOptions
+{
+    /// <summary>Off: Proton only ever answers, for everyone. Each person also has their own switch.</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>The most offers a person gets in one company day.</summary>
+    [Range(1, 20)]
+    public int MaxPerDay { get; init; } = 3;
+
+    /// <summary>The least time between two offers to the same person.</summary>
+    [Range(1, 1_440)]
+    public int MinGapMinutes { get; init; } = 30;
+
+    /// <summary>How long something offered counts as told: after that, if it still stands, it may be offered again.</summary>
+    [Range(1, 90)]
+    public int RememberDays { get; init; } = 7;
+
+    /// <summary>How long an unanswered offer stays the one showing before it counts as ignored.</summary>
+    [Range(1, 120)]
+    public int OpenMinutes { get; init; } = 10;
+
+    /// <summary>Offers older than this are deleted, with the saved chats' daily clean-up.</summary>
+    [Range(7, 3_650)]
+    public int RetentionDays { get; init; } = 90;
+}
+
+/// <summary>
+/// What Proton keeps track of and does later (docs/proton.md, "Following up"): a person's commitments and reminders,
+/// and the changes they confirmed for a later time.
+/// </summary>
+public sealed class ProtonFollowUpOptions
+{
+    /// <summary>Off: nothing new is tracked or scheduled, nobody is reminded, and scheduled changes wait.</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Off: this server leaves the minute's check to another one (and the tests run it by hand).</summary>
+    public bool JobEnabled { get; init; } = true;
+
+    /// <summary>The most open commitments one person has at a time.</summary>
+    [Range(1, 1_000)]
+    public int MaxOpenCommitments { get; init; } = 100;
+
+    /// <summary>How far ahead a commitment can be due.</summary>
+    [Range(1, 3_650)]
+    public int MaxCommitmentDaysAhead { get; init; } = 730;
+
+    /// <summary>While a promise or something waited for stays open past its time, how often its owner is told again.</summary>
+    [Range(1, 720)]
+    public int RaiseAgainHours { get; init; } = 24;
+
+    /// <summary>For how many days past its time they are told again; after that it is only listed.</summary>
+    [Range(0, 90)]
+    public int RaiseForDays { get; init; } = 7;
+
+    /// <summary>A change scheduled nearer than this is simply done on its confirmation.</summary>
+    [Range(1, 60)]
+    public int MinMinutesAhead { get; init; } = 2;
+
+    /// <summary>How far ahead a change can be scheduled.</summary>
+    [Range(1, 365)]
+    public int MaxDaysAhead { get; init; } = 90;
+
+    /// <summary>The most scheduled changes one person has waiting.</summary>
+    [Range(1, 200)]
+    public int MaxScheduled { get; init; } = 20;
+
+    /// <summary>A scheduled change found this long past its time is not run.</summary>
+    [Range(1, 168)]
+    public int MaxLateHours { get; init; } = 12;
+
+    /// <summary>How many due reminders and scheduled changes one minute's check takes.</summary>
+    [Range(1, 500)]
+    public int BatchSize { get; init; } = 50;
+
+    /// <summary>Closed commitments older than this are deleted, with the saved chats' daily clean-up.</summary>
+    [Range(7, 3_650)]
+    public int RetentionDays { get; init; } = 180;
+
+    public Business.Proton.ProtonCommitmentLimits CommitmentLimits => new(MaxOpenCommitments, MaxCommitmentDaysAhead, RaiseAgainHours, RaiseForDays);
+
+    public Business.Proton.ProtonScheduleLimits ScheduleLimits => new(MinMinutesAhead, MaxDaysAhead, MaxScheduled, MaxLateHours);
+}
+
+/// <summary>The memory file Proton keeps for each person who holds <c>proton_memory:use</c> (docs/proton.md, "The memory file").</summary>
+public sealed class ProtonMemoryFileOptions
+{
+    /// <summary>Off: nothing is read or saved, and the files already on disk are left as they are.</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>
+    /// The folder the files are kept in, relative to the app's content root unless absolute. Empty (the default): a
+    /// <c>proton-memory</c> folder inside the file storage's root, so it is on the same volume. Never a served folder.
+    /// </summary>
+    public string RootPath { get; init; } = string.Empty;
 }

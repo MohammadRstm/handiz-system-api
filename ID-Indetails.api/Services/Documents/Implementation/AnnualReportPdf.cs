@@ -148,6 +148,7 @@ public static class AnnualReportPdf
             QuarterLine("    Overhead", m => m.Overhead, cost: true);
             QuarterLine("    One-off expenses", m => m.OneOffExpenses, cost: true);
             QuarterLine("    Advances written off", m => m.AdvanceWriteOffs, cost: true);
+            QuarterLine("    AI media (Higgsfield)", m => m.AiMedia, cost: true);
             QuarterLine("Net profit", m => m.NetProfit, strong: true);
         }
 
@@ -445,5 +446,5 @@ public static class AnnualReportPdf
 
     private static decimal Direct(CompanyMonthResponse m) => m.Labour + m.Expenses + m.Materials + m.GroundLabour;
 
-    private static decimal Company(CompanyMonthResponse m) => m.Overhead + m.OneOffExpenses + m.FixedSalaries + m.PaidLeave + m.OvertimePremium + m.AdvanceWriteOffs;
+    private static decimal Company(CompanyMonthResponse m) => m.Overhead + m.OneOffExpenses + m.FixedSalaries + m.PaidLeave + m.OvertimePremium + m.AdvanceWriteOffs + m.AiMedia;
 }

@@ -25,6 +25,12 @@ public interface ISocialPostService
     /// </summary>
     Task<SocialPostResponse> UpdateAsync(long id, SocialPostRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Sets whether Instagram is told the post was made with AI, while nothing of it is out. Changed by someone who
+    /// doesn't publish, a scheduled post waits for approval again, as with any change.
+    /// </summary>
+    Task<SocialPostResponse> SetAiLabelAsync(long id, SetSocialAiLabelRequest request, CancellationToken cancellationToken = default);
+
     /// <summary>Removes a post that reached no platform.</summary>
     Task DeleteAsync(long id, CancellationToken cancellationToken = default);
 

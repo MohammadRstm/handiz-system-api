@@ -39,6 +39,29 @@ public class SocialFindingRulesTests
     }
 
     [Fact]
+    public void A_reach_that_grew_from_a_small_start_is_said_in_times_with_both_figures_as_bars()
+    {
+        var up = SocialFindingRules.Trend(Platform(Kpi(352, 22, 1500)))!;
+        up.What.ShouldBe("Instagram's average daily reach is 16 times what it was the span before.");
+        up.Bars!.Select(x => (x.Label, x.Value, x.Text)).ShouldBe([("This span", 352m, "352 a day"), ("The span before", 22m, "22 a day")]);
+
+        // under twice what it was, a percentage still reads well
+        SocialFindingRules.Trend(Platform(Kpi(3000, 2000, 50), SocialReachKind.Period))!.Bars!.Select(x => x.Text).ShouldBe(["3,000", "2,000"]);
+    }
+
+    [Fact]
+    public void Each_finding_reads_as_good_news_something_to_try_or_something_to_look_at()
+    {
+        SocialFindingRules.Trend(Platform(Kpi(3000, 2000, 50)))!.Tone.ShouldBe(SocialFindingTone.Good);
+        SocialFindingRules.Trend(Platform(Kpi(1500, 2000, -25)))!.Tone.ShouldBe(SocialFindingTone.Look);
+        SocialFindingRules.Boost(Card(1.8m), Today)!.Tone.ShouldBe(SocialFindingTone.Try);
+        SocialFindingRules.Underperformance(Card(0.5m, reach: 500))!.Tone.ShouldBe(SocialFindingTone.Look);
+        SocialFindingRules.Schedule(Account(gap: 12), 3)!.Tone.ShouldBe(SocialFindingTone.Look);
+        SocialFindingRules.ToneOf("format_leads").ShouldBe(SocialFindingTone.Good);
+        SocialFindingRules.ToneOf("best_window").ShouldBe(SocialFindingTone.Try);
+    }
+
+    [Fact]
     public void A_reach_with_nothing_before_it_is_no_trend()
     {
         SocialFindingRules.Trend(Platform(Kpi(1500))).ShouldBeNull();
@@ -67,6 +90,7 @@ public class SocialFindingRulesTests
         (found.Code, found.Action, found.PostId, found.TargetId, found.Sample, found.Confidence)
             .ShouldBe(("post_below", SocialFindingAction.OpenPost, 7, 507, 9, SocialConfidence.EarlySignal));
         found.What.ShouldBe("A reel from 1 December on Instagram reached 500, where reels usually reach 1,000 by the same age.");
+        found.Bars!.Select(x => (x.Label, x.Text)).ShouldBe([("This post", "500"), ("Usual at its age", "1,000")]);
 
         SocialFindingRules.Underperformance(Card(0.9m)).ShouldBeNull();
         SocialFindingRules.Underperformance(Card(null)).ShouldBeNull();
@@ -94,6 +118,7 @@ public class SocialFindingRulesTests
         var best = SocialFindingRules.Schedule(Account(windows: window), 3)!;
         (best.Code, best.Sample, best.Confidence, best.Action).ShouldBe(("best_window", 15, SocialConfidence.Reliable, SocialFindingAction.OpenPublishing));
         best.What.ShouldBe("On Instagram, posts that went out on Thursdays, 18:00 to 21:00 reached 1.6 times their usual.");
+        best.Bars!.Select(x => (x.Value, x.Text)).ShouldBe([(1.6m, "1.6 times"), (1m, "the usual")]);
 
         SocialFindingRules.Schedule(Account(posts: 0, gap: null), 3)!.Code.ShouldBe("nothing_out");
         var gap = SocialFindingRules.Schedule(Account(gap: 12), 3)!;

@@ -84,6 +84,42 @@ public sealed class RequirementService(
             summary.Done);
     }
 
+    public async Task<HandedOutResponse> HandedOutAsync(HandedOutQuery query, CancellationToken cancellationToken = default)
+    {
+        var actor = await ActorAsync(cancellationToken);
+        if (query.Domain is { } asked && !actor.CanSee(asked))
+        {
+            throw new NotFoundException("Not found.");
+        }
+
+        var today = clock.CompanyToday;
+        var domains = query.Domain is { } one ? [one] : actor.VisibleDomains.Where(DomainCodes.Businesses.Contains).ToList();
+        var rows = (await requirements.AddedByAsync(actor.UserId, domains, clock.UtcNow.AddDays(-query.Days), cancellationToken)).ToDictionary(r => r.Id);
+        var summary = HandedOut.Summarise(rows.Values.Select(r => new HandedOut.Item(r.Id, r.Deadline, r.IsDone, r.CreatedAt, r.DoneAt)).ToList(), today);
+        var doneBy = await requirements.GetNamesAsync(rows.Values.Where(r => r.DoneById is not null).Select(r => r.DoneById!.Value).Distinct().ToList(), cancellationToken);
+
+        return new HandedOutResponse(today, query.Days,
+            summary.Items.Select(i => rows[i.Id]).Select(r => new HandedOutItemResponse(
+                r.Id,
+                r.Text,
+                r.Deadline,
+                HandedOut.StateOf(r.Deadline, r.IsDone, today),
+                r.Deadline is { } deadline ? deadline.DayNumber - today.DayNumber : null,
+                new MyRequirementProjectResponse(r.Project.Id, r.Project.Title, r.Project.Icon, r.Project.Tint, r.Project.Status),
+                r.Project.DomainCode,
+                r.Assignees
+                    .Where(a => a.UserId != actor.UserId)
+                    .Select(a => new RequirementPersonResponse(a.UserId, PersonName.Of(a.User.FirstName, a.User.LastName, a.User.Email)))
+                    .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList(),
+                r.CreatedAt,
+                r.DoneAt,
+                r.DoneById is { } by ? doneBy.GetValueOrDefault(by) : null))
+                .ToList(),
+            summary.Open, summary.Overdue, summary.DueSoon, summary.Done,
+            rows.Values.Select(r => r.ProjectId).Distinct().Count());
+    }
+
     public async Task<RequirementResponse> CreateAsync(long projectId, SaveRequirementRequest request, CancellationToken cancellationToken = default)
     {
         var actor = await ActorAsync(cancellationToken);

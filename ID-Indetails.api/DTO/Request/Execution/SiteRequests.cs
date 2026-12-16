@@ -6,13 +6,19 @@ public sealed record SiteSummaryQuery
     public long[] Ids { get; init; } = [];
 }
 
-/// <summary>What happened on site, in the writer's words, a voice note, or both.</summary>
+/// <summary>What happened on site, in the writer's words, a voice note, photos, or any of them together.</summary>
 public sealed record SaveSiteLogRequest
 {
     public string Body { get; init; } = string.Empty;
 
     /// <summary>The writer's own upload from <c>POST /api/files/voice</c>. On a change: null removes the voice note, the same id keeps it.</summary>
     public long? VoiceFileId { get; init; }
+
+    /// <summary>
+    /// Up to 10 photos, in order: the writer's own uploads from <c>POST /api/files</c>, or the log's photos already. On a
+    /// change the list replaces them, and null keeps them as they are; a new log with null has none.
+    /// </summary>
+    public IReadOnlyList<long>? PhotoIds { get; init; }
 }
 
 /// <summary>Daily logs, newest first. Days are company days, both inclusive.</summary>

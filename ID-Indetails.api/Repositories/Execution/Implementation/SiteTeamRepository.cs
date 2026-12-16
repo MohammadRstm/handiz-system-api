@@ -83,7 +83,7 @@ public sealed class SiteTeamRepository(IdIndetailsDbContext db) : ISiteTeamRepos
         {
             foreach (var word in search.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
-                query = query.Where(l => l.Body.Contains(word) || l.Project.Title.Contains(word));
+                query = query.Where(l => l.Body.Contains(word) || (l.VoiceTranscript != null && l.VoiceTranscript.Contains(word)) || l.Project.Title.Contains(word));
             }
         }
 
@@ -97,11 +97,27 @@ public sealed class SiteTeamRepository(IdIndetailsDbContext db) : ISiteTeamRepos
         => (await Rows(db.SiteLogs.AsNoTracking().Where(l => l.Id == id), cancellationToken)).SingleOrDefault();
 
     public Task<SiteLog?> GetLogForUpdateAsync(long id, CancellationToken cancellationToken = default)
-        => db.SiteLogs.Include(l => l.Project).SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
+        => db.SiteLogs.Include(l => l.Project).Include(l => l.Photos).SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
 
     public void AddLog(SiteLog log) => db.SiteLogs.Add(log);
 
-    /// <summary>The logs with their writers and voice notes: one more query for the whole list, never one per log.</summary>
+    public async Task<(long LogId, long FileId)?> NextVoiceToTranscribeAsync(DateTime writtenSince, CancellationToken cancellationToken = default)
+    {
+        var next = await db.SiteLogs.AsNoTracking()
+            .Where(l => l.VoiceFileId != null && l.VoiceTranscribedAt == null && l.CreatedAt >= writtenSince)
+            .OrderBy(l => l.CreatedAt)
+            .ThenBy(l => l.Id)
+            .Select(l => new { l.Id, FileId = l.VoiceFileId!.Value })
+            .FirstOrDefaultAsync(cancellationToken);
+        return next is null ? null : (next.Id, next.FileId);
+    }
+
+    public Task SaveTranscriptAsync(long logId, long fileId, string? transcript, DateTime at, CancellationToken cancellationToken = default)
+        => db.SiteLogs
+            .Where(l => l.Id == logId && l.VoiceFileId == fileId && l.VoiceTranscribedAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(l => l.VoiceTranscript, transcript).SetProperty(l => l.VoiceTranscribedAt, at), cancellationToken);
+
+    /// <summary>The logs with their writers, voice notes and photos: two more queries for the whole list, never one per log.</summary>
     private async Task<IReadOnlyList<SiteLogRow>> Rows(IQueryable<SiteLog> logs, CancellationToken cancellationToken)
     {
         var rows = await logs
@@ -114,7 +130,15 @@ public sealed class SiteTeamRepository(IdIndetailsDbContext db) : ISiteTeamRepos
                 .Where(f => voiceIds.Contains(f.Id))
                 .Select(f => new FileView(f.Id, f.OriginalName, f.MimeType, f.SizeBytes, f.CreatedAt))
                 .ToDictionaryAsync(f => f.Id, cancellationToken);
+        var logIds = rows.Select(r => r.Log.Id).ToList();
+        var photos = (await db.SiteLogPhotos.AsNoTracking()
+                .Where(p => logIds.Contains(p.SiteLogId))
+                .OrderBy(p => p.Position)
+                .Select(p => new { p.SiteLogId, View = new FileView(p.File.Id, p.File.OriginalName, p.File.MimeType, p.File.SizeBytes, p.File.CreatedAt) })
+                .ToListAsync(cancellationToken))
+            .ToLookup(p => p.SiteLogId, p => p.View);
         return rows.Select(r => new SiteLogRow(
-            r.Log, r.Title, PersonName.Of(r.FirstName, r.LastName, r.Email), r.Log.VoiceFileId is { } id ? voices.GetValueOrDefault(id) : null)).ToList();
+            r.Log, r.Title, PersonName.Of(r.FirstName, r.LastName, r.Email), r.Log.VoiceFileId is { } id ? voices.GetValueOrDefault(id) : null,
+            photos[r.Log.Id].ToList())).ToList();
     }
 }

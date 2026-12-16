@@ -26,7 +26,13 @@ Read this section first, in every new session, before planning or changing anyth
 
 ID InDetails is a company of architectural engineers. This repository is the API of its internal system, codenamed
 **Hourline**. Staff log hours, run projects and clients, and see the money. Clients follow their projects in a portal.
-**Proton**, the AI assistant, answers questions and fills in forms.
+**Proton**, the AI assistant, answers questions, fills in forms and does what the person signed in may do: each change is
+a card they answer with a yes, said or clicked. It never reads or writes anyone's pay; the one exception is the company's salary total in a cash forecast, shown only to holders of `salary:view`. It keeps a short memory file for each
+super admin ([proton.md](docs/proton.md)). It never speaks first: when something needs a look it asks, with no
+figures, and tells only on a yes. It keeps track of what each person promised, waits on or asked to be reminded of, in
+their own words, and can make an everyday change at a time they confirm. It knows the work as well as the figures: what
+meetings agreed (their notes, written by whoever set the meeting, the people in it or `meeting:manage`, and read by
+everyone who sees it), daily logs with their photos and voice notes in words, and the files attached to work entries.
 
 - **Domains** are the company's businesses, and almost everything belongs to one:
   - **Design** runs on logged hours: work entries and overtime, priced from each person's monthly salary.
@@ -170,7 +176,7 @@ Feature work usually touches the API and the client together: one `MR-<Topic>` b
     after the current month ([company.md](docs/company.md), "Salary advances").
   - Project profit is agreed revenue - project costs; overhead counts only at company level.
 - **Privacy:** employees never see their colleagues' hours or pay.
-- **Site staff:** an Execution site needs no staff to be created; staff are put on it when it needs them, and can all be taken off again. Each one is an active Execution employee. Staff write daily logs, which they can edit until midnight.
+- **Site staff:** an Execution site needs no staff to be created; staff are put on it when it needs them, and can all be taken off again. Each one is an active Execution employee. Staff write daily logs (words, a voice note and up to 10 photos), which they can edit until midnight. With the company's `voice_transcripts` switch on (off by default), each voice note from the last week is sent to OpenAI and written out in words.
 - **Project type and area** (decided 9 November 2026, not built yet): projects get two optional fields, a type (villa,
   apartment, commercial, interior, ...) and an area in m², set on the project form and editable any time. Financial
   Intelligence compares a project with past ones of the same type and size, and falls back to domain, price band and
@@ -184,7 +190,9 @@ Feature work usually touches the API and the client together: one `MR-<Topic>` b
   - `Business/Auth/PermissionExplanations.cs`;
   - a migration for the seed;
   - the client's `P.*` codes and personas.
-- **A new write endpoint:** an entry in `Proton/Actions/ProtonCoverage.cs`: `Action(...)` when Proton does it, or `Open`, `ReadOnly`, `Elsewhere`, `Own` or `Planned` with a reason.
+- **A new write endpoint:** an entry in `Proton/Actions/ProtonCoverage.cs`: `Action(...)` with its card in the same PR, or
+  `Open`, `ReadOnly`, `Elsewhere` or `Own` with the reason it stays with a person. Nothing is left `Planned`
+  (15 December 2026).
 - **A new feature or a changed one:** besides its `ProtonCoverage` entry, Proton's read tool for it, a way to open its
   page, tab or window, and its wording in the tool descriptions and `Proton/Prompts`, or a note in
   [docs/proton.md](docs/proton.md) of what is left out and why.
@@ -238,6 +246,8 @@ This file is how every new session learns the project, so keep it true:
   so no cost slips past profit and the profit floor. A daily feed (`ExchangeRateFeedJob`, ExchangeRate-API) adds today's
   LBP rate each morning unless the currency already has one from today, and skips a rate more than 10% from the last.
   Rates stay append-only, so a correction applies from tomorrow.
+- **Proton's memory file:** one JSON file per holder of `proton_memory:use` (super admins by default), in `proton-memory`
+  under `FileStorage:RootPath`, capped at 40 notes. It never holds pay, secrets or an order to skip confirmations.
 - **Meta (social media):** Hourline publishes with one company access token set on the server (`Social:Meta`), never
   stored in the database or logged. Tests use `FakeMeta`; nothing in a test calls Meta.
 

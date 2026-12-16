@@ -7,12 +7,20 @@ namespace ID_Indetails.api.Business.Social;
 /// <summary>One figure a finding stands on, already in words.</summary>
 public sealed record SocialFindingFigure(string Label, string Value);
 
+/// <summary>One side of a finding's comparison, to draw as a bar: the first of a pair is the finding's own figure.</summary>
+public sealed record SocialFindingBar(string Label, decimal Value, string Text);
+
 /// <summary>What happened, why it matters and what to do, with what it stands on. Written here, never by a model.</summary>
 /// <param name="Code">Which rule found it (<c>reach_down</c>, <c>format_leads</c>...), for whoever reads it by program.</param>
 /// <param name="Sample">The posts behind it; null for a finding that stands on the account's days, not on posts.</param>
+/// <param name="Bars">The finding's figure against what it is compared with, or empty when it compares nothing.</param>
 public sealed record SocialFinding(
     SocialFindingKind Kind, string Code, SocialPlatform Platform, string What, string Why, string Do, IReadOnlyList<SocialFindingFigure> Figures,
-    int? Sample, SocialConfidence? Confidence, SocialFindingAction Action, long? PostId = null, long? TargetId = null);
+    int? Sample, SocialConfidence? Confidence, SocialFindingAction Action, long? PostId = null, long? TargetId = null,
+    IReadOnlyList<SocialFindingBar>? Bars = null)
+{
+    public SocialFindingTone Tone => SocialFindingRules.ToneOf(Code);
+}
 
 /// <summary>
 /// The findings of the Overview (docs/social-media.md, "Findings"): plain rules over figures the other tabs already
@@ -39,6 +47,17 @@ public static class SocialFindingRules
 
     /// <summary>This many days without a post is a gap worth naming.</summary>
     public const int GapDays = 10;
+
+    /// <summary>A reach that grew to this many times its span before is said in times, not as a percentage.</summary>
+    public const decimal TimesFrom = 2m;
+
+    /// <summary>Good news, something to try, or something to look at, by the rule that found it.</summary>
+    public static SocialFindingTone ToneOf(string code) => code switch
+    {
+        "reach_up" or "format_leads" => SocialFindingTone.Good,
+        "worth_boosting" or "best_window" => SocialFindingTone.Try,
+        _ => SocialFindingTone.Look,
+    };
 
     public static IReadOnlyList<SocialFinding> Of(SocialOverviewResponse overview, SocialContentResponse content, SocialPublishingResponse publishing)
     {
@@ -96,7 +115,13 @@ public static class SocialFindingRules
         }
 
         var (name, up) = (Name(p.Platform), percent > 0);
-        var reach = p.ReachKind == SocialReachKind.Period ? "reach" : "average daily reach";
+        var daily = p.ReachKind != SocialReachKind.Period;
+        var reach = daily ? "average daily reach" : "reach";
+        string PerDay(decimal value) => daily ? $"{Whole(value)} a day" : Whole(value);
+        // "up 1500%" from a small start reads like a mistake; "16 times what it was" doesn't
+        var moved = up && before > 0 && now / before >= TimesFrom
+            ? $"is {Times(now / before)} what it was the span before"
+            : $"is {(up ? "up" : "down")} {Percent(Math.Abs(percent))} against the span before";
         var figures = new List<SocialFindingFigure> { new(Sentence(reach), Whole(now)), new("The span before", Whole(before)), new("Change", Percent(percent)) };
         if (p.Posts is { Value: { } posts, Previous: { } postsBefore })
         {
@@ -105,11 +130,12 @@ public static class SocialFindingRules
 
         return new SocialFinding(
             SocialFindingKind.Trend, up ? "reach_up" : "reach_down", p.Platform,
-            $"{name}'s {reach} is {(up ? "up" : "down")} {Percent(Math.Abs(percent))} against the span before.",
+            $"{name}'s {reach} {moved}.",
             up ? "More people are seeing the company's posts than before." : "Fewer people are seeing the company's posts than before.",
             up ? "See which posts carried it on the Content tab, and plan more like them."
                 : "See on the Content tab which formats still reach their usual, and check how many posts went out.",
-            figures, null, null, SocialFindingAction.OpenContent);
+            figures, null, null, SocialFindingAction.OpenContent,
+            Bars: [new("This span", now, PerDay(now)), new("The span before", before, PerDay(before))]);
     }
 
     /// <summary>The format whose middle post reaches the most against the one that reaches the least, both with enough posts to say.</summary>
@@ -140,7 +166,8 @@ public static class SocialFindingRules
             ],
             Math.Min(lead.Sample, last.Sample),
             lead.Confidence < last.Confidence ? lead.Confidence : last.Confidence,
-            SocialFindingAction.PlanPosts);
+            SocialFindingAction.PlanPosts,
+            Bars: [new(Sentence(leads), lead.MedianReach.Value, Whole(lead.MedianReach.Value)), new(Sentence(trails), last.MedianReach.Value, Whole(last.MedianReach.Value))]);
     }
 
     /// <summary>The span's weakest post, when it fell well under what its format usually reaches at its age.</summary>
@@ -158,7 +185,7 @@ public static class SocialFindingRules
             "It is the post of this span furthest under its usual.",
             "Open it and look at its first picture and first line beside a post that did well. One post is not a pattern.",
             [new("Reach", Whole(reach)), new("Usual at the same age", Whole(usual)), new("Against its usual", Times(ratio))],
-            post.UsualSample, SocialInsightRules.Confidence(post.UsualSample), SocialFindingAction.OpenPost, post.PostId, post.TargetId);
+            post.UsualSample, SocialInsightRules.Confidence(post.UsualSample), SocialFindingAction.OpenPost, post.PostId, post.TargetId, PostBars(reach, usual));
     }
 
     /// <summary>The span's best post, when it is well over its usual, recent and not boosted yet.</summary>
@@ -176,7 +203,7 @@ public static class SocialFindingRules
             "A post people already respond to is the safest one to put money behind.",
             "Whoever runs the ads can boost it from its page while it is still recent.",
             [new("Reach", Whole(reach)), new("Usual at the same age", Whole(usual)), new("Against its usual", Times(ratio))],
-            post.UsualSample, SocialInsightRules.Confidence(post.UsualSample), SocialFindingAction.BoostPost, post.PostId, post.TargetId);
+            post.UsualSample, SocialInsightRules.Confidence(post.UsualSample), SocialFindingAction.BoostPost, post.PostId, post.TargetId, PostBars(reach, usual));
     }
 
     /// <summary>The best window to post in; failing one, a long gap or a span with nothing out.</summary>
@@ -192,7 +219,8 @@ public static class SocialFindingRules
                 "It is the block of hours where the company's own posts have done best over the last year.",
                 "Put the posts that matter most in that window, and keep posting outside it too so other hours can be judged.",
                 [new("Window", when), new("Against the usual", Times(ratio)), new("Posts behind it", Posts(window.Sample))],
-                window.Sample, window.Confidence, SocialFindingAction.OpenPublishing);
+                window.Sample, window.Confidence, SocialFindingAction.OpenPublishing,
+                Bars: [new("That window", ratio, Times(ratio)), new("The usual", 1m, "the usual")]);
         }
 
         if (account.Consistency.Posts == 0)
@@ -218,6 +246,9 @@ public static class SocialFindingRules
 
         return null;
     }
+
+    private static IReadOnlyList<SocialFindingBar> PostBars(decimal reach, decimal usual)
+        => [new("This post", reach, Whole(reach)), new("Usual at its age", usual, Whole(usual))];
 
     private static string Name(SocialPlatform platform) => platform == SocialPlatform.Facebook ? "Facebook" : "Instagram";
 

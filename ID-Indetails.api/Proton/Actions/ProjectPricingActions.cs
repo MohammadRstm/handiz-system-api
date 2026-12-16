@@ -33,7 +33,7 @@ public sealed record SitePricingInput : ProtonActionInput
 
 /// <summary>
 /// Changes an Execution site's supervision rate or TVA, through PUT /api/projects/{id}/pricing once confirmed. The work price
-/// is never typed: it is the agreed BOQs. Both rates must be ones the user typed, and the user types the site's name to confirm.
+/// is never typed: it is the agreed BOQs. Both rates must be ones the user gave, and the user checks the site's name on the card to confirm.
 /// A lower supervision is held to the profit floor by the service at Confirm.
 /// </summary>
 public sealed class ProposeSitePricingTool(IProjectService projects, IBoqService boqs) : ProtonActionTool<SitePricingInput, SitePricingArgs>
@@ -42,8 +42,8 @@ public sealed class ProposeSitePricingTool(IProjectService projects, IBoqService
 
     public override string Description =>
         "Propose changing an Execution site's supervision rate or TVA rate, with why. The site's work price can't be set here: it is the " +
-        "agreed BOQs (propose_boq_agreement). Rates must be percentages the user typed. The card shows supervision, TVA and what the " +
-        "client pays before and after. The user types the site's name to confirm.";
+        "agreed BOQs (propose_boq_agreement). Rates must be percentages the user gave. The card shows supervision, TVA and what the " +
+        "client pays before and after. The user checks the site's name on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -59,7 +59,7 @@ public sealed class ProposeSitePricingTool(IProjectService projects, IBoqService
             throw new ProtonToolInputException("Say which rate changes: supervision_percent, tva_percent or both.");
         }
 
-        MoneyText.RequireTyped(context, input.SupervisionPercent, input.TvaPercent);
+        MoneyText.RequireGiven(context, input.SupervisionPercent, input.TvaPercent);
         var reason = MoneyText.Clean(input.Reason) ?? throw new ProtonToolInputException("Ask the user why the rates change: it is required.");
         var project = await projects.GetAsync(input.ProjectId, cancellationToken);
         if (project.Domain != DomainCodes.Execution)
@@ -143,7 +143,7 @@ public sealed record ProjectBillingInput : ProtonActionInput
 /// <summary>
 /// Makes a Design project client work or internal, or changes its client, through PUT /api/projects/{id}/billing once
 /// confirmed. Becoming internal drops the agreed revenue to 0, and a new client ends the previous client's portal access, so
-/// the user types the project's name; a project with invoices or payments can't change client (the service refuses).
+/// the user checks the project's name on the card; a project with invoices or payments can't change client (the service refuses).
 /// </summary>
 public sealed class ProposeProjectBillingTool(IProjectService projects, IClientService clients) : ProtonActionTool<ProjectBillingInput, ProjectBillingArgs>
 {
@@ -152,7 +152,7 @@ public sealed class ProposeProjectBillingTool(IProjectService projects, IClientS
     public override string Description =>
         "Propose making a Design project client work or internal, or changing the client it is for. Internal work has no client and no " +
         "payment (its agreed revenue becomes 0); a project that has invoices or payments can't change client. An Execution site is always " +
-        "client work. The user types the project's name to confirm.";
+        "client work. The user checks the project's name on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

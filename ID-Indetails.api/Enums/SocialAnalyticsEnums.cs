@@ -108,6 +108,14 @@ public enum SocialFindingKind
     Schedule,
 }
 
+/// <summary>How a finding reads at a glance: good news, something to try, or something to look at.</summary>
+public enum SocialFindingTone
+{
+    Good,
+    Try,
+    Look,
+}
+
 /// <summary>Where a finding sends its reader.</summary>
 public enum SocialFindingAction
 {

@@ -116,6 +116,26 @@ public sealed class SocialAssetService(
             : null;
     }
 
+    public async Task<SocialWorkingVideo?> ReadWorkingVideoAsync(long id, long maxBytes, CancellationToken cancellationToken = default)
+    {
+        var asset = await social.GetAssetAsync(id, cancellationToken: cancellationToken) ?? throw new NotFoundException(NotFound);
+        if (asset.Kind != SocialAssetKind.Video || asset.Status != SocialAssetStatus.Ready || asset.WorkingKey is null || !store.IsAvailable
+            || await store.GetSizeAsync(asset.WorkingKey, cancellationToken) is not { } bytes)
+        {
+            return null;
+        }
+
+        if (bytes > maxBytes)
+        {
+            return new SocialWorkingVideo(asset.Id, asset.Name, bytes, null);
+        }
+
+        using var buffer = new MemoryStream();
+        return await store.DownloadAsync(asset.WorkingKey, buffer, cancellationToken)
+            ? new SocialWorkingVideo(asset.Id, asset.Name, bytes, buffer.ToArray())
+            : null;
+    }
+
     public async Task DeleteAsync(long id, CancellationToken cancellationToken = default)
     {
         var asset = await social.GetAssetAsync(id, forUpdate: true, cancellationToken) ?? throw new NotFoundException(NotFound);

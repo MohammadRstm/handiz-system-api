@@ -177,7 +177,7 @@ public sealed class MyWorkService(
             mine.Sum(e => e.Minutes),
             mine.Sum(e => overtimeById.GetValueOrDefault(e.Id)),
             mine.Select(e => WorkEntryMapper.ToResponse(e, actor.UserId, settings, clock, overtimeById, open)).ToList(),
-            domainMeetings.Select(MeetingMapper.ToResponse).ToList(),
+            domainMeetings.Select(m => MeetingMapper.ToResponse(m, MeetingRules.ViewerOf(actor))).ToList(),
             (await blockedChanges.WaitingHoursAsync(actor.UserId, cancellationToken))
                 .Select(w => (w, Request: WaitingHours.Of(w.Change, ProfitFloor.Json)))
                 .Where(x => x.Request is { } r && WorkEntryRules.AsUtc(r.StartedAt) < to && WorkEntryRules.AsUtc(r.EndedAt) > from)

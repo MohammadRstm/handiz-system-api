@@ -150,6 +150,16 @@ public sealed class ProposeUpdateRequirementTool(IProjectService projects, IEmpl
 
     protected override object RequestOf(RequirementArgs args) => args.Request;
 
+    // back to its text, deadline and people before: the card finds nothing to change if it is already so
+    protected override UpdateRequirementInput? UndoOf(RequirementArgs args)
+        => args is { RequirementId: { } id, Before: { } before }
+            ? new()
+            {
+                ProjectId = args.ProjectId, RequirementId = id, Text = before.Text,
+                Deadline = before.Deadline, ClearDeadline = before.Deadline is null, AssigneeIds = before.AssigneeIds,
+            }
+            : null;
+
     protected override async Task<ProtonActionDone> ExecuteAsync(RequirementArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var current = await RequirementText.FindAsync(requirements, args.ProjectId, args.RequirementId!.Value, cancellationToken);
@@ -209,6 +219,9 @@ public sealed class ProposeSetRequirementDoneTool(IProjectService projects, IReq
     }
 
     protected override object? RequestOf(RequirementDoneArgs args) => null;
+
+    protected override SetRequirementDoneInput UndoOf(RequirementDoneArgs args)
+        => new() { ProjectId = args.ProjectId, RequirementId = args.RequirementId, Done = !args.Done };
 
     protected override async Task<ProtonActionDone> ExecuteAsync(RequirementDoneArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

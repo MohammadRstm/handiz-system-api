@@ -5,7 +5,8 @@ namespace ID_Indetails.api.Business.Website;
 
 /// <summary>
 /// The website's pages for search engines (https://www.sitemaps.org), with each project's photos for Google Images.
-/// Privacy is left out, and while the website is under construction only Contact is listed.
+/// Privacy is left out, and while the website is under construction only the pages it keeps open are listed: Careers,
+/// each job taking applications, and Contact.
 /// </summary>
 public static class WebsiteSitemap
 {
@@ -23,6 +24,7 @@ public static class WebsiteSitemap
             urls.Add(Url(origin + "/studio", null));
         }
 
+        urls.Add(Url(origin + "/careers", site.Jobs.Count > 0 ? site.Jobs.Max(j => j.OpenedAt) : null));
         urls.Add(Url(origin + "/contact", null));
         if (!site.UnderConstruction)
         {
@@ -34,6 +36,8 @@ public static class WebsiteSitemap
                 urls.Add(url);
             }
         }
+
+        urls.AddRange(site.Jobs.Select(job => Url(origin + WebsitePages.JobPath(job), job.OpenedAt)));
 
         var root = new XElement(Sitemap + "urlset", new XAttribute(XNamespace.Xmlns + "image", Image), urls);
         return $"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{root}";

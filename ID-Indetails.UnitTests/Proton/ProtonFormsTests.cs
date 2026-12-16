@@ -91,11 +91,11 @@ public class ProtonFormsTests
         ProtonFormRules.MoneyIn(invoice).ShouldBe([("Amount", 1500m)]);
         ProtonFormRules.MoneyIn(new NewProjectFill { Title = "Villa" }).ShouldBeEmpty();
         // forms read the user's figures as money cards do (MoneyText)
-        MoneyText.TypedFigures("Invoice them 1,500 for the concept").ShouldContain(1500m);
-        MoneyText.TypedFigures("Invoice them 1500.00").ShouldContain(1500m);
-        MoneyText.TypedFigures("Invoice them 1.5k").ShouldContain(1500m);
-        MoneyText.TypedFigures("Invoice them 15000").ShouldNotContain(1500m);
-        MoneyText.TypedFigures("Invoice them what the last one was").ShouldBeEmpty();
+        MoneyText.FiguresIn("Invoice them 1,500 for the concept").ShouldContain(1500m);
+        MoneyText.FiguresIn("Invoice them 1500.00").ShouldContain(1500m);
+        MoneyText.FiguresIn("Invoice them 1.5k").ShouldContain(1500m);
+        MoneyText.FiguresIn("Invoice them 15000").ShouldNotContain(1500m);
+        MoneyText.FiguresIn("Invoice them what the last one was").ShouldBeEmpty();
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ID_Indetails.api.Business.Website;
 using ID_Indetails.api.DTO.Response.Website;
+using ID_Indetails.api.Enums;
 using Shouldly;
 
 namespace ID_Indetails.UnitTests.Business;
@@ -19,6 +20,11 @@ public class WebsitePagesTests
     [InlineData("/projects/villa-rizk/", WebsitePageKind.Project, "villa-rizk")]
     [InlineData("/projects/villa-rizk/photos", WebsitePageKind.NotFound, null)]
     [InlineData("/studio", WebsitePageKind.Studio, null)]
+    [InlineData("/careers", WebsitePageKind.Careers, null)]
+    [InlineData("/careers/", WebsitePageKind.Careers, null)]
+    [InlineData("/careers/architect", WebsitePageKind.Job, "architect")]
+    [InlineData("/careers/architect/", WebsitePageKind.Job, "architect")]
+    [InlineData("/careers/architect/apply", WebsitePageKind.NotFound, null)]
     [InlineData("/contact/", WebsitePageKind.Contact, null)]
     [InlineData("/privacy", WebsitePageKind.Privacy, null)]
     [InlineData("/about", WebsitePageKind.NotFound, null)]
@@ -200,7 +206,7 @@ public class WebsitePagesTests
         XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
         XNamespace image = "http://www.google.com/schemas/sitemap-image/1.1";
         sitemap.Descendants(ns + "loc").Select(l => l.Value)
-            .ShouldBe([$"{Origin}/", $"{Origin}/studio", $"{Origin}/contact", $"{Origin}/projects/villa-rizk"]);
+            .ShouldBe([$"{Origin}/", $"{Origin}/studio", $"{Origin}/careers", $"{Origin}/contact", $"{Origin}/projects/villa-rizk"]);
         var project = sitemap.Descendants(ns + "url").Last();
         project.Element(ns + "lastmod")!.Value.ShouldBe("2026-11-02T09:30:00Z");
         project.Descendants(image + "loc").Select(l => l.Value)
@@ -208,11 +214,14 @@ public class WebsitePagesTests
     }
 
     [Fact]
-    public void Under_construction_the_sitemap_lists_only_contact()
+    public void Under_construction_the_sitemap_lists_only_the_pages_that_stay_open()
     {
-        var sitemap = XDocument.Parse(WebsiteSitemap.Build(Site(Project()) with { UnderConstruction = true }, new Dictionary<string, DateTime>(), Origin));
+        var site = Site(Project()) with { UnderConstruction = true, Jobs = [JobSummary()] };
 
-        sitemap.Descendants().Where(e => e.Name.LocalName == "loc").Select(l => l.Value).ShouldBe([$"{Origin}/contact"]);
+        var sitemap = XDocument.Parse(WebsiteSitemap.Build(site, new Dictionary<string, DateTime>(), Origin));
+
+        sitemap.Descendants().Where(e => e.Name.LocalName == "loc").Select(l => l.Value)
+            .ShouldBe([$"{Origin}/careers", $"{Origin}/contact", $"{Origin}/careers/architect"]);
     }
 
     [Fact]
@@ -228,6 +237,183 @@ public class WebsitePagesTests
     [Fact]
     public void Under_construction_the_llms_text_leaves_the_projects_out()
         => WebsiteLlmsText.Build(Site(Project()) with { UnderConstruction = true }, Origin).ShouldNotContain("/projects/");
+
+    [Fact]
+    public void The_careers_page_lists_each_open_job_with_its_facts_and_terms()
+    {
+        var site = Site(Project()) with { Jobs = [JobSummary(), JobSummary("site-engineer", "Site Engineer") with { Pay = null, ClosesOn = null }] };
+
+        var page = WebsitePages.Build("/careers", site, Origin);
+
+        page.Status.ShouldBe(200);
+        page.Head.ShouldContain("<title>Careers · ID-Indetails</title>");
+        page.Head.ShouldContain($"<link rel=\"canonical\" href=\"{Origin}/careers\">");
+        page.Head.ShouldContain("content=\"Work with ID-Indetails: Architect in Beirut and Site Engineer in Beirut. Or send us your CV for the next roles.\"");
+        page.Body.ShouldContain("<h1>Work with us.</h1>");
+        page.Body.ShouldContain("<li><a href=\"/careers/architect\">Architect</a><p>Beirut, Lebanon · Hybrid · Full time</p><p>$1,500–$2,500 a month · Apply by 31 January 2027</p></li>");
+        page.Body.ShouldContain("<li><a href=\"/careers/site-engineer\">Site Engineer</a><p>Beirut, Lebanon · Hybrid · Full time</p></li>");
+        var list = Thing(Graph(page.Head), "CollectionPage").GetProperty("mainEntity").GetProperty("itemListElement");
+        list.EnumerateArray().Select(i => i.GetProperty("item").GetString()).ShouldBe([$"{Origin}/careers/architect", $"{Origin}/careers/site-engineer"]);
+    }
+
+    [Fact]
+    public void With_no_open_job_the_careers_page_still_asks_for_cvs()
+    {
+        var page = WebsitePages.Build("/careers", Site(Project()), Origin);
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldContain("<p>There are no open positions right now. You can still send us your CV below.</p>");
+        page.Head.ShouldContain("content=\"Work with ID-Indetails. See the roles open now, or send us your CV for the next ones.\"");
+    }
+
+    [Fact]
+    public void A_job_page_has_its_title_facts_text_and_requirements()
+    {
+        var page = WebsitePages.Build("/careers/architect", Site(Project()) with { Jobs = [JobSummary()] }, Origin, Job());
+
+        page.Status.ShouldBe(200);
+        page.Head.ShouldContain("<title>Architect · Careers · ID-Indetails</title>");
+        page.Head.ShouldContain($"<link rel=\"canonical\" href=\"{Origin}/careers/architect\">");
+        page.Body.ShouldContain("<h1>Architect</h1><p>Beirut, Lebanon · Hybrid · Full time</p><p>$1,500–$2,500 a month · Apply by 31 January 2027</p>");
+        page.Body.ShouldContain("<h2>The role</h2><p>Designs villas.</p><p>Works with **the** site team.</p>");
+        page.Body.ShouldContain("<h2>What you need</h2><ul><li>3 years of residential design</li></ul><h2>Good to have</h2><ul><li>Knows Revit</li></ul>");
+        Thing(Graph(page.Head), "BreadcrumbList").GetProperty("itemListElement").GetArrayLength().ShouldBe(3);
+    }
+
+    [Fact]
+    public void A_job_is_described_for_google_job_search()
+    {
+        var graph = Graph(WebsitePages.Build("/careers/architect", Site(Project()), Origin, Job()).Head);
+
+        var posting = Thing(graph, "JobPosting");
+        posting.GetProperty("title").GetString().ShouldBe("Architect");
+        posting.GetProperty("description").GetString().ShouldBe(
+            "<p>Designs villas.</p><p>Works with **the** site team.</p><p>What you need:</p><ul><li>3 years of residential design</li></ul>"
+            + "<p>Good to have:</p><ul><li>Knows Revit</li></ul>");
+        posting.GetProperty("datePosted").GetString().ShouldBe("2026-12-01T08:00:00Z");
+        posting.GetProperty("validThrough").GetString().ShouldBe("2027-01-31T23:59:59");
+        posting.GetProperty("employmentType").GetString().ShouldBe("FULL_TIME");
+        var employer = posting.GetProperty("hiringOrganization");
+        employer.GetProperty("@id").GetString().ShouldBe($"{Origin}/#organization");
+        employer.GetProperty("name").GetString().ShouldBe("ID-Indetails");
+        employer.GetProperty("sameAs").GetString().ShouldBe($"{Origin}/");
+        var address = posting.GetProperty("jobLocation").GetProperty("address");
+        address.GetProperty("addressLocality").GetString().ShouldBe("Beirut");
+        address.GetProperty("addressCountry").GetString().ShouldBe("LB");
+        posting.TryGetProperty("jobLocationType", out _).ShouldBeFalse();
+        var salary = posting.GetProperty("baseSalary");
+        salary.GetProperty("currency").GetString().ShouldBe("USD");
+        salary.GetProperty("value").GetProperty("minValue").GetDecimal().ShouldBe(1500);
+        salary.GetProperty("value").GetProperty("maxValue").GetDecimal().ShouldBe(2500);
+        salary.GetProperty("value").GetProperty("unitText").GetString().ShouldBe("MONTH");
+        posting.GetProperty("directApply").GetBoolean().ShouldBeTrue();
+        posting.GetProperty("url").GetString().ShouldBe($"{Origin}/careers/architect");
+        Thing(graph, "WebPage").GetProperty("mainEntity").GetProperty("@id").GetString().ShouldBe(posting.GetProperty("@id").GetString());
+    }
+
+    [Fact]
+    public void A_remote_job_names_the_country_people_can_apply_from()
+    {
+        var job = Job() with { Summary = JobSummary(workplace: JobWorkplace.Remote) with { Pay = new PublicJobPay(2000, 2000, "USD"), ClosesOn = null } };
+
+        var posting = Thing(Graph(WebsitePages.Build("/careers/architect", Site(Project()), Origin, job).Head), "JobPosting");
+
+        posting.GetProperty("jobLocationType").GetString().ShouldBe("TELECOMMUTE");
+        posting.GetProperty("applicantLocationRequirements").GetProperty("name").GetString().ShouldBe("Lebanon");
+        posting.TryGetProperty("jobLocation", out _).ShouldBeFalse();
+        posting.TryGetProperty("validThrough", out _).ShouldBeFalse();
+        posting.GetProperty("baseSalary").GetProperty("value").GetProperty("value").GetDecimal().ShouldBe(2000);
+    }
+
+    [Theory]
+    [InlineData(1500, 2500, "USD", "$1,500–$2,500 a month")]
+    [InlineData(1500, 1500, "EUR", "€1,500 a month")]
+    [InlineData(1500, null, "USD", "From $1,500 a month")]
+    [InlineData(null, 2500, "LBP", "Up to LBP 2,500 a month")]
+    public void Pay_reads_the_way_the_website_writes_it(int? min, int? max, string currency, string text)
+        => WebsitePages.JobTerms(JobSummary() with { Pay = new PublicJobPay(min, max, currency), ClosesOn = null }).ShouldBe(text);
+
+    [Fact]
+    public void A_job_with_hidden_pay_has_no_salary()
+    {
+        var job = Job() with { Summary = JobSummary() with { Pay = null } };
+
+        var page = WebsitePages.Build("/careers/architect", Site(Project()), Origin, job);
+
+        Thing(Graph(page.Head), "JobPosting").TryGetProperty("baseSalary", out _).ShouldBeFalse();
+        page.Body.ShouldContain("<p>Apply by 31 January 2027</p>");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_closed_or_unknown_job_is_a_404_that_asks_not_to_be_indexed(bool otherJobGiven)
+    {
+        var page = WebsitePages.Build("/careers/gone", Site(Project()), Origin, otherJobGiven ? Job() : null);
+
+        page.Status.ShouldBe(404);
+        page.Head.ShouldContain("<title>Job closed · ID-Indetails</title>");
+        page.Head.ShouldContain("<meta name=\"robots\" content=\"noindex\">");
+        page.Head.ShouldNotContain("JobPosting");
+        page.Body.ShouldContain("<h1>This job is closed</h1>");
+        page.Body.ShouldContain("<a href=\"/careers\">See open positions</a>");
+    }
+
+    [Theory]
+    [InlineData("/careers")]
+    [InlineData("/careers/architect")]
+    public void Under_construction_the_careers_pages_stay_open(string path)
+    {
+        var page = WebsitePages.Build(path, Site(Project()) with { UnderConstruction = true, Jobs = [JobSummary()] }, Origin, Job());
+
+        page.Status.ShouldBe(200);
+        page.Head.ShouldNotContain("noindex");
+        page.Body.ShouldNotContain("/studio");
+    }
+
+    [Fact]
+    public void Every_page_links_to_careers()
+        => WebsitePages.Build("/", Site(Project()), Origin).Body.ShouldContain("<a href=\"/careers\">Careers</a>");
+
+    [Fact]
+    public void Text_typed_for_a_job_can_t_add_markup_or_end_the_structured_data()
+    {
+        var job = new PublicJob(
+            JobSummary(title: "Architect <script>alert(1)</script>"),
+            "Ends here </script><script>alert(2)</script>",
+            ["<img src=x onerror=alert(3)>"],
+            [],
+            JobPortfolioRule.Optional);
+
+        var page = WebsitePages.Build("/careers/architect", Site(Project()), Origin, job);
+
+        page.Body.ShouldNotContain("<script");
+        page.Body.ShouldNotContain("<img src=x");
+        Regex.Matches(page.Head, "<script").Count.ShouldBe(1);
+        Regex.Matches(page.Head, "</script>").Count.ShouldBe(1);
+        Thing(Graph(page.Head), "JobPosting").GetProperty("title").GetString().ShouldBe("Architect <script>alert(1)</script>");
+    }
+
+    [Fact]
+    public void The_sitemap_lists_each_open_job_with_when_it_was_posted()
+    {
+        var sitemap = XDocument.Parse(WebsiteSitemap.Build(Site(Project()) with { Jobs = [JobSummary()] }, new Dictionary<string, DateTime>(), Origin));
+
+        XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+        var job = sitemap.Descendants(ns + "url").Single(u => u.Element(ns + "loc")!.Value == $"{Origin}/careers/architect");
+        job.Element(ns + "lastmod")!.Value.ShouldBe("2026-12-01T08:00:00Z");
+        sitemap.Descendants(ns + "url").Single(u => u.Element(ns + "loc")!.Value == $"{Origin}/careers").Element(ns + "lastmod")!.Value
+            .ShouldBe("2026-12-01T08:00:00Z");
+    }
+
+    [Fact]
+    public void The_llms_text_lists_the_open_jobs_and_the_careers_page()
+    {
+        var text = WebsiteLlmsText.Build(Site(Project()) with { Jobs = [JobSummary()] }, Origin);
+
+        text.ShouldContain($"## Open positions\n\n- [Architect]({Origin}/careers/architect): Beirut, Lebanon · Hybrid · Full time · $1,500–$2,500 a month · Apply by 31 January 2027\n");
+        text.ShouldContain($"- [Careers]({Origin}/careers): ");
+    }
 
     private static PublicWebsiteProject Project(string title = "Villa Rizk", string slug = "villa-rizk") => new(
         1,
@@ -255,7 +441,28 @@ public class WebsitePagesTests
         "contact@example.com",
         [new PublicWebsiteSocialLink(1, "Instagram", "https://www.instagram.com/example")],
         null,
-        UnderConstruction: false);
+        UnderConstruction: false,
+        Jobs: []);
+
+    private static PublicJobSummary JobSummary(string slug = "architect", string title = "Architect", JobWorkplace workplace = JobWorkplace.Hybrid)
+        => new(
+            slug,
+            title,
+            "Beirut",
+            "Lebanon",
+            "LB",
+            workplace,
+            JobContractType.FullTime,
+            new PublicJobPay(1500, 2500, "USD"),
+            new DateOnly(2027, 1, 31),
+            new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc));
+
+    private static PublicJob Job() => new(
+        JobSummary(),
+        "Designs villas.\n\nWorks with **the** site team.",
+        ["3 years of residential design"],
+        ["Knows Revit"],
+        JobPortfolioRule.Optional);
 
     private static List<JsonElement> Graph(string head)
     {

@@ -178,7 +178,7 @@ public sealed class FileService(
             return true;
         }
 
-        // a log's voice note is played by its writer and by whoever reads everyone's logs on that site's domain
+        // a log's voice note and photos are opened by its writer and by whoever reads everyone's logs on that site's domain
         if (uses.SiteLogs.Any(l => l.UserId == me.UserId || (me.Has(PermissionCodes.SiteLogViewAll) && me.CanSee(l.DomainCode))))
         {
             return true;

@@ -57,6 +57,7 @@ public sealed record SocialPostVideoResponse(SocialVideoState State, double Seco
 /// <param name="Vertical">How it is fitted for a story.</param>
 /// <param name="FeedRender">The picture made ready for a feed post, once there is one: edited by hand, or made when it went out.</param>
 /// <param name="VerticalRender">The same for a story.</param>
+/// <param name="MadeFrom">What Higgsfield made it from, for an item it made: shown beside it when the post is approved.</param>
 public sealed record SocialPostMediaResponse(
     long Id,
     long AssetId,
@@ -73,7 +74,14 @@ public sealed record SocialPostMediaResponse(
     SocialRenderResponse? FeedRender,
     SocialRenderResponse? VerticalRender,
     double? DurationSeconds,
-    SocialPostVideoResponse? Video);
+    SocialPostVideoResponse? Video,
+    SocialAssetOriginResponse? MadeFrom = null);
+
+/// <summary>Whether Instagram is told a post was made with AI.</summary>
+/// <param name="On">Whether it is told.</param>
+/// <param name="Automatic">True while Hourline decides (on whenever a picture was made with Higgsfield); false once a person chose.</param>
+/// <param name="SetBy">Who chose, while it isn't automatic.</param>
+public sealed record SocialPostAiLabelResponse(bool On, bool Automatic, PersonRefResponse? SetBy, DateTime? SetAt);
 
 /// <summary>One place a post goes, and how that went.</summary>
 /// <param name="Caption">This place's own text; null takes the post's.</param>
@@ -132,6 +140,7 @@ public sealed record SocialPostResponse(
     PersonRefResponse? ApprovedBy,
     DateTime? ApprovedAt,
     SocialPostCampaignResponse? Campaign,
+    SocialPostAiLabelResponse AiLabel,
     DateTime LinksExpireAt);
 
 /// <summary>The campaign a post belongs to.</summary>

@@ -53,6 +53,7 @@ public class ProtonStoredMessageConfiguration : IEntityTypeConfiguration<ProtonS
         builder.Property(x => x.Sources).IsJson();
         builder.Property(x => x.ActionIds).IsJson();
         builder.Property(x => x.Blocks).IsJson();
+        builder.Property(x => x.Memory).IsJson();
 
         builder.HasIndex(x => new { x.ConversationId, x.Seq }).IsUnique();
 

@@ -348,6 +348,12 @@ public static class NotificationKinds
     /// </summary>
     public const string SocialPlanDone = "social_plan_done";
 
+    /// <summary>
+    /// Something asked of Higgsfield ended (subject: the job). To whoever asked for it. Payload: <c>status</c> (done,
+    /// failed or refused), <c>kind</c>, <c>name</c> (the picture it was made from). Never money.
+    /// </summary>
+    public const string SocialGenerationDone = "social_generation_done";
+
     // Social media ads (subject: the ad campaign). Never a lead's name, phone or answers.
 
     /// <summary>Meta refused a boost's ad (payload <c>name</c>). To whoever manages ads.</summary>
@@ -376,4 +382,19 @@ public static class NotificationKinds
     /// general pool, to whoever holds <c>talent:manage</c>.
     /// </summary>
     public const string TalentApplications = "talent_applications";
+
+    // Proton following up (subject: the commitment, or none). Only ever to the person it belongs to.
+
+    /// <summary>
+    /// Something the person asked Proton to keep track of has fallen due (subject: the commitment,
+    /// <c>proton_commitment</c>). Payload: <c>kind</c> (promise, waiting_on, reminder), <c>text</c> (their own words),
+    /// <c>again</c> (told before and still open). To its owner only.
+    /// </summary>
+    public const string ProtonFollowUp = "proton_follow_up";
+
+    /// <summary>
+    /// A change the person confirmed for a later time was carried out, or wasn't. Payload: <c>title</c> (the card's),
+    /// <c>status</c> (done, failed or missed), <c>message</c> (what was done, or why not). To them only.
+    /// </summary>
+    public const string ProtonScheduledChange = "proton_scheduled_change";
 }

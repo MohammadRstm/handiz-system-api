@@ -38,6 +38,12 @@ public sealed class CompanyController(ICompanySettingsService settings, IWorking
     public Task<CompanySettingsResponse> SetProtonFiles(CompanyProtonSwitchRequest request, CancellationToken cancellationToken)
         => settings.SetProtonFilesAsync(request, cancellationToken);
 
+    /// <summary>Whether daily logs' voice notes are written out in words: each recording is then sent to OpenAI, the transcription provider.</summary>
+    [HttpPut("voice-transcripts")]
+    [HasPermission(PermissionCodes.CompanySettingsManage)]
+    public Task<CompanySettingsResponse> SetVoiceTranscripts(CompanyProtonSwitchRequest request, CancellationToken cancellationToken)
+        => settings.SetVoiceTranscriptsAsync(request, cancellationToken);
+
     /// <summary>Whether Proton suggests replies in the discussions with clients, for everyone (each person can also turn it off).</summary>
     [HttpPut("proton-suggestions")]
     [HasPermission(PermissionCodes.CompanySettingsManage)]

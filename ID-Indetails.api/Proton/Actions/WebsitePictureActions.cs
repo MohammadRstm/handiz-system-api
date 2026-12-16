@@ -7,13 +7,17 @@ using ID_Indetails.api.DTO.Request.Website;
 using ID_Indetails.api.DTO.Response.Website;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Services.Files.Abstraction;
+using ID_Indetails.api.Services.Portal.Abstraction;
+using ID_Indetails.api.Services.Projects.Abstraction;
 using ID_Indetails.api.Services.Website.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
 
 /*
- * The Website family, continued: what the home page's moving strip shows, and a project's pictures (their description,
- * removing one, their order). Adding a picture needs a file from the person's own device, so it stays theirs.
+ * The Website family, continued: what the home page's moving strip shows, and a project's pictures (adding one from a
+ * company project's pictures, their description, removing one, their order). A picture from the person's own device
+ * is still added by them in the app.
  */
 
 /// <param name="Before">The strip as it was when proposed, project ids in order: if it changed since, the change is refused.</param>
@@ -36,7 +40,7 @@ public sealed class ProposeWebsiteConveyorTool(IWebsiteProjectService projects) 
 
     public override string Description =>
         "Propose which projects the company's public website shows in the moving strip (the conveyor) on its home page, and " +
-        "in what order. The whole strip is set, up to 20 published projects. The user types the phrase on the card to confirm.";
+        "in what order. The whole strip is set, up to 20 published projects. The user checks the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -112,15 +116,22 @@ public enum ProtonPictureStep
     Update,
     Remove,
     Order,
+    Add,
 }
+
+/// <summary>A picture to add: one of a company project's pictures, copied in on confirming.</summary>
+/// <param name="FromProjectId">The company project it is copied from.</param>
+public sealed record WebsitePictureAdd(long FromProjectId, WebsitePictureSource Source, string Alt, bool Concept);
 
 /// <param name="Before">The project's last change when proposed: if it changed since, the step is refused.</param>
 public sealed record WebsitePictureArgs(
-    ProtonPictureStep Step, long ProjectId, long? PictureId, WebsiteImageEditRequest? Edit, WebsiteOrderRequest? Order, DateTime Before);
+    ProtonPictureStep Step, long ProjectId, long? PictureId, WebsiteImageEditRequest? Edit, WebsiteOrderRequest? Order, DateTime Before,
+    WebsitePictureAdd? Add = null);
 
 public sealed record WebsitePictureInput : ProtonActionInput
 {
-    [Description("update: change a picture's description; remove: take a picture off the project; order: set the order of a project's pictures.")]
+    [Description("add: add one of a company project's pictures to the gallery or the concept pictures; update: change a picture's " +
+                 "description; remove: take a picture off the project; order: set the order of a project's pictures.")]
     public required ProtonPictureStep Step { get; init; }
 
     [Description("The website project's id, from get_website_projects.")]
@@ -129,8 +140,17 @@ public sealed record WebsitePictureInput : ProtonActionInput
     [Description("The picture's id, from get_website_projects with this website_project_id; for update and remove.")]
     public long? PictureId { get; init; }
 
-    [Description("update: the new description of the picture, read out to people who can't see it.")]
+    [Description("add and update: the picture's description, read out to people who can't see it (up to 200 characters).")]
     public string? Alt { get; init; }
+
+    [Description("add: the company project the picture is copied from, from find. Leave out for the project the website project is linked to.")]
+    public long? ProjectId { get; init; }
+
+    [Description("add: an image file's item_id among that project's files, from get_project_files (a JPEG, PNG or WebP image). Leave out for the project's photo.")]
+    public long? ItemId { get; init; }
+
+    [Description("add: true for one of the (up to five) concept pictures, false or left out for the gallery.")]
+    public bool? Concept { get; init; }
 
     [Description("order: the ids of every picture of one list (the gallery, or the concept pictures; they are ordered apart), " +
                  "each once, in the new order.")]
@@ -138,17 +158,22 @@ public sealed record WebsitePictureInput : ProtonActionInput
 }
 
 /// <summary>
-/// Changes a picture of a website project's gallery or concept row (its description, removing it, their order), once
-/// confirmed with the project's title typed. The card, page and main pictures are changed in the app.
+/// Changes a picture of a website project's gallery or concept row (adding one from a company project, its description,
+/// removing it, their order), once confirmed with the project's title shown on the card to check. The card, page and main
+/// pictures are changed in the app.
 /// </summary>
-public sealed class ProposeWebsitePictureTool(IWebsiteProjectService projects) : ProtonActionTool<WebsitePictureInput, WebsitePictureArgs>
+public sealed class ProposeWebsitePictureTool(
+    IWebsiteProjectService projects, IProjectService companyProjects, IPortalContentService files, IFileService uploads)
+    : ProtonActionTool<WebsitePictureInput, WebsitePictureArgs>
 {
     public override string Name => "propose_website_picture";
 
     public override string Description =>
-        "Propose changing a picture on a project of the company's public website: the description (alt text) of a gallery or " +
-        "concept picture, removing it, or the order of the gallery or the concept pictures. Adding a picture, or changing " +
-        "the card, page or main picture, is done in the app. The user types the project's title to confirm.";
+        "Propose changing a picture on a project of the company's public website: adding one of a company project's pictures " +
+        "(an image among its files, from get_project_files, or its photo) to the gallery or the concept pictures, with a " +
+        "description; the description (alt text) of a gallery or concept picture; removing it; or the order of the gallery or " +
+        "the concept pictures. A picture from the person's own device, or the card, page or main picture, is changed in the " +
+        "app. The user checks the project's title on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -159,6 +184,7 @@ public sealed class ProposeWebsitePictureTool(IWebsiteProjectService projects) :
         [ProtonPictureStep.Update] = ProtonEndpoint.OfWrite<WebsiteController>(nameof(WebsiteController.UpdateImage)),
         [ProtonPictureStep.Remove] = ProtonEndpoint.OfWrite<WebsiteController>(nameof(WebsiteController.RemoveImage)),
         [ProtonPictureStep.Order] = ProtonEndpoint.OfWrite<WebsiteController>(nameof(WebsiteController.OrderImages)),
+        [ProtonPictureStep.Add] = ProtonEndpoint.OfWrite<WebsiteController>(nameof(WebsiteController.AddImage)),
     };
 
     public override ProtonEndpoint Endpoint => Steps[ProtonPictureStep.Update];
@@ -173,6 +199,11 @@ public sealed class ProposeWebsitePictureTool(IWebsiteProjectService projects) :
         var project = await projects.GetAsync(input.WebsiteProjectId, cancellationToken);
         var target = new ProtonRef(ProtonRefType.WebsiteProject, project.Id, project.Title, DomainCodes.Website);
         var before = project.UpdatedAt ?? project.CreatedAt;
+
+        if (input.Step == ProtonPictureStep.Add)
+        {
+            return await AddAsync(project, input, before, target, cancellationToken);
+        }
 
         if (input.Step == ProtonPictureStep.Order)
         {
@@ -217,7 +248,16 @@ public sealed class ProposeWebsitePictureTool(IWebsiteProjectService projects) :
             target);
     }
 
-    protected override object? RequestOf(WebsitePictureArgs args) => args.Step == ProtonPictureStep.Update ? args.Edit : args.Order;
+    /// <summary>
+    /// What is validated on the card and on confirming. An added picture has no file until it is copied in on confirming,
+    /// so its request is validated then, with the copy's id.
+    /// </summary>
+    protected override object? RequestOf(WebsitePictureArgs args) => args.Step switch
+    {
+        ProtonPictureStep.Update => args.Edit,
+        ProtonPictureStep.Order => args.Order,
+        _ => null,
+    };
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsitePictureArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -227,6 +267,19 @@ public sealed class ProposeWebsitePictureTool(IWebsiteProjectService projects) :
             throw new BusinessRuleException(ErrorCodes.ProtonActionStale, "The website project changed since Proton proposed this. Ask again.");
         }
 
+        if (args.Step == ProtonPictureStep.Add)
+        {
+            var add = args.Add!;
+            // read again through its service: the person must still see the project
+            var from = await companyProjects.GetAsync(add.FromProjectId, cancellationToken);
+            var fileId = await WebsiteCopies.CopyAsync(files, uploads, from, add.Source, cancellationToken);
+            var request = new WebsiteImageRequest { FileId = fileId, Alt = add.Alt, Concept = add.Concept };
+            await context.ValidateAsync(request, cancellationToken);
+            var added = await projects.AddImageAsync(project.Id, request, cancellationToken);
+            return new ProtonActionDone($"Added a picture to {added.Title}.", "website_project", added.Id,
+                [new ProtonRef(ProtonRefType.WebsiteProject, added.Id, added.Title, DomainCodes.Website)]);
+        }
+
         var (message, changed) = args.Step switch
         {
             ProtonPictureStep.Update => ($"Changed a picture's description on {project.Title}.", await projects.UpdateImageAsync(project.Id, args.PictureId!.Value, args.Edit!, cancellationToken)),
@@ -234,6 +287,34 @@ public sealed class ProposeWebsitePictureTool(IWebsiteProjectService projects) :
             _ => ($"Changed the order of the pictures of {project.Title}.", await projects.OrderImagesAsync(project.Id, args.Order!, cancellationToken)),
         };
         return new ProtonActionDone(message, "website_project", changed.Id, [new ProtonRef(ProtonRefType.WebsiteProject, changed.Id, changed.Title, DomainCodes.Website)]);
+    }
+
+    private async Task<(WebsitePictureArgs, ProtonPreview, ProtonRef?)> AddAsync(
+        WebsiteProjectResponse project, WebsitePictureInput input, DateTime before, ProtonRef target, CancellationToken cancellationToken)
+    {
+        var alt = input.Alt?.Trim();
+        if (string.IsNullOrEmpty(alt) || alt.Length > WebsiteRules.MaxAltLength)
+        {
+            throw new ProtonToolInputException($"Give the picture a description, up to {WebsiteRules.MaxAltLength} characters: what it shows.");
+        }
+
+        var concept = input.Concept == true;
+        if (concept && project.ConceptImages.Count >= WebsiteRules.MaxConceptImages)
+        {
+            throw new ProtonToolInputException($"{project.Title} already has {WebsiteRules.MaxConceptImages} concept pictures, the most it can: remove one first.");
+        }
+
+        var fromId = input.ProjectId ?? project.LinkedProject?.Id
+            ?? throw new ProtonToolInputException($"{project.Title} isn't linked to a company project: say which project the picture comes from.");
+        var from = await companyProjects.GetAsync(fromId, cancellationToken);
+        var source = WebsiteCopies.Source(from, await WebsiteCopies.ImagesAsync(files, from, cancellationToken), input.ItemId, "picture");
+        var where = concept ? "the concept pictures" : "the gallery";
+        return (new WebsitePictureArgs(ProtonPictureStep.Add, project.Id, null, null, null, before, new WebsitePictureAdd(from.Id, source, alt, concept)),
+            new ProtonPreview($"Add a picture to {project.Title}",
+                [new ProtonChange($"Picture in {where}", null, source.Name), new ProtonChange("Copied from", null, from.Title), new ProtonChange("Description", null, alt)],
+                project.Published ? "It shows on the project's page on the public website as soon as you confirm." : "The project is a draft: the website doesn't show it yet.",
+                Confirm: ProtonConfirm.Typed, Phrase: project.Title, Area: DomainCodes.Website),
+            target);
     }
 
     private static (long Id, string Name) Named(WebsiteImageResponse picture)

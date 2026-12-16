@@ -27,6 +27,7 @@ public sealed class SiteLogService(
     ISiteTeamRepository team,
     IFileClaims fileClaims,
     IUnitOfWork unitOfWork,
+    VoiceTranscriptSignal transcripts,
     IClock clock) : ISiteLogService
 {
     public async Task<SiteLogResponse> CreateAsync(long projectId, SaveSiteLogRequest request, CancellationToken cancellationToken = default)
@@ -49,8 +50,14 @@ public sealed class SiteLogService(
             VoiceFileId = await ClaimVoiceAsync(request.VoiceFileId, cancellationToken),
             CreatedAt = clock.UtcNow,
         };
+        await SetPhotosAsync(log, request.PhotoIds ?? [], cancellationToken);
         team.AddLog(log);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (log.VoiceFileId is not null)
+        {
+            transcripts.Wake();
+        }
+
         return await DescribeAsync(actor, log.Id, cancellationToken);
     }
 
@@ -66,14 +73,27 @@ public sealed class SiteLogService(
 
         Throw(SiteTeamRules.CheckEditable(clock.ToCompanyDate(log.CreatedAt), clock.CompanyToday));
         log.Body = (request.Body ?? string.Empty).Trim();
-        if (request.VoiceFileId != log.VoiceFileId)
+        var newVoice = request.VoiceFileId != log.VoiceFileId;
+        if (newVoice)
         {
             // A replaced or removed voice note is attached to nothing now, so the cleanup job deletes it.
             log.VoiceFileId = await ClaimVoiceAsync(request.VoiceFileId, cancellationToken);
+            log.VoiceTranscript = null;
+            log.VoiceTranscribedAt = null;
+        }
+
+        if (request.PhotoIds is { } photoIds)
+        {
+            await SetPhotosAsync(log, photoIds, cancellationToken);
         }
 
         log.UpdatedAt = clock.UtcNow;
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (newVoice && log.VoiceFileId is not null)
+        {
+            transcripts.Wake();
+        }
+
         return await DescribeAsync(actor, log.Id, cancellationToken);
     }
 
@@ -122,7 +142,34 @@ public sealed class SiteLogService(
         r.Voice is { } voice ? FileMapper.ToResponse(voice) : null,
         r.Log.CreatedAt,
         r.Log.UpdatedAt,
-        r.Log.UserId == actor.UserId && SiteTeamRules.IsEditable(clock.ToCompanyDate(r.Log.CreatedAt), clock.CompanyToday));
+        r.Log.UserId == actor.UserId && SiteTeamRules.IsEditable(clock.ToCompanyDate(r.Log.CreatedAt), clock.CompanyToday),
+        (r.Photos ?? []).Select(FileMapper.ToResponse).ToList(),
+        r.Log.VoiceTranscript);
+
+    /// <summary>
+    /// The log's photos become those given, in their order: the ones it has stay, each new one is the writer's own upload of
+    /// a photo, attached to nothing yet. One taken off is attached to nothing now, so the cleanup job deletes it.
+    /// </summary>
+    private async Task SetPhotosAsync(SiteLog log, IReadOnlyList<long> photoIds, CancellationToken cancellationToken)
+    {
+        var kept = log.Photos.ToDictionary(p => p.FileId);
+        foreach (var gone in log.Photos.Where(p => !photoIds.Contains(p.FileId)).ToList())
+        {
+            log.Photos.Remove(gone);
+        }
+
+        for (var position = 0; position < photoIds.Count; position++)
+        {
+            if (kept.TryGetValue(photoIds[position], out var photo))
+            {
+                photo.Position = position;
+                continue;
+            }
+
+            var file = await fileClaims.ClaimAsync(photoIds[position], FileKind.Image, cancellationToken);
+            log.Photos.Add(new SiteLogPhoto { FileId = file.Id, Position = position });
+        }
+    }
 
     /// <summary>The writer's own recording, not attached anywhere else (someone else's upload reads as not found).</summary>
     private async Task<long?> ClaimVoiceAsync(long? fileId, CancellationToken cancellationToken)

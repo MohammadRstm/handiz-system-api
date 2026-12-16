@@ -6,6 +6,9 @@ public enum ProtonActionStatus
     /// <summary>Proposed, waiting for the user to confirm or cancel.</summary>
     Pending,
 
+    /// <summary>Confirmed for a later time (<c>RunAt</c>): it runs then, once, as the user, unless they cancel it first.</summary>
+    Scheduled,
+
     /// <summary>Confirmed and running. Never run again, even if the API stopped half way.</summary>
     Executing,
 

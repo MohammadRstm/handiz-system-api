@@ -31,6 +31,7 @@ public sealed class SocialPublisher(
     ISocialPostRepository posts,
     IMetaClient meta,
     IContentStore store,
+    SocialMediaLinks links,
     SocialRenderer renderer,
     SocialNotifier notifier,
     SocialMediaSignal library,
@@ -378,23 +379,27 @@ public sealed class SocialPublisher(
 
         if (steps.Container is null)
         {
+            // decided when it goes out, from what the post holds then (docs/social-media.md, "The AI label")
+            var aiMade = SocialPostViews.AiLabelOn(target.Post);
             if (video is not null)
             {
                 var story = target.Placement == SocialPlacement.Story;
                 steps.Container = await meta.AddInstagramContainerAsync(
                     account,
                     new MetaContainerRequest(
-                        null, story ? null : caption, Story: story, VideoUrl: video.Url, Reel: !story, ThumbOffsetMs: story ? null : video.CoverMs),
+                        null, story ? null : caption, Story: story, VideoUrl: video.Url, Reel: !story, ThumbOffsetMs: story ? null : video.CoverMs,
+                        AiGenerated: aiMade),
                     cancellationToken);
             }
             else if (target.Placement == SocialPlacement.Story)
             {
-                steps.Container = await meta.AddInstagramContainerAsync(account, new MetaContainerRequest(pictures[0].Url, Story: true), cancellationToken);
+                steps.Container = await meta.AddInstagramContainerAsync(
+                    account, new MetaContainerRequest(pictures[0].Url, Story: true, AiGenerated: aiMade), cancellationToken);
             }
             else if (pictures.Count == 1)
             {
                 steps.Container = await meta.AddInstagramContainerAsync(
-                    account, new MetaContainerRequest(pictures[0].Url, caption, pictures[0].Media.AltText), cancellationToken);
+                    account, new MetaContainerRequest(pictures[0].Url, caption, pictures[0].Media.AltText, AiGenerated: aiMade), cancellationToken);
             }
             else
             {
@@ -406,7 +411,9 @@ public sealed class SocialPublisher(
                 }
 
                 steps.Container = await meta.AddInstagramContainerAsync(
-                    account, new MetaContainerRequest(null, caption, Children: pictures.Select(p => steps.Children[p.Media.Id]).ToList()), cancellationToken);
+                    account,
+                    new MetaContainerRequest(null, caption, Children: pictures.Select(p => steps.Children[p.Media.Id]).ToList(), AiGenerated: aiMade),
+                    cancellationToken);
             }
 
             await SaveAsync(target, steps, cancellationToken);
@@ -546,21 +553,11 @@ public sealed class SocialPublisher(
 
     private static string Gone(SocialPostMedia media) => $"{media.Asset.Name} is no longer in storage, so the post couldn't be made ready.";
 
-    /// <summary>A link the platform downloads a picture or a video from: the store's, made whole when the store's start with "/".</summary>
+    /// <summary>A link the platform downloads a picture or a video from.</summary>
     private async Task<string> LinkAsync(string key, string fileName, string contentType, CancellationToken cancellationToken)
-    {
-        var url = await store.GetDownloadUrlAsync(
-            key, fileName, contentType, inline: true, clock.UtcNow.AddMinutes(options.Value.MediaLinkMinutes), cancellationToken);
-        if (!url.StartsWith('/'))
-        {
-            return url;
-        }
-
-        return options.Value.PublicBaseUrl is { Length: > 0 } publicBase
-            ? publicBase.TrimEnd('/') + url
-            : throw new Stopped(
+        => await links.PublicLinkAsync(key, fileName, contentType, clock.UtcNow.AddMinutes(options.Value.MediaLinkMinutes), cancellationToken)
+            ?? throw new Stopped(
                 "The platforms can't download pictures from this server's file storage. Set a public address for it (Social:Publishing:PublicBaseUrl).");
-    }
 
     /// <summary>A post's address is nice to have: failing to read it never undoes a post that is out.</summary>
     private async Task<string?> LinkOrNullAsync(Func<Task<string?>> ask)

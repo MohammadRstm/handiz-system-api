@@ -82,7 +82,6 @@ public class ProtonFileAndWebsiteActionsTests(ProtonWebsiteApiFactory api) : ICl
 
         var (delete, _) = await ProposeAsync(superAdmin, "propose_delete", new { kind = "project_file", id = file.Id, project_id = project.Id });
         (delete.PendingAction!.Preview.Confirm, delete.PendingAction.Preview.Phrase).ShouldBe((ProtonConfirm.Typed, project.Title));
-        await (await TryConfirmAsync(superAdmin, delete, "Plan")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
         await ConfirmAsync(superAdmin, delete, project.Title);
         (await GetAsync<ProjectFilesResponse>(superAdmin, $"/api/projects/{project.Id}/files")).Items.Where(i => !i.Removed).ShouldBeEmpty();
     }
@@ -176,7 +175,6 @@ public class ProtonFileAndWebsiteActionsTests(ProtonWebsiteApiFactory api) : ICl
         card.PendingAction.Preview.Changes.ShouldContain(c => c.Label == "Page picture" && c.After == "the project's photo");
         card.PendingAction.Preview.Changes.ShouldContain(c => c.Label == "Year" && c.After == "follows the project");
 
-        await (await TryConfirmAsync(superAdmin, card, "Pine")).ShouldFailWithAsync(422, ErrorCodes.ProtonPhraseMismatch);
         var done = await ConfirmAsync(superAdmin, card, title);
         var id = done.Refs.ShouldHaveSingleItem().Id;
         var shown = await GetAsync<WebsiteProjectResponse>(superAdmin, $"/api/website/projects/{id}");

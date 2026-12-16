@@ -2,14 +2,19 @@ using System.ComponentModel;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Controllers;
+using ID_Indetails.api.DTO.Request.Notifications;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
+using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Boqs.Abstraction;
 using ID_Indetails.api.Services.LeadSearch.Abstraction;
 using ID_Indetails.api.Services.Messaging.Abstraction;
+using ID_Indetails.api.Services.Notifications.Abstraction;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
+using ID_Indetails.api.Services.Social.Abstraction;
+using ID_Indetails.api.Services.Talent.Abstraction;
 using Microsoft.Extensions.Options;
 
 namespace ID_Indetails.api.Proton.Tools;
@@ -58,6 +63,10 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
     private static readonly ProtonEndpoint ProjectWork = ProtonEndpoint.Of<WorkInsightsController>(nameof(WorkInsightsController.ProjectWork));
     private static readonly ProtonEndpoint Meetings = ProtonEndpoint.Of<MeetingsController>(nameof(MeetingsController.List));
     private static readonly ProtonEndpoint Insights = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Project));
+    private static readonly ProtonEndpoint Boa = ProtonEndpoint.Of<BoaController>(nameof(BoaController.List));
+
+    /// <summary>Every part a tab can open on: a part no tab has would never open.</summary>
+    public static IEnumerable<ProtonProjectPart> KnownParts => PortalParts.Concat(SiteParts).Distinct();
 
     public override string Name => "open_record";
 
@@ -68,8 +77,9 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
         "supervision and staff, for whoever sees the site), on a Design client project payments (the client's payments) " +
         "and vos (its variation orders) for those who see its money, insights (its profitability, where its profit comes from " +
         "and what-if simulations) on a Design client project or a site for those who see its money, and on Design projects analytics (charts of its work), contributors (who worked on it and how much), " +
-        "timeline (its history as a calendar), files (the project's files, optionally one section) or portal (what its " +
-        "client sees in the client portal, who of them has access, and the discussion with them). Opening needs no other " +
+        "timeline (its history as a calendar), files (the project's files, optionally one section), portal (what its " +
+        "client sees in the client portal, who of them has access, and the discussion with them) or boa (a Design project's dated " +
+        "record for the client of requests, submissions, meetings and comments). Opening needs no other " +
         "lookup; only read data too if the user also asked a question about it.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonRecords.ProjectGet;
@@ -133,6 +143,8 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
             ProtonProjectSection.Meetings => await context.CanCallAsync(Meetings),
             ProtonProjectSection.Files => await portal.CanOpenFilesAsync(project, part, context),
             ProtonProjectSection.Portal => await portal.CanOpenPortalAsync(project, part, context, cancellationToken),
+            // a Design project's BOA, for those who keep it
+            ProtonProjectSection.Boa => design && await context.CanCallAsync(Boa),
             _ => false,
         };
     }
@@ -180,16 +192,38 @@ public sealed record OpenPageInput
     [Description("projects page only: show this client's projects (id from find).")]
     public long? ClientId { get; init; }
 
-    [Description("financials: overview, projects, clients, billing, costs or insights (the business's Financial Intelligence: its projects' financial risks, its spending's trends and anomalies, and in Design its labour cost). reports: utilization (each Design employee's logged against expected hours). No other page has a tab.")]
+    [Description("financials: overview, projects, clients, billing, costs or insights (the business's Financial Intelligence: its projects' financial risks, its spending's trends and anomalies, and in Design its labour cost). reports: overview, projects, people, utilization (each Design employee's logged against expected hours), money or entries. company_reports: monthly or annual. social_analytics: overview, content, audience, publishing, campaigns or paid (the ads' money). pocket: overview or transactions. No other page has a tab.")]
     public ProtonPageTab? Tab { get; init; }
 
     [Description("lead_search_leads only: open this lead (id from get_leads).")]
     public long? LeadId { get; init; }
+
+    [Description("talent_jobs only: open this job opening (id from get_job_openings).")]
+    public long? JobId { get; init; }
+
+    [Description("company_reports and company_calendar only: the year to open on.")]
+    public int? Year { get; init; }
+
+    [Description("company_reports and company_calendar only, with year: the month to open on, 1 to 12.")]
+    public int? Month { get; init; }
+
+    [Description("company_calendar only: the day to open, instead of a year or month.")]
+    public DateOnly? Day { get; init; }
+
+    [Description("help only: the topic to list.")]
+    public ProtonHelpTopic? Topic { get; init; }
+
+    [Description("notifications only: open what this notification is about, as clicking it would (its id from get_my_notifications).")]
+    public long? NotificationId { get; init; }
 }
 
 /// <summary>Opens one of a fixed set of pages, if the user may open it: each page needs what its own endpoint needs.</summary>
-public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : ProtonTool<OpenPageInput>
+public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITalentJobService jobs, INotificationService notifications)
+    : ProtonTool<OpenPageInput>
 {
+    /// <summary>How far back a notification is looked for: get_my_notifications shows the newest 15.</summary>
+    private const int RecentNotifications = 100;
+
     /// <summary>
     /// The endpoint behind each page, whose permission the page needs (none for pages every signed-in person has, where
     /// the app's own route access still decides), the one business it is in (if only one), and whether it is in the
@@ -206,24 +240,38 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
             [ProtonPage.Meetings] = (ProtonEndpoint.Of<MeetingsController>(nameof(MeetingsController.List)), null, false, "meetings"),
             [ProtonPage.Activity] = (ProtonEndpoint.Of<ActivityController>(nameof(ActivityController.List)), DomainCodes.Design, false, "activity"),
             [ProtonPage.Reports] = (ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Work)), DomainCodes.Design, false, "reports"),
+            [ProtonPage.NotLogging] = (ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.NotLogging)), DomainCodes.Design, false, "who isn't logging"),
+            [ProtonPage.Workload] = (ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Workload)), null, false, "the workload"),
+            [ProtonPage.HandedOut] = (ProtonEndpoint.Of<MyWorkController>(nameof(MyWorkController.HandedOut)), null, false, "the work you handed out"),
+            [ProtonPage.ProtonChanges] = (ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.Changes)), null, false, "what Proton changed"),
             [ProtonPage.CompanyOverview] = (ProtonEndpoint.Of<CompanyOverviewController>(nameof(CompanyOverviewController.Get)), null, true, "the company overview"),
             [ProtonPage.CompanyExpenses] = (ProtonEndpoint.Of<OverheadController>(nameof(OverheadController.Get)), null, true, "company expenses"),
             [ProtonPage.Settings] = (null, null, false, "settings"),
             [ProtonPage.Notifications] = (null, null, false, "notifications"),
             [ProtonPage.Messages] = (null, null, false, "messages"),
             [ProtonPage.Help] = (null, null, false, "help"),
+            // the person's own salary advances (Proton never reads them) and Proton's own page of saved chats
+            [ProtonPage.MyAdvances] = (null, null, false, "your salary advances"),
+            [ProtonPage.Assistant] = (null, null, false, "your chats with Proton"),
+            // the app's own page, outside every area
+            [ProtonPage.ChangePassword] = (null, null, true, "the change password page"),
             // the figures on these never reach Proton: it only opens them
             [ProtonPage.Schedules] = (ProtonEndpoint.Of<SchedulesController>(nameof(SchedulesController.List)), null, true, "schedules"),
             [ProtonPage.Salaries] = (ProtonEndpoint.Of<SalariesController>(nameof(SalariesController.List)), null, true, "salaries"),
             [ProtonPage.ProjectPay] = (ProtonEndpoint.Of<ProjectPayController>(nameof(ProjectPayController.Get)), null, true, "project pay"),
             [ProtonPage.ProtonBudget] = (ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.Budget)), null, true, "Proton's budget"),
+            [ProtonPage.HiggsfieldBudget] = (ProtonEndpoint.Of<SocialGenerationsController>(nameof(SocialGenerationsController.Budget)), null, true, "Higgsfield's spending"),
             [ProtonPage.CompanySettings] = (null, null, true, "company settings"),
             [ProtonPage.CompanyProfile] = (null, null, true, "your profile"),
             [ProtonPage.Launcher] = (null, null, true, "the start page"),
+            [ProtonPage.TimeOff] = (ProtonEndpoint.Of<TimeOffController>(nameof(TimeOffController.List)), null, true, "time off"),
+            [ProtonPage.CompanyReports] = (ProtonEndpoint.Of<CompanyReportsController>(nameof(CompanyReportsController.Monthly)), null, true, "the company's reports"),
+            [ProtonPage.CompanyCalendar] = (ProtonEndpoint.Of<CompanyCalendarController>(nameof(CompanyCalendarController.Year)), null, true, "the company calendar"),
             // the person's own pages: their route decides who has them (employees)
             [ProtonPage.MyWork] = (null, null, false, "your work"),
             [ProtonPage.MyProfile] = (null, null, false, "your profile"),
             [ProtonPage.Calendar] = (ProtonEndpoint.Of<MeetingsController>(nameof(MeetingsController.List)), null, false, "your calendar"),
+            [ProtonPage.MyTimeOff] = (ProtonEndpoint.Of<MeTimeOffController>(nameof(MeTimeOffController.Mine)), DomainCodes.Design, false, "your time off"),
             // Execution's own: the pocket money and everyone's daily logs for admins, a site staff member's daily log and sites
             [ProtonPage.Pocket] = (ProtonEndpoint.Of<PocketController>(nameof(PocketController.Get)), DomainCodes.Execution, false, "the pocket money"),
             [ProtonPage.SiteLogs] = (ProtonEndpoint.Of<SiteLogsController>(nameof(SiteLogsController.List)), DomainCodes.Execution, false, "the daily logs"),
@@ -239,6 +287,7 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
             [ProtonPage.WebsiteContact] = (WebsiteRead, null, true, "the website's contact and social links"),
             [ProtonPage.WebsiteSite] = (WebsiteRead, null, true, "the website's site settings"),
             [ProtonPage.WebsiteStaff] = (ProtonEndpoint.Of<EmployeesController>(nameof(EmployeesController.List)), null, true, "the website's staff"),
+            [ProtonPage.WebsiteSettings] = (null, null, true, "the Website area's settings"),
             // the Social media area: a service like the website, so it has no business domain either
             [ProtonPage.SocialCalendar] = (ProtonEndpoint.Of<SocialCalendarController>(nameof(SocialCalendarController.Get)), null, true, "the social media calendar"),
             [ProtonPage.SocialPosts] = (ProtonEndpoint.Of<SocialPostsController>(nameof(SocialPostsController.List)), null, true, "the social media posts"),
@@ -248,6 +297,7 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
             [ProtonPage.SocialAnalytics] = (ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Get)), null, true, "the social media analytics"),
             [ProtonPage.SocialAds] = (ProtonEndpoint.Of<SocialAdsController>(nameof(SocialAdsController.Get)), null, true, "the social media ads"),
             [ProtonPage.SocialLeads] = (ProtonEndpoint.Of<SocialLeadsController>(nameof(SocialLeadsController.List)), null, true, "the social media leads"),
+            [ProtonPage.SocialEnquiries] = (ProtonEndpoint.Of<SocialEnquiriesController>(nameof(SocialEnquiriesController.List)), null, true, "the website's enquiries"),
             // the Leads area: Lead Search, a service with no business domain either
             [ProtonPage.LeadSearchLeads] = (ProtonEndpoint.Of<LeadsController>(nameof(LeadsController.List)), null, true, "the leads"),
             [ProtonPage.LeadSearchSearches] = (ProtonEndpoint.Of<LeadSearchesController>(nameof(LeadSearchesController.List)), null, true, "the lead searches"),
@@ -255,7 +305,14 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
             // the Talent area: a service too, with no business domain
             [ProtonPage.TalentJobs] = (ProtonEndpoint.Of<TalentController>(nameof(TalentController.Jobs)), null, true, "the job openings"),
             [ProtonPage.TalentApplicants] = (ProtonEndpoint.Of<TalentController>(nameof(TalentController.Applications)), null, true, "the people who applied"),
+            [ProtonPage.TalentStaff] = (ProtonEndpoint.Of<EmployeesController>(nameof(EmployeesController.List)), null, true, "the Talent area's staff"),
+            [ProtonPage.TalentSettings] = (null, null, true, "the Talent area's settings"),
         };
+
+    /// <summary>Every page this tool can open, and every tab one of them has: a value missing here would throw on a user's question.</summary>
+    public static IEnumerable<ProtonPage> KnownPages => Pages.Keys;
+
+    public static IEnumerable<ProtonPageTab> KnownTabs => Tabs.Values.SelectMany(t => t).Distinct();
 
     private static ProtonEndpoint WebsiteRead => ProtonEndpoint.Of<WebsiteController>(nameof(WebsiteController.Projects));
 
@@ -265,18 +322,29 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
     /// <summary>The Design Reports page's utilization tab reads each Design employee's hours (report:view).</summary>
     private static readonly ProtonEndpoint ReportsUtilization = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Utilization));
 
-    /// <summary>The tabs each page has: only Financials and Design Reports have any.</summary>
+    /// <summary>The tabs each page has: only these pages have any.</summary>
     private static readonly IReadOnlyDictionary<ProtonPage, IReadOnlySet<ProtonPageTab>> Tabs = new Dictionary<ProtonPage, IReadOnlySet<ProtonPageTab>>
     {
         [ProtonPage.Financials] = new HashSet<ProtonPageTab>
             { ProtonPageTab.Overview, ProtonPageTab.Projects, ProtonPageTab.Clients, ProtonPageTab.Billing, ProtonPageTab.Costs, ProtonPageTab.Insights },
-        [ProtonPage.Reports] = new HashSet<ProtonPageTab> { ProtonPageTab.Utilization },
+        [ProtonPage.Reports] = new HashSet<ProtonPageTab>
+            { ProtonPageTab.Overview, ProtonPageTab.Projects, ProtonPageTab.People, ProtonPageTab.Utilization, ProtonPageTab.Money, ProtonPageTab.Entries },
+        [ProtonPage.CompanyReports] = new HashSet<ProtonPageTab> { ProtonPageTab.Monthly, ProtonPageTab.Annual },
+        [ProtonPage.SocialAnalytics] = new HashSet<ProtonPageTab>
+            { ProtonPageTab.Overview, ProtonPageTab.Content, ProtonPageTab.Audience, ProtonPageTab.Publishing, ProtonPageTab.Campaigns, ProtonPageTab.Paid },
+        [ProtonPage.Pocket] = new HashSet<ProtonPageTab> { ProtonPageTab.Overview, ProtonPageTab.Transactions },
     };
+
+    /// <summary>Social media analytics' paid tab reads what the ads spent (social_ads:manage too, as the page).</summary>
+    private static readonly ProtonEndpoint SocialPaid = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Paid));
+
+    /// <summary>The first year the company's reports and calendar go back to (MonthlyReportService.MinYear).</summary>
+    private const int FirstYear = 2000;
 
     /// <summary>The person's own pages: only employees have them (an admin's profile is the company area's).</summary>
     private static readonly IReadOnlySet<ProtonPage> EmployeePages = new HashSet<ProtonPage>
     {
-        ProtonPage.MyWork, ProtonPage.MyProfile, ProtonPage.DailyLog, ProtonPage.MySites, ProtonPage.Calendar,
+        ProtonPage.MyWork, ProtonPage.MyProfile, ProtonPage.DailyLog, ProtonPage.MySites, ProtonPage.Calendar, ProtonPage.MyTimeOff,
     };
 
     /// <summary>Pages an employee has only in Design: site staff work from My sites and their daily log instead.</summary>
@@ -290,7 +358,7 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
     internal static readonly IReadOnlySet<ProtonPage> WebsiteArea = new HashSet<ProtonPage>
     {
         ProtonPage.WebsiteProjects, ProtonPage.WebsiteAnalytics, ProtonPage.WebsiteServices, ProtonPage.WebsiteLocations,
-        ProtonPage.WebsiteContact, ProtonPage.WebsiteSite, ProtonPage.WebsiteStaff,
+        ProtonPage.WebsiteContact, ProtonPage.WebsiteSite, ProtonPage.WebsiteStaff, ProtonPage.WebsiteSettings,
     };
 
     /// <summary>The pages of the Social media area: only for those who see it.</summary>
@@ -307,24 +375,32 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
     };
 
     /// <summary>The pages of the Talent area: only for those who see it.</summary>
-    internal static readonly IReadOnlySet<ProtonPage> TalentArea = new HashSet<ProtonPage> { ProtonPage.TalentJobs, ProtonPage.TalentApplicants };
+    internal static readonly IReadOnlySet<ProtonPage> TalentArea = new HashSet<ProtonPage>
+    {
+        ProtonPage.TalentJobs, ProtonPage.TalentApplicants, ProtonPage.TalentStaff, ProtonPage.TalentSettings,
+    };
 
     public override string Name => "open_page";
 
     public override string Description =>
         "Open a page of the app for the user: dashboard, projects (optionally one client's), clients, people (Design), financials " +
         "(optionally a tab: overview, projects, clients, billing, costs, or insights, its projects' financial risks, its " +
-        "spending's trends and anomalies and Design's labour cost), meetings, activity, reports (optionally its utilization " +
-        "tab: each Design employee's logged against expected hours), settings, notifications, messages, help, and in the company area " +
-        "the overview, expenses, schedules, salaries, project pay, Proton's budget, company settings, the profile and the " +
-        "start page; in Execution the pocket money and everyone's daily logs (site_logs); for employees their own my_work (Design), " +
-        "daily_log and my_sites (Execution site staff), calendar (the meetings they see, by month) and my_profile (they don't see " +
+        "spending's trends and anomalies and Design's labour cost), meetings, activity, reports (Design; optionally a tab: overview, " +
+        "projects, people, utilization, each Design employee's logged against expected hours, money or entries), not_logging (Design: " +
+        "who logged nothing this week), workload (Design or Execution: who is overloaded and who has room), handed_out (Design or Execution: the work the user handed out and where it stands), proton_changes (what you changed for the user, with Undo), settings, notifications, messages, help (optionally on a topic), my_advances (the user's own salary advances), " +
+        "assistant (the user's saved chats with you), change_password, and in the company area " +
+        "the overview, expenses, schedules, salaries, project pay, Proton's budget, company settings, the profile, the " +
+        "start page, time_off (everyone's time off, for those who decide it), company_reports (the monthly or annual reports, " +
+        "optionally on a year and month) and company_calendar (Design hours, holidays and time off, optionally on a year, month or day); " +
+        "in Execution the pocket money (optionally its transactions tab) and everyone's daily logs (site_logs); for employees their own my_work (Design), " +
+        "my_time_off (Design), daily_log and my_sites (Execution site staff), calendar (the meetings they see, by month) and my_profile (they don't see " +
         "their pay); in the Website area (the company's public " +
         "website) its projects, analytics, services, locations, contact (email and social links), site (favicon, under " +
-        "construction, watermark check) and staff; in the Social media area (the company's posts on Facebook and Instagram) its " +
-        "social_calendar, social_posts, social_library, social_campaigns, social_accounts, social_analytics, social_ads (what the ads spent and brought) social_leads (who filled in the ad forms) and social_enquiries (who wrote through the website's contact form); in the Leads area " +
+        "construction, watermark check), staff and settings; in the Social media area (the company's posts on Facebook and Instagram) its " +
+        "social_calendar, social_posts, social_library, social_campaigns, social_accounts, social_analytics (optionally a tab), social_ads (what the ads spent and brought) social_leads (who filled in the ad forms) and social_enquiries (who wrote through the website's contact form); in the Leads area " +
         "(Lead Search) lead_search_leads (with lead_id for one lead), lead_search_searches and lead_search_setup; in the Talent area " +
-        "(the company's job openings) talent_jobs and talent_applicants, the people who applied, where hiring decisions are made. " +
+        "(the company's job openings) talent_jobs (with job_id for one job), talent_applicants, the people who applied, where hiring " +
+        "decisions are made, talent_staff and talent_settings. " +
         "Only these pages exist for Proton; it can't open any address. It never reads what salary or pay pages show.";
 
     // anyone who uses Proton, social media staff included (they see no projects): each page or window checks its own permission
@@ -351,6 +427,26 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
         {
             await context.RequireAsync(ReportsUtilization);
         }
+
+        if (input.Page == ProtonPage.SocialAnalytics && tab == ProtonPageTab.Paid)
+        {
+            await context.RequireAsync(SocialPaid);
+        }
+
+        if (input.Topic is not null && input.Page != ProtonPage.Help)
+        {
+            throw new ProtonToolInputException("Only help opens on a topic.");
+        }
+
+        // the Reports page's own rules for its money and entries tabs
+        if (input.Page == ProtonPage.Reports
+            && ((tab == ProtonPageTab.Money && !context.Access.Has(PermissionCodes.FinancialView))
+                || (tab == ProtonPageTab.Entries && !context.Access.Has(PermissionCodes.WorkEntryViewAll))))
+        {
+            throw new ProtonToolInputException($"The reports' {tab.ToString()!.ToLowerInvariant()} tab isn't available to this user.");
+        }
+
+        var (year, month, day) = PeriodOf(input, tab, context);
 
         if (WebsiteArea.Contains(input.Page) && !context.Access.VisibleDomains.Contains(DomainCodes.Website))
         {
@@ -386,6 +482,33 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
             label = lead.PrivatePerson ? "a private person's request" : lead.Organisation ?? "the lead";
         }
 
+        if (input.JobId is { } askedJob)
+        {
+            if (input.Page != ProtonPage.TalentJobs || leadId is not null)
+            {
+                throw new ProtonToolInputException("Only talent_jobs opens on one job.");
+            }
+
+            // the job's own GET (the jobs page's permission) decides whether it exists; its title comes from the record
+            var job = (await jobs.GetAsync(askedJob, cancellationToken)).Summary;
+            leadId = job.Id;
+            label = job.Title;
+        }
+
+        long? notificationId = null;
+        if (input.NotificationId is { } askedNotification)
+        {
+            if (input.Page != ProtonPage.Notifications)
+            {
+                throw new ProtonToolInputException("Only notifications opens on one notification.");
+            }
+
+            // only the user's own, as the bell lists them (the domains they can see); the app works out where it leads
+            var recent = await notifications.ListAsync(new NotificationListQuery { UnreadOnly = false, PageSize = RecentNotifications }, cancellationToken);
+            notificationId = recent.Items.Any(n => n.Id == askedNotification) ? askedNotification : throw new Exceptions.Base.NotFoundException("Not found.");
+            label = "the notification";
+        }
+
         string? domain = null;
         if (!company)
         {
@@ -419,10 +542,54 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads) : Pr
 
         var command = new ProtonUiCommand(
             ProtonUiCommandType.OpenPage, label, leadId, Domain: domain, Page: input.Page, ClientId: client?.Id,
-            Tab: tab);
+            Tab: tab, ItemId: notificationId, Year: year, Month: month, Day: day, HelpTopic: input.Topic);
         return new ProtonToolOutput(
             new UiOutcome(label, "The app opens it when your answer is shown. Say what you opened in a few words."),
             client is null ? [] : [client]) { UiCommand = command };
+    }
+
+    /// <summary>
+    /// The period the company's reports or calendar open on: a year, a month of a year, or (the calendar) a day. The
+    /// reports go no further than this month; the calendar to the end of next year, as the pages do.
+    /// </summary>
+    private static (int? Year, int? Month, DateOnly? Day) PeriodOf(OpenPageInput input, ProtonPageTab? tab, ProtonToolContext context)
+    {
+        if (input.Year is null && input.Month is null && input.Day is null)
+        {
+            return default;
+        }
+
+        var reports = input.Page == ProtonPage.CompanyReports;
+        if (!reports && input.Page != ProtonPage.CompanyCalendar)
+        {
+            throw new ProtonToolInputException("Only company_reports and company_calendar open on a year, month or day.");
+        }
+
+        var today = context.Today;
+        if (input.Day is { } day)
+        {
+            return reports || input.Year is not null || input.Month is not null
+                ? throw new ProtonToolInputException("The calendar opens on a day, or on a year and month, not both; the reports on a year or a month.")
+                : day.Year < FirstYear || day.Year > today.Year + 1
+                    ? throw new ProtonToolInputException("That day is outside the calendar.")
+                    : (null, null, day);
+        }
+
+        if (input.Year is not { } year)
+        {
+            throw new ProtonToolInputException("Give the month's year too.");
+        }
+
+        var last = reports ? today.Year : today.Year + 1;
+        if (year < FirstYear || year > last || input.Month is < 1 or > 12
+            || (reports && year == today.Year && input.Month > today.Month))
+        {
+            throw new ProtonToolInputException(reports ? "There is no report for that period." : "That period is outside the calendar.");
+        }
+
+        return reports && tab == ProtonPageTab.Annual && input.Month is not null
+            ? throw new ProtonToolInputException("An annual report has no month.")
+            : (year, input.Month, null);
     }
 
     /// <summary>
@@ -610,21 +777,29 @@ public sealed record OpenSurfaceInput
     [Description("The record it is for, from find or another tool: a project for edit_project, project_report, " +
                  "project_payment_terms, add_project_expense, site_pricing, new_invoice, record_payment, " +
                  "view_project_file, file_comments, portal_discussion, portal_preview, and on an Execution client site view_boq, " +
-                 "to_pocket and ask_pocket; a client for edit_client; a person for " +
+                 "to_pocket and ask_pocket, and project_progress, payment_history, project_client, blocked_change, project_about, " +
+                 "view_invoice, send_invoice, auto_invoice, view_receipt, project_budget, budget_history, new_design_vo, send_design_vo " +
+                 "and supervision_taken; a client for edit_client; a person for " +
                  "message_person; a website project for edit_website_project. Leave out for the others.")]
     public long? Id { get; init; }
 
-    [Description("view_project_file and file_comments (required), portal_discussion (optional, to open one file's thread): the project file's item_id, from get_project_files. view_boq (required): the BOQ's id, from list_boqs.")]
+    [Description("view_project_file and file_comments (required), portal_discussion (optional, to open one file's thread): the project file's item_id, from get_project_files. view_boq (required): the BOQ's id, from list_boqs. " +
+                 "view_invoice and send_invoice (required), record_payment (optional, to pay one invoice): the invoice's id. view_receipt: the payment's id. " +
+                 "blocked_change: the blocked change's id (from get_my_notifications). message_group: the chat group's id (from find_recipient). " +
+                 "new_social_post (optional): the campaign's id. send_design_vo (required): the variation order's id.")]
     public long? ItemId { get; init; }
+
+    [Description("new_social_post only (optional): the day the post's time starts on, today or later.")]
+    public DateOnly? Day { get; init; }
 
     [Description("Which business, for surfaces not tied to a record (new project, new client, invite, new meeting, settings). " +
                  "Leave out for the user's own.")]
     public ProtonDomain? Domain { get; init; }
 
-    [Description("settings_section only.")]
+    [Description("settings_section only. media is the Social media area's; labels and types are company-wide.")]
     public ProtonSettingsSection? Section { get; init; }
 
-    [Description("company_overview_tab only.")]
+    [Description("company_overview_tab only: overview, people, teams, meetings, forecast or pipeline.")]
     public ProtonCompanyTab? Tab { get; init; }
 }
 
@@ -635,9 +810,43 @@ public sealed record OpenSurfaceInput
 /// </summary>
 public sealed class OpenSurfaceTool(
     ProtonRecords records, ProtonPortalTab portal, IProjectFileCommentService fileComments, IPortalDiscussionService discussion,
-    IProjectService projects, IBoqService boqs)
+    IProjectService projects, IBoqService boqs, IBlockedChangeService blockedChanges, IInvoiceService invoices, IPaymentService payments,
+    IMessagingService messaging, ISocialCampaignService campaigns, IDesignVoService vos)
     : ProtonTool<OpenSurfaceInput>
 {
+    /// <summary>A budget, a variation order and supervision taken are shown only to those who see the money.</summary>
+    private static readonly ProtonEndpoint BudgetRead = ProtonEndpoint.Of<ProjectBudgetsController>(nameof(ProjectBudgetsController.Get));
+
+    private static readonly ProtonEndpoint VoRead = ProtonEndpoint.Of<DesignVosController>(nameof(DesignVosController.List));
+
+    private static readonly ProtonEndpoint SupervisionRead = ProtonEndpoint.Of<SupervisionWithdrawalsController>(nameof(SupervisionWithdrawalsController.List));
+
+    /// <summary>The billing windows are shown only to those who see the money (the app's billing windows check financial:view first).</summary>
+    private static readonly ProtonEndpoint BillingRead = ProtonEndpoint.Of<InvoicesController>(nameof(InvoicesController.Get));
+
+    /// <summary>A campaign's posts are read with the campaigns page's own permission.</summary>
+    private static readonly ProtonEndpoint CampaignRead = ProtonEndpoint.Of<SocialCampaignsController>(nameof(SocialCampaignsController.Get));
+
+    /// <summary>
+    /// Who has each settings section: whoever may change something in it, as the app's settingsSections.ts shows them;
+    /// none for the sections everyone has (the theme, Contact the developer, and the Social media area's media).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<ProtonSettingsSection, string[]> SettingsSections = new Dictionary<ProtonSettingsSection, string[]>
+    {
+        [ProtonSettingsSection.General] = [],
+        [ProtonSettingsSection.Time] = [PermissionCodes.DomainSettingsManage, PermissionCodes.WorkingTimeManage],
+        [ProtonSettingsSection.Finance] = [PermissionCodes.BillingSettingsManage, PermissionCodes.ExchangeRateManage, PermissionCodes.CompanySettingsManage, PermissionCodes.WorkingTimeManage],
+        [ProtonSettingsSection.Projects] = [PermissionCodes.DomainSettingsManage],
+        [ProtonSettingsSection.Notifications] = [PermissionCodes.DomainSettingsManage],
+        [ProtonSettingsSection.Teams] = [PermissionCodes.TeamManage],
+        [ProtonSettingsSection.Admins] = [PermissionCodes.EmployeeInvite, PermissionCodes.EmployeeInviteSuperAdmin, PermissionCodes.PermissionManage],
+        [ProtonSettingsSection.Data] = [PermissionCodes.WorkEntryViewAll],
+        [ProtonSettingsSection.Labels] = [PermissionCodes.CompanySettingsManage],
+        [ProtonSettingsSection.Contact] = [],
+        [ProtonSettingsSection.Types] = [PermissionCodes.CompanySettingsManage],
+        [ProtonSettingsSection.Media] = [],
+    };
+
     /// <summary>Site staff have no meetings page: they add a meeting on the site's own Meetings tab.</summary>
     internal const string MeetingOnSite =
         "Site staff add a meeting on the site's Meetings tab, not in a form opened from here: open the site there with open_record, or propose the meeting on a card.";
@@ -648,7 +857,8 @@ public sealed class OpenSurfaceTool(
         "Open a form, dialog or tab for the user (\"open the new project form\", \"let me edit Acme's details\", \"take me " +
         "to the finance settings\", \"I want to message Sara\", \"open the comments on the floor plan\", \"show me the " +
         "discussion with the client\", \"show me the floor plan PDF\", \"open the website project form\", \"open the VO for the second " +
-        "bathroom\", \"I want to move money to the pocket money\"). It only opens it: the user fills it in and " +
+        "bathroom\", \"I want to move money to the pocket money\", \"show me invoice 12\", \"open the blocked change\", \"start a post " +
+        "for Friday\"). It only opens it: the user fills it in and " +
         "saves it themselves. Use the record's id from find when the surface is for one. Changes you can propose go on a card instead.";
 
     // anyone who uses Proton, social media staff included (they see no projects): each page or window checks its own permission
@@ -662,9 +872,26 @@ public sealed class OpenSurfaceTool(
             await context.RequireAsync(endpoint);
         }
 
-        if (spec.EmailsSomeone && context.Turn != ProtonTurnOrigin.Typed)
+        if (spec.EmailsSomeone && !context.OwnWords)
         {
             throw new ProtonToolInputException("This form emails someone, so it opens only when the user asks for it in their own words.");
+        }
+
+        var settings = input.Surface == ProtonSurface.SettingsSection ? SettingsSectionOf(input, context) : (ProtonSettingsSection?)null;
+        var companyTab = input.Surface == ProtonSurface.CompanyOverviewTab ? input.Tab ?? ProtonCompanyTab.Overview : (ProtonCompanyTab?)null;
+        if (companyTab == ProtonCompanyTab.Meetings && !context.Access.Has(PermissionCodes.MeetingManage))
+        {
+            throw new ProtonToolInputException("The company overview's meetings tab is for those who manage meetings.");
+        }
+
+        if (companyTab == ProtonCompanyTab.Forecast && !context.Access.Has(PermissionCodes.FinancialView))
+        {
+            throw new ProtonToolInputException("The company overview's forecast tab is for those who see the money.");
+        }
+
+        if (companyTab == ProtonCompanyTab.Pipeline && !context.Access.Has(PermissionCodes.FinancialView))
+        {
+            throw new ProtonToolInputException("The company overview's pipeline tab is for those who see the money.");
         }
 
         ProtonRef? record = null;
@@ -677,7 +904,8 @@ public sealed class OpenSurfaceTool(
         }
         else if (!spec.Company)
         {
-            domain = spec.OnlyIn ?? input.Domain?.Code() ?? OpenPageTool.HomeDomain(context);
+            // the media section is the Social media area's Settings, not a business's
+            domain = settings == ProtonSettingsSection.Media ? DomainCodes.Social : spec.OnlyIn ?? input.Domain?.Code() ?? OpenPageTool.HomeDomain(context);
         }
 
         if (!spec.Company && (domain is null || !context.Access.VisibleDomains.Contains(domain)))
@@ -695,16 +923,39 @@ public sealed class OpenSurfaceTool(
             throw new ProtonToolInputException(MeetingOnSite);
         }
 
+        var day = input.Day is { } asked
+            ? input.Surface != ProtonSurface.NewSocialPost ? throw new ProtonToolInputException("Only new_social_post opens on a day.")
+                : asked < context.Today ? throw new ProtonToolInputException("A new post starts today or later.") : asked
+            : (DateOnly?)null;
+
         var itemId = await ItemOfAsync(input, record, context, cancellationToken);
         var label = record is null ? spec.Label : $"{spec.Label} for {record.Name}";
         var command = new ProtonUiCommand(
             ProtonUiCommandType.OpenSurface, label, record?.Id, domain, Surface: input.Surface,
-            SettingsSection: input.Surface == ProtonSurface.SettingsSection ? input.Section ?? ProtonSettingsSection.General : null,
-            CompanyTab: input.Surface == ProtonSurface.CompanyOverviewTab ? input.Tab ?? ProtonCompanyTab.Overview : null,
-            ItemId: itemId);
+            SettingsSection: settings,
+            CompanyTab: companyTab,
+            ItemId: itemId, Day: day);
         return new ProtonToolOutput(
             new UiOutcome(label, "The app opens it when your answer is shown, without filling or saving anything. Say what you opened."),
             record is null ? [] : [record]) { UiCommand = command };
+    }
+
+    /// <summary>
+    /// The settings section asked for, when this user has it: a section shows only to whoever may change something in it,
+    /// and departments are on the company overview for those who reach it.
+    /// </summary>
+    private static ProtonSettingsSection SettingsSectionOf(OpenSurfaceInput input, ProtonToolContext context)
+    {
+        var section = input.Section ?? ProtonSettingsSection.General;
+        var codes = SettingsSections[section];
+        if (codes.Length > 0 && !codes.Any(context.Access.Has))
+        {
+            throw new ProtonToolInputException($"The {section.ToString().ToLowerInvariant()} settings aren't available to this user.");
+        }
+
+        return section == ProtonSettingsSection.Teams && context.Access.Has(PermissionCodes.CompanyView)
+            ? throw new ProtonToolInputException("This user manages departments on the company overview's teams tab: open company_overview_tab with tab teams.")
+            : section;
     }
 
     /// <summary>
@@ -735,6 +986,11 @@ public sealed class OpenSurfaceTool(
                 return await portal.CanOpenPortalAsync(project!, ProtonProjectPart.Presentation, context, cancellationToken)
                     ? null
                     : throw new Exceptions.Base.NotFoundException("Not found.");
+            case ProtonSurface.ProjectPaymentTerms:
+                // the customer payment window is a Design client project's, as its page offers it
+                return (await projects.GetAsync(project!.Id, cancellationToken)).BillingType == BillingType.Client
+                    ? null
+                    : throw new ProtonToolInputException("The customer payment is only on a Design client project.");
             case ProtonSurface.ProjectDepartments:
                 // the window is on a Design client project still open to changes, as its page offers it
                 var design = await projects.GetAsync(project!.Id, cancellationToken);
@@ -763,6 +1019,104 @@ public sealed class OpenSurfaceTool(
                 return (await boqs.GetAsync(boq, cancellationToken)).ProjectId == project.Id
                     ? boq
                     : throw new Exceptions.Base.NotFoundException("Not found.");
+            default:
+                return await WindowItemAsync(input, project, context, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// The project windows' own rules, as the page offers them, and the record each opens on, read through its own
+    /// service and only when it is that project's: an invoice, a payment or a blocked change of another project is
+    /// "not found", as is a chat group the user isn't in or a campaign that doesn't exist.
+    /// </summary>
+    private async Task<long?> WindowItemAsync(OpenSurfaceInput input, ProtonRef? project, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        switch (input.Surface)
+        {
+            case ProtonSurface.ProjectProgress:
+                var open = await projects.GetAsync(project!.Id, cancellationToken);
+                return open.Status is ProjectStatus.Completed or ProjectStatus.Archived
+                    ? throw new ProtonToolInputException("The project is completed or archived: its progress no longer changes.")
+                    : null;
+            case ProtonSurface.PaymentHistory:
+                // a site's payment, or a Design client project's
+                return project!.Domain == DomainCodes.Execution || (await projects.GetAsync(project.Id, cancellationToken)).BillingType == BillingType.Client
+                    ? null
+                    : throw new ProtonToolInputException("Only a site or a Design client project has a payment history.");
+            case ProtonSurface.BlockedChange:
+                var change = input.ItemId ?? throw new ProtonToolInputException("Which blocked change? Give its id from the notification.");
+                return (await blockedChanges.GetAsync(change, cancellationToken)).ProjectId == project!.Id
+                    ? change
+                    : throw new Exceptions.Base.NotFoundException("Not found.");
+            case ProtonSurface.ViewInvoice or ProtonSurface.SendInvoice or ProtonSurface.RecordPayment:
+                await context.RequireAsync(BillingRead);
+                if (input.ItemId is not { } invoice)
+                {
+                    return input.Surface == ProtonSurface.RecordPayment ? null : throw new ProtonToolInputException("Which invoice? Give its id.");
+                }
+
+                return (await invoices.GetAsync(invoice, cancellationToken)).Project.Id == project!.Id
+                    ? invoice
+                    : throw new Exceptions.Base.NotFoundException("Not found.");
+            case ProtonSurface.AutoInvoice:
+                await context.RequireAsync(BillingRead);
+                var billed = await projects.GetAsync(project!.Id, cancellationToken);
+                return billed.BillingType == BillingType.Client && billed.Client is not null
+                    ? null
+                    : throw new ProtonToolInputException("Auto invoice is only for a project with a client.");
+            case ProtonSurface.ViewReceipt:
+                await context.RequireAsync(BillingRead);
+                var payment = input.ItemId ?? throw new ProtonToolInputException("Which payment? Give its id.");
+                return (await payments.GetAsync(payment, cancellationToken)).Project.Id == project!.Id
+                    ? payment
+                    : throw new Exceptions.Base.NotFoundException("Not found.");
+            case ProtonSurface.MessageGroup:
+                var group = input.ItemId ?? throw new ProtonToolInputException("Which chat group? Give its id from find_recipient.");
+                return (await messaging.ConversationsAsync(cancellationToken)).Any(c => c.Group?.Id == group)
+                    ? group
+                    : throw new Exceptions.Base.NotFoundException("Not found.");
+            case ProtonSurface.NewSocialPost when input.ItemId is { } campaign:
+                await context.RequireAsync(CampaignRead);
+                return (await campaigns.GetAsync(campaign, cancellationToken)).Id;
+            default:
+                return await MoneyWindowItemAsync(input, project, context, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A project's money windows, as its page offers them: a budget is set with financial:write on Design and
+    /// project:pricing_manage on a site; variation orders are a Design client project's; supervision a client site's;
+    /// a variation order to send is one of the project's, not cancelled.
+    /// </summary>
+    private async Task<long?> MoneyWindowItemAsync(OpenSurfaceInput input, ProtonRef? project, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        switch (input.Surface)
+        {
+            case ProtonSurface.ProjectBudget:
+                await context.RequireAsync(BudgetRead);
+                var sets = project!.Domain == DomainCodes.Execution ? PermissionCodes.ProjectPricingManage : PermissionCodes.FinancialWrite;
+                return context.Access.Has(sets) ? null : throw new Exceptions.Base.ForbiddenException(ErrorCodes.Forbidden, "This user isn't allowed to see that.");
+            case ProtonSurface.NewDesignVo or ProtonSurface.SendDesignVo:
+                await context.RequireAsync(VoRead);
+                if ((await projects.GetAsync(project!.Id, cancellationToken)).BillingType != BillingType.Client)
+                {
+                    throw new ProtonToolInputException("Variation orders are only on a Design client project.");
+                }
+
+                if (input.Surface == ProtonSurface.NewDesignVo)
+                {
+                    return null;
+                }
+
+                var vo = input.ItemId ?? throw new ProtonToolInputException("Which variation order? Give its id.");
+                return (await vos.ListAsync(project.Id, cancellationToken)).Any(v => v.Id == vo && v.Status != DesignVoStatus.Cancelled)
+                    ? vo
+                    : throw new Exceptions.Base.NotFoundException("Not found.");
+            case ProtonSurface.SupervisionTaken:
+                await context.RequireAsync(SupervisionRead);
+                return (await projects.GetAsync(project!.Id, cancellationToken)).BillingType == BillingType.Client
+                    ? null
+                    : throw new ProtonToolInputException("Supervision is only taken on a client site.");
             default:
                 return null;
         }
@@ -796,7 +1150,7 @@ public sealed class SetPreferenceTool : ProtonTool<SetPreferenceInput>
         }
 
         // a muted chat can hide a message someone sent: only the person's own words turn the sounds off
-        if (input.Sounds is not null && context.Turn != ProtonTurnOrigin.Typed)
+        if (input.Sounds is not null && !context.OwnWords)
         {
             throw new ProtonToolInputException("Sounds change only when the user asks for it in their own words.");
         }
@@ -951,7 +1305,7 @@ public static class ProtonFormSpecs
 /// before), its values typed per form, checked here first. The app fills empty, visible fields only, marks them, and
 /// never submits; Enter in a filled form waits until the user has touched it. Passwords, permissions, roles, bank
 /// details and uploads can't be expressed. Money values only while money actions are on and only amounts the user
-/// typed; the pay forms only while pay-rule actions are on. What reaches clients, the public website or someone's
+/// gave; the pay forms only while pay-rule actions are on. What reaches clients, the public website or someone's
 /// inbox needs the user's own words.
 /// </summary>
 public sealed class FillFormTool(
@@ -963,7 +1317,7 @@ public sealed class FillFormTool(
     public override string Description =>
         "Fill a form for the user to check and save: the form opens itself when it isn't open (the record's page, then " +
         "the form). Give only the values for that form, from what the user said or a tool returned; leave out anything you " +
-        "don't know. The user presses Save or Send themselves. Money amounts only when the user typed them. For changes " +
+        "don't know. The user presses Save or Send themselves. Money amounts only when the user gave them. For changes " +
         "you can propose on a card, propose instead unless the user asked for the form.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.List));
@@ -1000,7 +1354,7 @@ public sealed class FillFormTool(
             await context.RequireAsync(endpoint);
         }
 
-        if (spec.TypedOnly && context.Turn != ProtonTurnOrigin.Typed)
+        if (spec.TypedOnly && !context.OwnWords)
         {
             throw new ProtonToolInputException("This form sends something in the user's name or shows it to people outside the company, so it is filled only when they ask in their own words.");
         }
@@ -1022,7 +1376,7 @@ public sealed class FillFormTool(
             case ProtonForm.Client:
                 if (input.Client!.Email is { } clientEmail)
                 {
-                    Typed(clientEmail, context, "an email address");
+                    Given(clientEmail, context, "an email address");
                 }
 
                 if (input.Id is { } clientId)
@@ -1043,7 +1397,7 @@ public sealed class FillFormTool(
                 _ = await Visible(ProtonRefType.Client, newClient, context, cancellationToken);
                 break;
             case ProtonForm.Invite when input.Invite!.Email is { } email:
-                Typed(email, context, "an email address");
+                Given(email, context, "an email address");
                 break;
             case ProtonForm.Message:
                 (record, label) = await RecipientAsync(input.Message!, context, cancellationToken);
@@ -1068,7 +1422,7 @@ public sealed class FillFormTool(
     }
 
     /// <summary>
-    /// Money values only while the Money family is on, on a typed turn, and each an amount the user typed: a figure in
+    /// Money values only while the Money family is on, on a turn in the user's own words, and each an amount the user gave: a figure in
     /// the data (an invoice, a message, a file) never becomes an amount in a form.
     /// </summary>
     private void CheckMoney(ProtonFormFill fill, ProtonToolContext context)
@@ -1084,16 +1438,16 @@ public sealed class FillFormTool(
             throw new ProtonToolInputException("Amounts can't be filled: money isn't switched on for Proton. Fill the rest and leave the amounts to the user.");
         }
 
-        if (context.Turn != ProtonTurnOrigin.Typed)
+        if (!context.OwnWords)
         {
-            throw new ProtonToolInputException("Amounts are filled only when the user types them in their own words.");
+            throw new ProtonToolInputException("Amounts are filled only when the user gives them in their own words.");
         }
 
         // the same reading of the user's figures as a money card ("1,500", "1.5k", "$900"), so a form and a card agree
-        var typed = Actions.MoneyText.TypedFigures(context.TypedText);
-        if (money.FirstOrDefault(m => !typed.Contains(m.Value)) is { Field: not null } missing)
+        var given = Actions.MoneyText.FiguresIn(context.UserWords);
+        if (money.FirstOrDefault(m => !context.FromUser(given.Contains(m.Value), Actions.MoneyText.Phrase(m.Value))) is { Field: not null } missing)
         {
-            throw new ProtonToolInputException($"{missing.Field}: use only an amount the user typed in this conversation; leave it out otherwise.");
+            throw new ProtonToolInputException($"{missing.Field}: use only an amount the user gave in this conversation; leave it out otherwise.");
         }
     }
 
@@ -1166,7 +1520,7 @@ public sealed class FillFormTool(
             {
                 if (fill.WebsiteSocialLink?.Url is { } url)
                 {
-                    Typed(url, context, "an address");
+                    Given(url, context, "an address");
                 }
 
                 if (fill.Id is { } rowId)
@@ -1188,7 +1542,7 @@ public sealed class FillFormTool(
             }
             case ProtonForm.CompanyDetails when fill.CompanyDetails!.ContactEmail is { } contact:
                 await context.RequireAsync(ProtonEndpoint.OfWrite<CompanyController>(nameof(CompanyController.SetContactEmail)));
-                Typed(contact, context, "an email address");
+                Given(contact, context, "an email address");
                 return null;
             case ProtonForm.CompanyExpense:
             {
@@ -1252,12 +1606,13 @@ public sealed class FillFormTool(
     private async Task<ProtonRef> Visible(ProtonRefType type, long id, ProtonToolContext context, CancellationToken cancellationToken)
         => await records.FindAsync(type, id, context, cancellationToken) ?? throw new Exceptions.Base.NotFoundException("Not found.");
 
-    /// <summary>An address or a link reaches outside the company: only one the user typed in this conversation.</summary>
-    private static void Typed(string value, ProtonToolContext context, string what)
+    /// <summary>An address or a link reaches outside the company: only one the user gave in this conversation.</summary>
+    private static void Given(string value, ProtonToolContext context, string what)
     {
-        if (!context.TypedText.Contains(value.Trim(), StringComparison.OrdinalIgnoreCase))
+        var given = value.Trim();
+        if (!context.FromUser(context.UserWords.Contains(given, StringComparison.OrdinalIgnoreCase), given))
         {
-            throw new ProtonToolInputException($"Use {what} only when the user typed it in this conversation; leave it out otherwise.");
+            throw new ProtonToolInputException($"Use {what} only when the user gave it in this conversation; leave it out otherwise.");
         }
     }
 
@@ -1285,7 +1640,7 @@ public sealed class FillFormTool(
                 ?? throw new Exceptions.Base.NotFoundException("Not a department chat this user is in.");
         }
 
-        if (!Actions.MessageText.Named(recipient.Name, context.TypedText))
+        if (!context.FromUser(Actions.MessageText.Named(recipient.Name, context.UserWords), recipient.Name))
         {
             throw new ProtonToolInputException("Draft only to someone the user named: ask them who it is for in their own words.");
         }

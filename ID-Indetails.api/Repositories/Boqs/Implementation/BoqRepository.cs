@@ -29,6 +29,23 @@ public sealed class BoqRepository(IdIndetailsDbContext db) : IBoqRepository
         return boqs.Select(b => new BoqListRow(b, counts.GetValueOrDefault(b.Id))).ToList();
     }
 
+    public async Task<IReadOnlyList<SentDraftRow>> SentDraftsAsync(IReadOnlyCollection<long> projectIds, CancellationToken cancellationToken = default)
+        => await db.Boqs
+            .AsNoTracking()
+            .Where(b => projectIds.Contains(b.ProjectId) && b.DeletedAt == null && b.Status == BoqStatus.Draft
+                && (b.Kind == BoqKind.Client || b.Kind == BoqKind.Vo) && b.Deliveries.Any())
+            .Select(b => new SentDraftRow(b.Id, b.ProjectId, b.Kind, b.Number, b.Title, b.TotalUsd, b.PermitsUsd,
+                b.Deliveries.Min(d => d.SentAt), b.Deliveries.Max(d => d.SentAt)))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlySet<long>> ClientAgreedAsync(IReadOnlyCollection<long> projectIds, CancellationToken cancellationToken = default)
+        => (await db.Boqs
+            .Where(b => projectIds.Contains(b.ProjectId) && b.DeletedAt == null && b.Status == BoqStatus.Agreed && b.Kind == BoqKind.Client)
+            .Select(b => b.ProjectId)
+            .Distinct()
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
     public async Task<IReadOnlyList<Project>> AuthorSitesAsync(CancellationToken cancellationToken = default)
         => await db.Projects
             .AsNoTracking()

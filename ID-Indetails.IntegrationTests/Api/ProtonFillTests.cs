@@ -48,7 +48,7 @@ public class ProtonFillTests(ProtonApiFactory api) : IClassFixture<ProtonApiFact
 
         await AskAsync(superAdmin, new { conversationId = reply.ConversationId, text = "Now invite a designer" });
         Result(5)["status"]!.GetValue<string>().ShouldBe("invalid");
-        Result(5)["message"]!.GetValue<string>().ShouldContain("typed");
+        Result(5)["message"]!.GetValue<string>().ShouldContain("only when the user gave it");
         Result(6)["status"]!.GetValue<string>().ShouldBe("ok");
     }
 

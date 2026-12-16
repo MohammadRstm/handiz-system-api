@@ -52,6 +52,7 @@ Each business keeps its own list (23 Nov 2026, `Business/Expenses/ExpenseCategor
 - An expense's or a site budget line's category must be one of its business's codes (`400 validation_failed`). A site expense without one is `materials` while Execution has it, otherwise `other`; a project expense without one is `other`.
 - Site budgets have a line for each of Execution's categories, a new one too, plus ground labour; a line's name is the category's.
 - A business the caller can't see reads as `404`; Website has none (`400`).
+- Proton adds, renames, reorders and removes them on a card (`propose_expense_category`, in the Money family), and checks an expense's category when it proposes one, by code or by name ([proton.md](proton.md#execution)).
 
 
 - **Revenue in a period** is the money received in it, net of TVA: the projects' live payments less each one's TVA share, each counted on the day it arrived (`PeriodMoney.Received`). The TVA itself is `tvaCollected` (see [billing.md](billing.md#tva)). It moves as soon as a payment is recorded, whatever a project's progress; completing a project changes nothing but stops its amounts changing. The company overview works the same way.
@@ -91,7 +92,7 @@ Each business keeps its own list (23 Nov 2026, `Business/Expenses/ExpenseCategor
 
 ## Financial Intelligence
 
-Judgements and simulations on one project or a whole domain, kept apart from the Financials page's established figures (`Controllers/FinanceInsightsController.cs`, `Services/Insights`: `FinanceInsightService` for a project, `DomainInsightService` for a domain). Their rules live in `Business/Finance/Intelligence` (`ProjectBridgeRules`, `ProjectScenarioRules`, `ProjectRiskRules`, `ExpenseTrendRules`, `LabourInsightRules`): pure, with no EF and no HTTP. They build only on the shared calculator (`IProjectFinanceService`, `ProjectFinance`) and on the rules the real changes and pages use (`ExecutionPricing`, `Tva`, `ProfitFloorRules`, the site money timeline's `LabourRules.ProjectZero`). There is no second formula ([proton-financial-intelligence-plan.md](proton-financial-intelligence-plan.md), principle 1). Nothing is cached and nothing is saved.
+Judgements and simulations on one project or a whole domain, kept apart from the Financials page's established figures (`Controllers/FinanceInsightsController.cs`, `Services/Insights`: `FinanceInsightService` for a project, `DomainInsightService` for a domain, `CashForecastService` for the company's cash ahead). Their rules live in `Business/Finance/Intelligence` (`ProjectBridgeRules`, `ProjectScenarioRules`, `ProjectRiskRules`, `ExpenseTrendRules`, `LabourInsightRules`, `CashForecastRules`): pure, with no EF and no HTTP. They build only on the shared calculator (`IProjectFinanceService`, `ProjectFinance`) and on the rules the real changes and pages use (`ExecutionPricing`, `Tva`, `ProfitFloorRules`, the site money timeline's `LabourRules.ProjectZero`). There is no second formula ([proton-financial-intelligence-plan.md](proton-financial-intelligence-plan.md), principle 1). Nothing is cached and nothing is saved.
 
 | Method and path | Needs | Purpose |
 |---|---|---|
@@ -100,6 +101,8 @@ Judgements and simulations on one project or a whole domain, kept apart from the
 | `GET /api/finance/insights/{domain}/risks` | `financial:view` | The domain's client projects with a financial risk, most pressing first, each risk with the rule that fired |
 | `GET /api/finance/insights/{domain}/expenses?months=12` | `financial:view` | The domain's spending by category, month by month in USD, and what the owner's rules call unusual in it |
 | `GET /api/finance/insights/{domain}/labour?months=12` | `financial:view` | Design's labour cost and hours by month, project and department, with the part logged outside the agreed scope. Never a person |
+| `GET /api/finance/insights/company/forecast?months=3` | `financial:view` and `company:view` | The company's cash this month and the next 1 to 6 months, in three cases, and what clients owe. The salary total only for `salary:view` |
+| `GET /api/finance/insights/company/pipeline` | `financial:view` and `company:view` | The company's pipeline: leads worth a look (with `lead_search:view`), prices sent and not agreed, open client sites with no price, agreed work not yet invoiced and invoices not yet paid, for each business the caller sees |
 
 - Without `financial:view` every one answers `403`; the services check it again.
 - A project in a domain the caller can't see answers `404`, like one that doesn't exist.
@@ -319,6 +322,81 @@ Judgements and simulations on one project or a whole domain, kept apart from the
 
 **Errors:** `400 validation_failed` when `months` is outside 1 to 24; `422 not_for_this_domain` for `execution`.
 
+### The company's cash forecast
+
+`GET /api/finance/insights/company/forecast?months=3` (decided 15 December 2026) looks ahead for the whole company; the
+app shows it on the company overview's Forecast tab. It
+needs `financial:view` and `company:view` (`403` without either); `months` is 1 to 6, 3 by default (`400
+validation_failed` outside it). It is a forecast from the recent pace, never a promise, and nothing is saved.
+
+- **Its months** come from the company overview (`ICompanyOverviewService.MonthlyAsync`), the same figures as the
+  overview page, and only full months count: this month runs to today.
+  - **Money in** is the average received over the last `ReceiptsMonths` full months.
+  - **Money out** is the average of the last `CostMonths` full months' project costs (expenses, site expenses, ground
+    labour) and advertising, this whole month's overhead from the lines in force (a line added this month counts), and the company's salary total (labour,
+    fixed salaries, paid leave, the overtime premium) for holders of `salary:view`. Without it the forecast is before
+    salaries: `salariesIncluded` is false, `payroll` is null everywhere and `basis.leftOut` says so. It is never split
+    by person.
+- **This month** (`thisMonth`) is what already happened (received and spent to today) plus the rest of the month at the
+  pace (`shareLeft` of a month).
+- **Each month ahead** (`ahead[]`) has its costs and, per case, money in, money out, what is left (`net`) and the
+  running total from today (`cumulative`). That total is not a bank balance: the forecast doesn't know what is in the
+  bank (the cash book is left out). `invoicedDue` is what open invoices fall due in the month: it is already in the
+  money in, never added to it.
+- **The three cases** (`cases[]`): `expected` at the recent pace; `cautious`, money in at `CautiousIncome` (70%) of it,
+  with invoices overdue over `CautiousOverdueDays` (90) days taken as lost; `worse`, money in at `WorseIncome` (40%),
+  with every overdue invoice taken as lost. Costs are the same in every case: salaries, overhead and running projects
+  go on whatever comes in.
+- **What clients owe** (`owed`) is from each business's open invoices (`IDomainFinanceService.BillingAsync`), TVA
+  included as billed: `overdue`, `overdueLong` (past `longDays`), `dueAhead` (within the forecast), `dueLater` (after it,
+  or with no due day), and what each case takes as at risk. A business the caller can't see is left out and named in
+  `basis.leftOut`, as are open invoices with no exchange rate.
+- **`country`** is the company's country (`Proton:Forecast:Country`, Lebanon): Proton looks up its economy, news and
+  security online to say which case to expect ([proton.md](proton.md#forecasts-and-advice-15-december-2026)).
+- **Left out**: one-off company expenses and written-off advances (they don't repeat), the cash book's balance, and new
+  work not yet invoiced beyond what the pace already holds.
+
+The settings are in `Proton:Forecast` (`ProtonForecastOptions`):
+
+| Key | Default | Range | |
+|---|---|---|---|
+| `Country` | Lebanon | up to 80 characters | the country whose outlook decides the case |
+| `ReceiptsMonths` | 6 | 1 to 24 | full months money in is averaged over |
+| `CostMonths` | 3 | 1 to 24 | full months costs are averaged over |
+| `CautiousIncome` | 0.7 | 0 to 1 | money in, as a share of the pace, in the cautious case |
+| `WorseIncome` | 0.4 | 0 to 1 | the same in the worse case |
+| `CautiousOverdueDays` | 90 | 1 to 3,650 | overdue past this many days is at risk in the cautious case |
+
+### The pipeline
+
+`GET /api/finance/insights/company/pipeline` (15 December 2026, roadmap item 6) follows the work from its first sign to
+the money owed, for the whole company; the app shows it on the company overview's Pipeline tab. It needs
+`financial:view` and `company:view` (`403` without either). The arithmetic is `Business/Finance/Intelligence/PipelineRules.cs`;
+nothing is saved and nothing needs a new table.
+
+- **Leads** (`leads`, null without `lead_search:view` or without seeing Lead Search) come from Lead Search
+  ([lead-search.md](lead-search.md)): every shortlisted lead and every new lead labelled `qualified_explicit` or
+  `qualified_indirect`, leaving out the expired, the dismissed and those whose deadline has passed. `deadlineSoon`
+  counts those due within the due-soon days. `top` lists them shortlisted first, then the soonest deadline, then the
+  best score. A lead says only whether it is an existing client, never which. Leads carry no money.
+- **Quoted** (`quoted`, Execution only: Design has no quotes, its price is typed in) is each client BOQ or VO that is
+  still a draft and was sent at least once (a delivery recorded) on an open client site. A site with its client BOQ
+  agreed, or priced by hand before BOQs existed, has no client draft waiting; a site with none agreed counts only its
+  latest sent client draft, since one can be agreed. Each sent VO counts on its own. A draft is priced as it stands now
+  at the site's rates (`ExecutionPricing.PriceOf`): `revenue` is work + supervision + permits (TVA left out),
+  `clientTotal` what the client would pay. `daysWaiting` runs from the last time it was sent; `chase` is true from the
+  chase days on.
+- **Unpriced** (`unpriced`) lists the open Execution client sites with no price agreed and no client BOQ sent.
+- **Agreed** (`agreed`) is the open client projects (active or on hold) as Financials counts them
+  (`MoneyRollup.Billing`), TVA included as billed: `toBill` (agreed and not yet invoiced, less what was paid on account),
+  `outstanding`, `overdue` and `overdueCount` over every open invoice of the business (a completed project can still be
+  owed), `dueSoon` (open invoices not overdue due within the due-soon days), and the projects with most left to bill.
+- **Totals** add up the businesses shown. A business the caller can't see is left out and named in `basis.leftOut`,
+  as are invoices with no exchange rate and, without Lead Search, the leads.
+
+The settings are in `Proton:Insights`: `PipelineDueSoonDays` (30, 1 to 120), `PipelineChaseQuoteDays` (21, 1 to 365)
+and `PipelineTopItems` (10, 1 to 50).
+
 ### Left out of the domain endpoints
 
 - **Internal projects are left out of the risks** (cost centres, Q5). Their expenses are in the spending, and their labour in the labour, as their costs count in the domain's totals.
@@ -330,7 +408,7 @@ Judgements and simulations on one project or a whole domain, kept apart from the
 
 ### Thresholds
 
-The owner's thresholds live in configuration, in the `Proton:Insights` section (`ProtonInsightOptions`), with Proton's own rules for notable and unusual changes ([proton.md](proton.md)). The owner set them on 9 Nov (Q10, Q16) and on 10 Nov (the runway and repeated entries, and how Q16 reads).
+The owner's thresholds live in configuration, in the `Proton:Insights` section (`ProtonInsightOptions`), with Proton's own rules for notable and unusual changes ([proton.md](proton.md)). The owner set them on 9 Nov (Q10, Q16) and on 10 Nov (the runway and repeated entries, and how Q16 reads). The workload's thresholds (the `Load*` keys) sit in the same section and are listed with its rules ([design.md](design.md#workload)).
 
 | Key | Default | Range | Used by |
 |---|---|---|---|

@@ -74,6 +74,12 @@ public class CompanySettings
     /// </summary>
     public bool ProtonReplySuggestions { get; set; } = true;
 
+    /// <summary>
+    /// Whether daily logs' voice notes are written out in words: each recording is sent to OpenAI, the transcription
+    /// provider. Off until someone with company_settings:manage turns it on in Company settings.
+    /// </summary>
+    public bool VoiceTranscripts { get; set; }
+
     // The working week, break and overtime multiplier are dated: see WorkingTimePolicy.
 
     public DateTime? UpdatedAt { get; set; }

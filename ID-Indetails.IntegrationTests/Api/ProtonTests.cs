@@ -100,6 +100,43 @@ public class ProtonTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactory>
         turn.CostUsd.ShouldBeGreaterThan(0m);
     }
 
+    /// <summary>
+    /// A name typed or heard wrong matches nothing, so find offers the records whose names are nearly the same, apart
+    /// from its matches and only among what the person asking can list.
+    /// </summary>
+    [Fact]
+    public async Task A_name_typed_or_heard_wrong_is_offered_as_a_guess_among_what_the_user_can_see()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var site = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Execution);
+        await _steps.ExecuteAsync("UPDATE projects SET title = 'Qasr Zeytouna' WHERE id = @id; SELECT 1", ("@id", site.Id));
+        var (_, _, designAdmin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Design);
+
+        async Task<System.Text.Json.Nodes.JsonNode> FindAsync(AuthResponse who, string text)
+        {
+            api.Anthropic.Reset();
+            api.Anthropic.Reply(FakeAnthropic.ToolUse("find", new { text, types = new[] { "project" } }), FakeAnthropic.Text("Done."));
+            await OkAsync(AskAsync(who, "Open it"));
+            return System.Text.Json.Nodes.JsonNode.Parse(api.Anthropic.ToolResults(1).Single()["content"]!.GetValue<string>())!["data"]!;
+        }
+
+        var heard = await FindAsync(superAdmin, "Kasr Zaytuna");
+        heard["matches"]!.AsArray().ShouldBeEmpty();
+        var guess = heard["closest"]!.AsArray().Single()!;
+        guess["id"]!.GetValue<long>().ShouldBe(site.Id);
+        guess["name"]!.GetValue<string>().ShouldBe("Qasr Zeytouna");
+
+        // spelled right, it is a match and nothing is guessed
+        var exact = await FindAsync(superAdmin, "Qasr Zeytouna");
+        exact["matches"]!.AsArray().Single()!["id"]!.GetValue<long>().ShouldBe(site.Id);
+        exact["closest"].ShouldBeNull();
+
+        // a Design admin can't see the Execution site, so it is never guessed for them
+        var theirs = await FindAsync(designAdmin, "Kasr Zaytuna");
+        theirs["matches"]!.AsArray().ShouldBeEmpty();
+        theirs["closest"].ShouldBeNull();
+    }
+
     [Fact]
     public async Task The_usage_record_keeps_tool_inputs_as_a_summary_never_their_free_text()
     {

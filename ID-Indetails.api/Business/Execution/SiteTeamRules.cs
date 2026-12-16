@@ -12,6 +12,12 @@ public static class SiteTeamRules
 {
     public const int MaxLogLength = 2000;
 
+    /// <summary>Photos on one daily log, as a message takes attachments.</summary>
+    public const int MaxLogPhotos = 10;
+
+    /// <summary>The most of a voice note's transcript that is kept: far more than a voice note's few minutes say.</summary>
+    public const int MaxTranscriptLength = 20_000;
+
     /// <summary>A person being put on a site.</summary>
     public sealed record Candidate(long Id, string Name, string Role, string? Domain, UserStatus Status);
 

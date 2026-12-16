@@ -192,4 +192,26 @@ public class SocialPostRulesTests
         checks.Problems.ShouldBeEmpty();
         checks.Warnings.ShouldBe(["2 pictures have no description for people who can't see them."]);
     }
+
+    [Fact]
+    public void The_AI_label_follows_the_media_until_a_person_chooses()
+    {
+        SocialPostRules.AiLabelOn(null, anyGenerated: true).ShouldBeTrue();
+        SocialPostRules.AiLabelOn(null, anyGenerated: false).ShouldBeFalse();
+        SocialPostRules.AiLabelOn(false, anyGenerated: true).ShouldBeFalse();
+        SocialPostRules.AiLabelOn(true, anyGenerated: false).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Taking_the_AI_label_off_media_made_with_AI_warns_only_when_it_goes_to_Instagram()
+    {
+        var made = Picture("Terrace (dusk)") with { Generated = true };
+
+        SocialPostRules.Check([Instagram()], [made], 10, aiLabel: false).Warnings.ShouldBe([SocialPostRules.AiLabelOffWarning]);
+        SocialPostRules.Check([Instagram()], [made], 10, aiLabel: false).Problems.ShouldBeEmpty();
+        SocialPostRules.Check([Instagram()], [made], 10).Warnings.ShouldBeEmpty();
+        SocialPostRules.Check([Instagram()], [made], 10, aiLabel: true).Warnings.ShouldBeEmpty();
+        SocialPostRules.Check([Facebook()], [made], 10, aiLabel: false).Warnings.ShouldBeEmpty();
+        SocialPostRules.Check([Instagram()], [Picture()], 10, aiLabel: false).Warnings.ShouldBeEmpty();
+    }
 }

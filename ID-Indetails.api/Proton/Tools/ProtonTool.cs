@@ -47,7 +47,7 @@ public abstract class ProtonTool<TInput> : IProtonTool where TInput : class
 
     public virtual int? TimeoutSeconds => null;
 
-    public JsonObject InputSchema => ProtonJson.SchemaOf(typeof(TInput));
+    public virtual JsonObject InputSchema => ProtonJson.SchemaOf(typeof(TInput));
 
     public Task<ProtonToolOutput> RunAsync(JsonElement input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -99,6 +99,15 @@ public sealed record ProtonToolOutput(object Data, IReadOnlyList<ProtonRef> Refs
 
     /// <summary>Set by read_project_file: what the model looks at itself (pictures, a PDF's pages), after the data.</summary>
     public IReadOnlyList<ProtonAttachment>? Attachments { get; init; }
+
+    /// <summary>Set by save_to_memory and forget_from_memory: what changed in the user's memory file, shown with the answer.</summary>
+    public IReadOnlyList<Memory.ProtonMemoryChange>? Memory { get; init; }
+
+    /// <summary>
+    /// Set by the follow-up tools: what to write to the user's own list of things Proton keeps track of. The toolbox
+    /// writes it once the tool has returned, as it stores a proposal.
+    /// </summary>
+    public FollowUps.ProtonFollowUpWrite? FollowUp { get; init; }
 
     public static ProtonToolOutput Of(object data, params ProtonRef[] refs) => new(data, refs);
 }

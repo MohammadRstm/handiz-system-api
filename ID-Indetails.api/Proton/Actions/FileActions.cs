@@ -195,7 +195,7 @@ public sealed record PortalStepInput : ProtonActionInput
 
 /// <summary>
 /// Publishes a Design client project's client portal draft (the client then sees it) or discards the draft's changes,
-/// once confirmed with the project's name typed. The card names the draft's revision: if the draft changes before the
+/// once confirmed with the project's name shown on the card to check. The card names the draft's revision: if the draft changes before the
 /// confirmation, the service refuses it.
 /// </summary>
 public sealed class ProposePortalStepTool(IPortalPublishingService publishing, IProjectService projects) : ProtonActionTool<PortalStepInput, PortalStepArgs>
@@ -204,7 +204,7 @@ public sealed class ProposePortalStepTool(IPortalPublishingService publishing, I
 
     public override string Description =>
         "Propose publishing a Design client project's client portal draft (the client then sees it) or discarding the " +
-        "draft's changes. Read get_portal_status first. The user types the project's name to confirm.";
+        "draft's changes. Read get_portal_status first. The user checks the project's name on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

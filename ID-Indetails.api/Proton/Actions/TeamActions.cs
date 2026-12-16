@@ -125,8 +125,8 @@ public sealed record DeleteTeamInput : ProtonActionInput
 }
 
 /// <summary>
-/// Deletes an empty team, through DELETE /api/teams/{id} once confirmed. It can't be undone, so the user types the
-/// team's name to confirm.
+/// Deletes an empty team, through DELETE /api/teams/{id} once confirmed. It can't be undone, so the user checks the
+/// team's name on the card to confirm.
 /// </summary>
 public sealed class ProposeDeleteTeamTool(ITeamService teams) : ProtonActionTool<DeleteTeamInput, DeleteTeamArgs>
 {
@@ -134,7 +134,7 @@ public sealed class ProposeDeleteTeamTool(ITeamService teams) : ProtonActionTool
 
     public override string Description =>
         "Propose deleting a department nobody is in (move its people out first, from their profiles). It can't be undone; the " +
-        "user confirms by typing the department's name.";
+        "user checks the department's name on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

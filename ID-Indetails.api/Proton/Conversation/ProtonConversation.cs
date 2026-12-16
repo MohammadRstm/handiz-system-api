@@ -70,19 +70,22 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
         }
     }
 
-    private const int TypedKept = 30;
+    private const int SaidKept = 30;
 
-    private readonly Queue<string> _typed = new();
+    private readonly Queue<string> _said = new();
 
-    /// <summary>The questions the user typed (not picked or tapped), newest last: where addresses and recipients may come from.</summary>
-    public IReadOnlyCollection<string> Typed => _typed;
+    /// <summary>
+    /// The questions the user typed or said aloud (not picked or tapped), newest last: where amounts, addresses and
+    /// recipients may come from.
+    /// </summary>
+    public IReadOnlyCollection<string> Said => _said;
 
-    public void RememberTyped(string text)
+    public void RememberSaid(string text)
     {
-        _typed.Enqueue(text);
-        while (_typed.Count > TypedKept)
+        _said.Enqueue(text);
+        while (_said.Count > SaidKept)
         {
-            _typed.Dequeue();
+            _said.Dequeue();
         }
     }
 

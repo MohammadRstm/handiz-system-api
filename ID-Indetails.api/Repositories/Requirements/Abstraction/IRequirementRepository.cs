@@ -28,6 +28,12 @@ public interface IRequirementRepository
     Task<IReadOnlyList<ProjectRequirement>> AssignedToAsync(long userId, IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default);
 
     /// <summary>A live requirement of the project, tracked, with its assignees.</summary>
+    /// <summary>
+    /// The requirements <paramref name="userId"/> added and assigned to someone else, on active and on-hold projects of
+    /// <paramref name="domains"/>: open ones, and those done since <paramref name="doneSince"/>.
+    /// </summary>
+    Task<IReadOnlyList<ProjectRequirement>> AddedByAsync(long userId, IReadOnlyCollection<string> domains, DateTime doneSince, CancellationToken cancellationToken = default);
+
     Task<ProjectRequirement?> GetForUpdateAsync(long projectId, long requirementId, CancellationToken cancellationToken = default);
 
     /// <summary>Who these people are, for checking assignees. Unknown ids are left out.</summary>

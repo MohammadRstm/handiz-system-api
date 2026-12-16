@@ -59,13 +59,17 @@ public sealed class ProtonFileReader(IOptions<ProtonOptions> options, ProtonVide
     }
 
     /// <param name="fromPage">The first PDF page wanted, from 1.</param>
-    public async Task<ProtonFileRead> ReadAsync(ProjectFileBytes file, int? fromPage, CancellationToken cancellationToken)
+    public Task<ProtonFileRead> ReadAsync(ProjectFileBytes file, int? fromPage, CancellationToken cancellationToken)
+        => ReadAsync(file, fromPage, $"The content of the project file \"{file.Title}\" ({file.FileName})", cancellationToken);
+
+    /// <param name="fromPage">The first PDF page wanted, from 1.</param>
+    /// <param name="label">What the model is told the content is, above it.</param>
+    public async Task<ProtonFileRead> ReadAsync(ProjectFileBytes file, int? fromPage, string label, CancellationToken cancellationToken)
     {
         var kind = KindOf(file.FileName, file.ContentType)
             ?? throw new ProtonToolInputException($"{file.FileName} is a kind of file Proton can't read: only PDFs, pictures, videos, Word, Excel, PowerPoint and text files.");
         var data = file.Data ?? throw new ProtonToolInputException(
             $"{file.FileName} is {file.Size / 1_000_000.0:0.#} MB: Proton reads files up to {Limits.MaxBytes / 1_000_000} MB.");
-        var label = $"The content of the project file \"{file.Title}\" ({file.FileName})";
         try
         {
             return kind switch

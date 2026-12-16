@@ -45,7 +45,8 @@ public class ProtonEmployeeTests(ProtonApiFactory api) : IClassFixture<ProtonApi
         var project = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
         var (_, _, designer) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
         var (_, _, colleague) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
-        var theirs = await new WorkEntryTestSteps(_steps).LogAsync(colleague.AccessToken, project.Id, WorkEntryTestSteps.HoursAgo(30), 60);
+        var theirStart = WorkEntryTestSteps.HoursAgo(30);
+        var theirs = await new WorkEntryTestSteps(_steps).LogAsync(colleague.AccessToken, project.Id, theirStart, 60);
 
         // late evening work: past the day's hours, so the card says how much is overtime
         var yesterday = WorkEntryTestSteps.CompanyDay(DateTime.UtcNow).AddDays(-1);
@@ -60,8 +61,14 @@ public class ProtonEmployeeTests(ProtonApiFactory api) : IClassFixture<ProtonApi
         var entry = (await MineAsync(designer)).ShouldHaveSingleItem();
         entry.Minutes.ShouldBe(150);
 
-        var (_, listed) = await CallAsync(designer, "list_my_work", new { period = "last_week" });
-        listed.ToJsonString().ShouldNotContain("\"Id\":" + theirs.Id);
+        // days holding both entries on any weekday ("last week" holds yesterday only on a Monday): only the designer's comes back
+        var (_, listed) = await CallAsync(designer, "list_my_work", new
+        {
+            period = "custom",
+            from = WorkEntryTestSteps.CompanyDay(theirStart).ToString("yyyy-MM-dd"),
+            to = yesterday.ToString("yyyy-MM-dd"),
+        });
+        listed["data"]!["entries"]!.AsArray().Select(e => e!["id"]!.GetValue<long>()).ShouldHaveSingleItem().ShouldBe(entry.Id);
 
         var (edit, _) = await CallAsync(designer, "propose_update_my_work", new { work_entry_id = entry.Id, end = "22:00" });
         await ConfirmAsync(designer, edit);

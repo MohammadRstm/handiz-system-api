@@ -20,6 +20,7 @@ public class ProjectMeetingConfiguration : IEntityTypeConfiguration<ProjectMeeti
 
         builder.Property(x => x.Topic).HasMaxLength(200);
         builder.Property(x => x.Description).IsLongText();
+        builder.Property(x => x.Notes).IsLongText();
         builder.Property(x => x.DomainCode).HasMaxLength(16);
 
         builder.HasIndex(x => new { x.ProjectId, x.StartsAt });
@@ -42,6 +43,11 @@ public class ProjectMeetingConfiguration : IEntityTypeConfiguration<ProjectMeeti
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(x => x.UpdatedById)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.NotesUpdatedById)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

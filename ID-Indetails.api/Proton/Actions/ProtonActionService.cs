@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using FluentValidation;
+using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.DTO.Request.Proton;
 using ID_Indetails.api.DTO.Response.Proton;
@@ -18,9 +19,10 @@ using Microsoft.Extensions.Options;
 namespace ID_Indetails.api.Proton.Actions;
 
 /// <summary>
-/// The user's answer to a proposed action. Confirming runs it at most once, and only when it is the user's own pending
-/// action in that conversation, not expired, still allowed (the write endpoint's policies are evaluated again now), and
-/// still valid. The existing service then applies its own checks and does the write.
+/// The user's answer to a proposed action: a press on its card, or a yes or no in their own words that the toolbox let
+/// through (<see cref="DecideInWordsAsync"/>). Confirming runs it at most once, and only when it is the user's own
+/// pending action in that conversation, not expired, still allowed (the write endpoint's policies are evaluated again
+/// now), and still valid. The existing service then applies its own checks and does the write.
 /// </summary>
 public sealed class ProtonActionService(
     IProtonActionRepository actions,
@@ -33,8 +35,11 @@ public sealed class ProtonActionService(
 {
     private readonly ILogger _log = loggers.CreateLogger(ProtonToolbox.LogCategory);
 
+    /// <param name="inWords">Confirmed in the user's own words while a question is answered: the outcome goes back to
+    /// the model as that call's result, so it isn't also noted for the next question.</param>
     public async Task<ProtonActionOutcomeResponse> ConfirmAsync(
-        ClaimsPrincipal caller, long userId, Guid actionId, DecideProtonActionRequest request, CancellationToken cancellationToken)
+        ClaimsPrincipal caller, long userId, Guid actionId, DecideProtonActionRequest request, CancellationToken cancellationToken,
+        bool inWords = false)
     {
         var action = await PendingOfAsync(userId, actionId, request.ConversationId, cancellationToken);
         var now = clock.UtcNow;
@@ -65,19 +70,39 @@ public sealed class ProtonActionService(
                 $"I've sent {settings.MaxExternalSendsPerDay} emails outside the company for you today. Send more from the app.");
         }
 
-        // the typed phrase is the one the server stored with the proposal, never one the client sends along
-        if (Preview(action) is { Confirm: ProtonConfirm.Typed, Phrase: { } phrase }
-            && !string.Equals(request.Typed?.Trim(), phrase.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            throw new BusinessRuleException(ErrorCodes.ProtonPhraseMismatch, $"Type “{phrase}” exactly to confirm.");
-        }
-
         // proposed under other permissions: the card was made for access the user no longer has
         var call = CallOf(action);
         if (call is null || call.Fingerprint != ProtonToolbox.FingerprintOf(await permissions.GetAccessAsync(userId, cancellationToken)))
         {
             await actions.CloseAsync(actionId, ProtonActionStatus.Superseded, now, cancellationToken);
             throw new ConflictException(ErrorCodes.ProtonActionNotPending, "Your access changed since I proposed this. Ask me again.");
+        }
+
+        // Asked for a later time: the yes schedules it. It runs then, once, if their access is still what it is now.
+        var followUps = options.Value.FollowUps;
+        if (action.RunAt is { } runAt && !ProtonScheduleRules.RunsOnConfirm(runAt, now, followUps.ScheduleLimits))
+        {
+            if (!followUps.Enabled)
+            {
+                throw new BusinessRuleException(ErrorCodes.ProtonActionsOff, "Scheduling changes is switched off for Proton now. Ask me again to do it now, or make it in the app.");
+            }
+
+            if (await actions.CountScheduledAsync(userId, cancellationToken) >= followUps.MaxScheduled)
+            {
+                throw new BusinessRuleException(ErrorCodes.ProtonActionLimit,
+                    $"You already have {followUps.MaxScheduled} changes scheduled, the most there can be. Cancel one first.");
+            }
+
+            if (!await actions.TryScheduleAsync(actionId, userId, now, cancellationToken))
+            {
+                throw NotPending(await actions.FindAsync(actionId, cancellationToken));
+            }
+
+            var when = ProtonScheduleRules.When(clock.ToCompanyTime(runAt));
+            Note(userId, action, $"The user confirmed \"{Title(action)}\" for {when}: it is scheduled and has not been done yet.", tell: !inWords);
+            _log.LogInformation("Proton action {ActionId} ({Tool}), confirmed {How}, is scheduled for {RunAt:o}.",
+                actionId, action.Tool, inWords ? "in words" : "on its card", runAt);
+            return new ProtonActionOutcomeResponse(actionId, ProtonActionStatus.Scheduled, $"Scheduled for {when}. I'll do it then and tell you how it went.", [], []);
         }
 
         // From here on it can never run twice: only one request moves it out of pending.
@@ -101,7 +126,7 @@ public sealed class ProtonActionService(
             Note(userId, action, failure.MaybeSaved
                 ? $"The user confirmed \"{Title(action)}\" but something went wrong while it was being made: it may or may not have been " +
                   "saved. Say so, and before proposing it again, check with a tool whether it is there."
-                : $"The user confirmed \"{Title(action)}\" but it failed, and nothing was changed: {failure.Message}");
+                : $"The user confirmed \"{Title(action)}\" but it failed, and nothing was changed: {failure.Message}", tell: !inWords);
             _log.Log(failure.MaybeSaved ? LogLevel.Error : LogLevel.Warning, exception,
                 "Proton action {ActionId} ({Tool}) failed with {Code}.", actionId, action.Tool, failure.Code);
             if (failure.MaybeSaved)
@@ -114,15 +139,16 @@ public sealed class ProtonActionService(
         }
 
         await actions.FinishAsync(actionId, ProtonActionStatus.Succeeded, done.ResultType, done.ResultId, null, null, clock.UtcNow, CancellationToken.None);
-        Note(userId, action, $"The user confirmed \"{Title(action)}\" and it was done: {done.Message}");
-        _log.LogInformation("Proton action {ActionId} ({Tool}) succeeded on {ResultType} {ResultId}.", actionId, action.Tool, done.ResultType, done.ResultId);
+        Note(userId, action, $"The user confirmed \"{Title(action)}\" and it was done: {done.Message}", tell: !inWords);
+        _log.LogInformation("Proton action {ActionId} ({Tool}), confirmed {How}, succeeded on {ResultType} {ResultId}.",
+            actionId, action.Tool, inWords ? "in words" : "on its card", done.ResultType, done.ResultId);
         // Navigate only when the card the user confirmed said what would open.
         IReadOnlyList<ProtonUiCommand> opens = Preview(action)?.OpensAfter is not null && done.Opens is { } command ? [command] : [];
         return new ProtonActionOutcomeResponse(actionId, ProtonActionStatus.Succeeded, done.Message, done.Refs, opens);
     }
 
     public async Task<ProtonActionOutcomeResponse> CancelAsync(
-        long userId, Guid actionId, DecideProtonActionRequest request, CancellationToken cancellationToken)
+        long userId, Guid actionId, DecideProtonActionRequest request, CancellationToken cancellationToken, bool inWords = false)
     {
         var action = await PendingOfAsync(userId, actionId, request.ConversationId, cancellationToken);
         if (!await actions.CloseAsync(actionId, ProtonActionStatus.Cancelled, clock.UtcNow, cancellationToken))
@@ -130,8 +156,80 @@ public sealed class ProtonActionService(
             throw NotPending(await actions.FindAsync(actionId, cancellationToken));
         }
 
-        Note(userId, action, $"The user cancelled \"{Title(action)}\". Nothing was changed.");
+        Note(userId, action, $"The user cancelled \"{Title(action)}\". Nothing was changed.", tell: !inWords);
         return new ProtonActionOutcomeResponse(actionId, ProtonActionStatus.Cancelled, "Cancelled. Nothing was changed.", [], []);
+    }
+
+    /// <summary>What a yes or no in the user's own words came to.</summary>
+    /// <param name="Failed">It was a yes, and the change wasn't made: the card closed (expired, tried and failed, access changed).</param>
+    public sealed record WordDecision(ProtonDecidedAction Decided, IReadOnlyList<ProtonRef> Refs, ProtonUiCommand? Opens, bool Failed = false);
+
+    /// <summary>The cards among <paramref name="actions"/> that still wait for an answer at <paramref name="now"/>.</summary>
+    public static IReadOnlyList<ProtonPendingAction> Waiting(IEnumerable<ProtonAction> actions, DateTime now)
+        => actions
+            .Where(a => a.Status == ProtonActionStatus.Pending && a.ExpiresAt > now)
+            .Select(a => Preview(a) is { } preview ? new ProtonPendingAction(a.PublicId, a.Tool, a.Risk, preview, a.ExpiresAt) : null)
+            .OfType<ProtonPendingAction>()
+            .ToList();
+
+    /// <summary>A card that takes more than one click: a strong action, or one whose card asks for a second look.</summary>
+    public static bool IsStrong(ProtonPendingAction card)
+        => ProtonCoverage.TierOf(card.Tool) == ProtonTier.Strong || card.Preview.Confirm != ProtonConfirm.Standard || card.Preview.Irreversible;
+
+    /// <summary>
+    /// A yes or no given in the user's own words, typed or said, once the toolbox has let it through. It answers the
+    /// one card that is waiting, or the one named, and then goes through the same confirmation as the card's button,
+    /// with every check of it. Claimed, a change runs to the end whatever becomes of the question that carried the yes.
+    /// </summary>
+    /// <param name="proposedNow">The cards made for this very question: the user's words came before them, so they can't answer them.</param>
+    /// <param name="plainYes">The words quoted hold a plain yes ("yes", "go ahead", "confirm"): a strong card takes nothing less.</param>
+    public async Task<WordDecision> DecideInWordsAsync(
+        ClaimsPrincipal caller, long userId, Guid conversationId, Guid? actionId, bool confirm, IReadOnlySet<Guid> proposedNow, bool plainYes)
+    {
+        var waiting = Waiting(await actions.InConversationAsync(userId, conversationId, CancellationToken.None), clock.UtcNow)
+            .Where(w => !proposedNow.Contains(w.Id))
+            .ToList();
+        if (waiting.Count == 0)
+        {
+            throw new BusinessRuleException(ErrorCodes.ProtonActionNotPending,
+                "No card was waiting for an answer when the user wrote this: there is nothing to confirm or cancel. A card made for this message needs its own yes.");
+        }
+
+        var card = actionId is { } id ? waiting.FirstOrDefault(w => w.Id == id) : waiting.Count == 1 ? waiting[0] : null;
+        if (card is null)
+        {
+            throw new BusinessRuleException(ErrorCodes.ProtonActionNotPending,
+                "Say which card: " + string.Join("; ", waiting.Select(w => $"\"{w.Preview.Title}\" (action_id {w.Id})")) +
+                ". Ask the user when it isn't clear which one they mean.");
+        }
+
+        if (confirm && !plainYes && IsStrong(card))
+        {
+            throw new BusinessRuleException(ErrorCodes.ProtonPhraseMismatch,
+                $"\"{card.Preview.Title}\" needs a plain yes from the user, and their words don't hold one. Ask them to say \"yes\" or \"confirm\" to go ahead.");
+        }
+
+        var request = new DecideProtonActionRequest { ConversationId = conversationId };
+        try
+        {
+            var outcome = confirm
+                ? await ConfirmAsync(caller, userId, card.Id, request, CancellationToken.None, inWords: true)
+                : await CancelAsync(userId, card.Id, request, CancellationToken.None, inWords: true);
+            return new WordDecision(new ProtonDecidedAction(card, outcome.Status, outcome.Message), outcome.Refs, outcome.UiCommands.FirstOrDefault());
+        }
+        catch (Exception exception) when (exception is AppException or ValidationException)
+        {
+            // refused with the card still waiting (a limit, a switch): the model is told why. Otherwise the card has
+            // closed, and the app shows it as it now is.
+            var after = await actions.FindAsync(card.Id, CancellationToken.None);
+            if (after is null || (after.Status == ProtonActionStatus.Pending && after.ExpiresAt > clock.UtcNow))
+            {
+                throw;
+            }
+
+            var status = after.Status == ProtonActionStatus.Pending ? ProtonActionStatus.Expired : after.Status;
+            return new WordDecision(new ProtonDecidedAction(card, status, FailureOf(exception).Message), [], null, Failed: true);
+        }
     }
 
     /// <param name="MaybeSaved">The change may have been written before it failed.</param>
@@ -180,6 +278,7 @@ public sealed class ProtonActionService(
 
     private static ConflictException NotPending(ProtonAction? action) => new(ErrorCodes.ProtonActionNotPending, action?.Status switch
     {
+        ProtonActionStatus.Scheduled => "This change is already scheduled. You can cancel it before it runs.",
         ProtonActionStatus.Executing => "This proposal is already being carried out.",
         ProtonActionStatus.Succeeded => "This proposal was already carried out.",
         ProtonActionStatus.Failed => "This proposal was already tried and failed. Ask me again if you want another go.",
@@ -188,14 +287,18 @@ public sealed class ProtonActionService(
         _ => "This proposal has expired. Ask me again if you still want it.",
     });
 
-    private void Note(long userId, ProtonAction action, string note)
+    private void Note(long userId, ProtonAction action, string note, bool tell = true)
     {
         var conversation = conversations.Find(userId, action.ConversationId);
-        conversation?.NoteAction(note);
+        if (tell)
+        {
+            conversation?.NoteAction(note);
+        }
+
         conversation?.Decided(action.PublicId);
     }
 
-    private static ProtonCall? CallOf(ProtonAction action)
+    internal static ProtonCall? CallOf(ProtonAction action)
     {
         try
         {
@@ -211,7 +314,7 @@ public sealed class ProtonActionService(
     public static ProtonPreview? Preview(ProtonAction action)
         => System.Text.Json.JsonSerializer.Deserialize<ProtonPreview>(action.Preview, ProtonJson.Options);
 
-    private static string Title(ProtonAction action) => Preview(action)?.Title ?? action.Tool;
+    internal static string Title(ProtonAction action) => Preview(action)?.Title ?? action.Tool;
 
-    private static string Short(string message) => message.Length <= 500 ? message : message[..500];
+    internal static string Short(string message) => message.Length <= 500 ? message : message[..500];
 }

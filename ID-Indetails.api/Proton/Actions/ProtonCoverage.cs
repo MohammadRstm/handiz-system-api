@@ -27,7 +27,7 @@ public enum ProtonTier
 {
     /// <summary>One Confirm on a card with the exact change.</summary>
     Standard,
-    /// <summary>A summary of the effect and a second step; a typed phrase when it can't be undone, moves money or reaches people.</summary>
+    /// <summary>A summary of the effect and a second step; what it acts on named to check when it can't be undone, moves money or reaches people.</summary>
     Strong,
 }
 
@@ -45,8 +45,9 @@ public enum ProtonFamily
     /// <summary>The company's public website, which anyone on the internet sees.</summary>
     Website,
     /// <summary>
-    /// Social media: writing a draft, planning a campaign, sending a draft for approval, and scheduling posts with a
-    /// notice to the area's admins and the super admins. Never sending a post out on the spot.
+    /// Social media: writing a draft, planning a campaign, sending a draft for approval, scheduling posts with a notice
+    /// to the area's admins and the super admins, and having Higgsfield make media within the month's cap. Never sending
+    /// a post out on the spot.
     /// </summary>
     Social,
 }
@@ -89,12 +90,21 @@ public static class ProtonCoverage
     private static ProtonCoverageEntry Own(string endpoint) => new(endpoint, ProtonCoverageKind.Own);
 
     /// <summary>
-    /// Whether an action may only be proposed on a turn the user typed (decision 33): every family that sends,
-    /// deletes, moves money or changes access, company rules or pay rules. A tool without an entry counts as one, so
-    /// a new action is held back until it is classified.
+    /// Whether an action may only be proposed on a turn the user typed or said or said in their own words (decision 33, and
+    /// 14 December 2026 for speech): every family that sends, deletes, moves money or changes access, company rules or
+    /// pay rules. A button can't start one: text in the data could have steered the option. A tool without an entry
+    /// counts as one, so a new action is held back until it is classified.
     /// </summary>
-    public static bool NeedsTypedTurn(string tool)
+    public static bool NeedsOwnWords(string tool)
         => FamilyOf(tool) is not (ProtonFamily.Core or ProtonFamily.Lifecycle);
+
+    /// <summary>
+    /// Whether an action may ever run with no card, when the user plainly asked for it and Proton judged it small
+    /// (decided 14 December 2026): only the everyday changes, confirmed with one click today. Anything strong, in a
+    /// gated family or emailing outside the company always waits for the user's yes. A tool without an entry is strong.
+    /// </summary>
+    public static bool MayRunWithoutCard(string tool)
+        => FamilyOf(tool) == ProtonFamily.Core && TierOf(tool) == ProtonTier.Standard && !SendsOutside(tool);
 
     /// <summary>Whether a built action emails someone outside the company. Such a tool does nothing else, so it counts whole.</summary>
     public static bool SendsOutside(string tool) => Built.Any(e => e.Tool == tool && e.ExternalSend);
@@ -120,6 +130,8 @@ public static class ProtonCoverage
     [
         // a project onto the website in one card, filled from its presentation file and its pictures
         Action("Website.CreateProject", ProposeWebsiteFromDesignTool.ToolName, T2, ProtonFamily.Website),
+        // media made with no card, only inside a "Plan with Proton" run given money for it (business-rules-review S26)
+        Action("SocialGenerations.Create", MakeSocialMediaTool.ToolName, T2, ProtonFamily.Social),
     ];
 
     private static IEnumerable<ProtonCoverageEntry> Built => Entries.Concat(SecondWays);
@@ -139,45 +151,48 @@ public static class ProtonCoverage
         Action("Projects.Reopen", "propose_project_lifecycle", T2, ProtonFamily.Lifecycle),
         Action("Projects.UpdatePayment", "propose_project_money", T2, ProtonFamily.Money),
         Action("Projects.UpdateBilling", "propose_project_billing", T2, ProtonFamily.Money),
-        Planned("Projects.UpdateStaff", T1, ProtonFamily.Core),
-        Open("Projects.SetProgress", "progress is set by hand, and put back to automatic, on the project's page: Proton opens it"),
+        Action("Projects.UpdateStaff", "propose_site_staff", T1, ProtonFamily.Core),
+        Action("Projects.SetProgress", "propose_project_progress"),
         Open("Projects.SwapColor", "it changes another project's colour too: Proton opens the colour picker, where the swap is shown"),
         Open("Projects.SetPhoto", "it needs a file from the person's own device, which Proton doesn't have: it opens the place to upload it"),
         Open("Projects.RemovePhoto", "the photo is chosen and taken off in the same place on the project's page: it opens it"),
         Action("ProjectDepartments.Set", "propose_project_departments", T1, ProtonFamily.Core),
         Action("ProjectDepartments.SetShares", "propose_department_shares", T2, ProtonFamily.Money),
         // a money change, proposed on a card like the others once built; until then Proton opens the budget window
-        Planned("ProjectBudgets.Set", T2, ProtonFamily.Money),
+        Action("ProjectBudgets.Set", "propose_project_budget", T2, ProtonFamily.Money),
         Action("DesignVos.Create", "propose_design_vo", T2, ProtonFamily.Money),
         Action("DesignVos.Confirm", "propose_design_vo", T2, ProtonFamily.Money),
         Action("DesignVos.Cancel", "propose_design_vo", T2, ProtonFamily.Money),
-        Planned("DesignVos.SetTva", T2, ProtonFamily.Money),
+        Action("DesignVos.SetTva", "propose_design_vo", T2, ProtonFamily.Money),
         Action("DesignVos.Email", "propose_send_design_vo", T2, ProtonFamily.Money, externalSend: true),
-        Planned("SiteLogs.Create", T1, ProtonFamily.Core),
-        Planned("SiteLogs.Update", T1, ProtonFamily.Core),
+        Action("SiteLogs.Create", "propose_site_log", T1, ProtonFamily.Core),
+        Action("SiteLogs.Update", "propose_site_log", T1, ProtonFamily.Core),
         Action("Pocket.Contribute", "propose_pocket_contribution", T2, ProtonFamily.Money),
-        Planned("Pocket.Ask", T2, ProtonFamily.Money),
-        Planned("Pocket.Approve", T2, ProtonFamily.Money),
-        Planned("Pocket.Deny", T2, ProtonFamily.Money),
-        Planned("SupervisionWithdrawals.Create", T2, ProtonFamily.Money),
-        Planned("SupervisionWithdrawals.Delete", T2, ProtonFamily.Money),
+        Action("Pocket.Ask", "propose_pocket_request", T2, ProtonFamily.Money),
+        Action("Pocket.Approve", "propose_pocket_decision", T2, ProtonFamily.Money),
+        Action("Pocket.Deny", "propose_pocket_decision", T2, ProtonFamily.Money),
+        Action("SupervisionWithdrawals.Create", "propose_supervision_taken", T2, ProtonFamily.Money),
+        Action("SupervisionWithdrawals.Delete", "propose_supervision_taken", T2, ProtonFamily.Money),
         Action("AccountLabels.Create", "propose_account_label", T2, ProtonFamily.CompanyRules),
         Action("AccountLabels.Rename", "propose_account_label", T2, ProtonFamily.CompanyRules),
         Action("AccountLabels.Archive", "propose_account_label", T2, ProtonFamily.CompanyRules),
         Action("AccountLabels.Restore", "propose_account_label", T2, ProtonFamily.CompanyRules),
         Action("AccountLabels.Order", "propose_account_label", T2, ProtonFamily.CompanyRules),
         Action("AccountLabels.Delete", "propose_account_label", T2, ProtonFamily.CompanyRules),
-        Open("ProjectTypes.Create", "the project types are kept on Company › Settings; Proton opens them there and doesn't change them yet"),
-        Open("ProjectTypes.Rename", "the project types are kept on Company › Settings; Proton opens them there and doesn't change them yet"),
-        Open("ProjectTypes.Archive", "the project types are kept on Company › Settings; Proton opens them there and doesn't change them yet"),
-        Open("ProjectTypes.Restore", "the project types are kept on Company › Settings; Proton opens them there and doesn't change them yet"),
-        Open("ProjectTypes.Order", "the project types are kept on Company › Settings; Proton opens them there and doesn't change them yet"),
-        Open("ProjectTypes.Delete", "the project types are kept on Company › Settings; Proton opens them there and doesn't change them yet"),
+        Action("ProjectTypes.Create", "propose_project_type", T2, ProtonFamily.CompanyRules),
+        Action("ProjectTypes.Rename", "propose_project_type", T2, ProtonFamily.CompanyRules),
+        Action("ProjectTypes.Archive", "propose_project_type", T2, ProtonFamily.CompanyRules),
+        Action("ProjectTypes.Restore", "propose_project_type", T2, ProtonFamily.CompanyRules),
+        Action("ProjectTypes.Order", "propose_project_type", T2, ProtonFamily.CompanyRules),
+        Action("ProjectTypes.Delete", "propose_project_type", T2, ProtonFamily.CompanyRules),
         Action("Boqs.Create", "propose_boq", T2, ProtonFamily.Money),
         Action("Boqs.Save", "propose_edit_boq", T2, ProtonFamily.Money),
         Action("Boqs.CopyLines", "propose_boq", T2, ProtonFamily.Money),
         Action("Boqs.Duplicate", "propose_boq", T2, ProtonFamily.Money),
         Action("Boqs.Delete", "propose_boq", T2, ProtonFamily.Money),
+        Action("Boqs.Submit", "propose_boq", T2, ProtonFamily.Money),
+        Action("Boqs.WithdrawSubmission", "propose_boq", T2, ProtonFamily.Money),
+        Action("Boqs.Keep", "propose_boq", T2, ProtonFamily.Money),
         Action("Boqs.Agree", "propose_boq_agreement", T2, ProtonFamily.Money),
         Action("Boqs.WithdrawAgreement", "propose_boq_agreement", T2, ProtonFamily.Money),
         Action("Boqs.RecordDelivery", "propose_boq_agreement", T2, ProtonFamily.Money),
@@ -193,6 +208,7 @@ public static class ProtonCoverage
         Action("Meetings.Create", "propose_schedule_meeting"),
         Action("Meetings.Update", "propose_update_meeting"),
         Action("Meetings.Delete", "propose_delete", T2, ProtonFamily.Deletes),
+        Action("Meetings.SaveNotes", "propose_meeting_notes"),
         Action("Meetings.CreateGeneral", "propose_create_general_meeting"),
         Action("Clients.Create", "propose_create_client"),
         Action("Clients.Update", "propose_update_client"),
@@ -211,9 +227,6 @@ public static class ProtonCoverage
         // a person's own board layout: a preference, not a record
         Action("BoardLayouts.Delete", "propose_arrange_board"),
         // BOQ drafts: submitting, withdrawing and keeping are the author's, on the BOQs page
-        Open("Boqs.Submit", "submitting a BOQ draft is its author's, on the BOQs page; Proton doesn't do it yet"),
-        Open("Boqs.WithdrawSubmission", "withdrawing a submitted BOQ draft is its author's, on the BOQs page; Proton doesn't do it yet"),
-        Open("Boqs.Keep", "keeping others' changes to a BOQ draft is its author's, on the BOQs page; Proton doesn't do it yet"),
         Open("Projects.Delete", "it can't be undone and needs the project's name typed in the app: Proton opens the project"),
         Open("Files.Upload", "it needs a file from the person's own device, which Proton doesn't have: it opens the place to upload it"),
         Open("Files.UploadVoice", "it is a recording made on the person's own device, which Proton doesn't have: it opens the place to record it"),
@@ -236,14 +249,14 @@ public static class ProtonCoverage
         Action("Invoices.RecordDelivery", "propose_record_invoice_delivery", T2, ProtonFamily.Money),
         Action("Invoices.Unschedule", "propose_invoice_step", T2, ProtonFamily.Money),
         Action("Invoices.Void", "propose_invoice_step", T2, ProtonFamily.Money),
-        Planned("Invoices.Email", T2, ProtonFamily.Money, externalSend: true),
-        Planned("Invoices.CreatePlan", T2, ProtonFamily.Money, externalSend: true),
-        Planned("Invoices.Schedule", T2, ProtonFamily.Money, externalSend: true),
+        Action("Invoices.Email", "propose_send_invoice", T2, ProtonFamily.Money, externalSend: true),
+        Action("Invoices.CreatePlan", "propose_invoice_plan", T2, ProtonFamily.Money, externalSend: true),
+        Action("Invoices.Schedule", "propose_send_invoice", T2, ProtonFamily.Money, externalSend: true),
         Action("Payments.Record", "propose_record_payment", T2, ProtonFamily.Money),
         Action("Payments.Apply", "propose_payment_step", T2, ProtonFamily.Money),
         Action("Payments.Void", "propose_payment_step", T2, ProtonFamily.Money),
-        Planned("Payments.SetLabel", T2, ProtonFamily.Money),
-        Planned("Payments.EmailReceipt", T2, ProtonFamily.Money, externalSend: true),
+        Action("Payments.SetLabel", "propose_payment_label", T2, ProtonFamily.Money),
+        Action("Payments.EmailReceipt", "propose_send_receipt", T2, ProtonFamily.Money, externalSend: true),
         // bank fields are never shown to Proton nor stored in a proposal
         Action("BillingSettings.Save", "propose_billing_settings", T2, ProtonFamily.Money),
         Action("BillingSettings.AddExchangeRate", "propose_exchange_rate", T2, ProtonFamily.Money),
@@ -264,46 +277,49 @@ public static class ProtonCoverage
         Action("Company.UpdateSettings", "propose_company_settings", T2, ProtonFamily.CompanyRules),
         Action("DomainSettings.Save", "propose_domain_settings", T2, ProtonFamily.CompanyRules),
         Open("Company.SetLogo", "it needs a file from the person's own device, which Proton doesn't have: it opens the place to upload it"),
-        Open("Company.UpdateBranding", "a lead's look is chosen by hand in Company settings, beside the logo"),
+        Action("Company.UpdateBranding", "propose_company_branding", T2, ProtonFamily.CompanyRules),
         Open("Company.SetSignInPicture", "it needs a file from the person's own device, which Proton doesn't have: it opens the place to upload it"),
-        Open("Company.RemoveSignInPicture", "a lead's look is chosen by hand in Company settings, beside the logo"),
+        Action("Company.RemoveSignInPicture", "propose_company_branding", T2, ProtonFamily.CompanyRules),
         Open("Company.SetBackgroundMark", "it needs a file from the person's own device, which Proton doesn't have: it opens the place to upload it"),
-        Open("Company.RemoveBackgroundMark", "a lead's look is chosen by hand in Company settings, beside the logo"),
+        Action("Company.RemoveBackgroundMark", "propose_company_branding", T2, ProtonFamily.CompanyRules),
         Action("Company.SetProtonSuggestions", "propose_company_proton", T2, ProtonFamily.CompanyRules),
         Action("Profile.SetProtonSuggestions", "propose_my_proton_suggestions", T1, ProtonFamily.Core),
+        Action("Profile.SetProtonOffers", "propose_my_proton_offers", T1, ProtonFamily.Core),
         Action("Company.SetProtonFiles", "propose_company_proton", T2, ProtonFamily.CompanyRules),
+        Action("Company.SetVoiceTranscripts", "propose_company_proton", T2, ProtonFamily.CompanyRules),
         Action("Company.SetContactEmail", "propose_company_contact_email", T2, ProtonFamily.CompanyRules),
         Action("Company.RemoveLogo", "propose_remove_company_logo", T2, ProtonFamily.CompanyRules),
         Action("Company.SetWorkingTime", "propose_working_time", T2, ProtonFamily.PayRules),
         Action("Schedules.Set", "propose_schedule", T2, ProtonFamily.PayRules),
         Action("HourExcuses.Add", "propose_hour_excuse", T2, ProtonFamily.PayRules),
         Action("HourExcuses.Delete", "propose_hour_excuse", T2, ProtonFamily.PayRules),
-        Open("ReopenedMonths.Reopen", "a super admin reopens a closed month for logging on Company › Settings; Proton doesn't do it yet"),
+        Action("ReopenedMonths.Reopen", "propose_reopen_month", T2, ProtonFamily.CompanyRules),
         Open("Boa.Add", "the BOA is the CEO's own record for the client, typed on its tab: Proton opens the project's BOA"),
         Open("Boa.Update", "the BOA is the CEO's own record for the client, edited on its tab: Proton opens the project's BOA"),
         Open("Boa.Delete", "the BOA is the CEO's own record for the client: Proton opens the project's BOA"),
-        Open("ExpenseCategories.Add", "a business's expense categories are kept on Settings › Finance; Proton doesn't change them yet"),
-        Open("ExpenseCategories.Rename", "a business's expense categories are kept on Settings › Finance; Proton doesn't change them yet"),
-        Open("ExpenseCategories.Order", "a business's expense categories are kept on Settings › Finance; Proton doesn't change them yet"),
-        Open("ExpenseCategories.Remove", "a business's expense categories are kept on Settings › Finance; Proton doesn't change them yet"),
-        Open("CompanyCash.SetOpening", "the cash book's opening balance is the super admins' own figure, set on Settings › Finance: Proton opens it"),
-        Open("CompanyCash.AddAdjustment", "money put into or taken out of the company's cash is recorded on Settings › Finance: Proton opens it"),
-        Open("CompanyCash.RemoveAdjustment", "money put into or taken out of the company's cash is recorded on Settings › Finance: Proton opens it"),
-        Open("ReopenedMonths.End", "a super admin locks a reopened month again on Company › Settings; Proton doesn't do it yet"),
-        Open("Reports.Remind", "asking a Design employee who hasn't logged this week to do it is sent from the Not logging page of the dashboard; Proton doesn't send it yet"),
-        Open("Reports.RemindAll", "asking everyone who hasn't logged this week to do it is sent from the Not logging page of the dashboard; Proton doesn't send it yet"),
+        Action("ExpenseCategories.Add", "propose_expense_category", T2, ProtonFamily.Money),
+        Action("ExpenseCategories.Rename", "propose_expense_category", T2, ProtonFamily.Money),
+        Action("ExpenseCategories.Order", "propose_expense_category", T2, ProtonFamily.Money),
+        Action("ExpenseCategories.Remove", "propose_expense_category", T2, ProtonFamily.Money),
+        Action("CompanyCash.SetOpening", "propose_company_cash", T2, ProtonFamily.Money),
+        Action("CompanyCash.AddAdjustment", "propose_company_cash", T2, ProtonFamily.Money),
+        Action("CompanyCash.RemoveAdjustment", "propose_company_cash", T2, ProtonFamily.Money),
+        Action("ReopenedMonths.End", "propose_reopen_month", T2, ProtonFamily.CompanyRules),
+        Action("Reports.Remind", "propose_logging_reminder", T2, ProtonFamily.Messaging),
+        Action("Reports.RemindAll", "propose_logging_reminder", T2, ProtonFamily.Messaging),
 
-        // Time off: not in Proton yet (the user's decision, 9 Nov 2026); the pages are in the app
-        Open("MeTimeOff.Ask", "time off is asked for on the Time off page; Proton doesn't ask for it yet"),
-        Open("MeTimeOff.Withdraw", "a pending request is taken back on the Time off page; Proton doesn't do it yet"),
-        Open("TimeOff.Approve", "super admins approve time off on Company › Time off; Proton doesn't decide it yet"),
-        Open("TimeOff.Decline", "super admins decline time off on Company › Time off; Proton doesn't decide it yet"),
-        Open("TimeOff.Reject", "super admins take approved time off back on Company › Time off; Proton doesn't do it yet"),
-        Open("TimeOff.Change", "super admins correct approved time off's days or pay on Company › Time off; Proton doesn't do it yet"),
-        Open("TimeOff.RecordForStaff", "super admins record support staff's time off on their page; Proton doesn't do it yet"),
-        Open("Holidays.Create", "company holidays are added on the company overview; Proton doesn't set them yet"),
-        Open("Holidays.Update", "company holidays are changed on the company overview; Proton doesn't set them yet"),
-        Open("Holidays.Delete", "company holidays are removed on the company overview; Proton doesn't set them yet"),
+        // Time off and holidays: asked for, decided and set through cards since 15 Dec 2026 (they stayed in the app until
+        // then, the user's decision of 9 Nov 2026). Pay amounts still never reach Proton: advances stay in the app.
+        Action("MeTimeOff.Ask", "propose_my_time_off", T1, ProtonFamily.Core),
+        Action("MeTimeOff.Withdraw", "propose_my_time_off", T1, ProtonFamily.Core),
+        Action("TimeOff.Approve", "propose_time_off_decision", T2, ProtonFamily.PayRules),
+        Action("TimeOff.Decline", "propose_time_off_decision", T2, ProtonFamily.PayRules),
+        Action("TimeOff.Reject", "propose_time_off_decision", T2, ProtonFamily.PayRules),
+        Action("TimeOff.Change", "propose_time_off_decision", T2, ProtonFamily.PayRules),
+        Action("TimeOff.RecordForStaff", "propose_time_off_decision", T2, ProtonFamily.PayRules),
+        Action("Holidays.Create", "propose_holiday", T2, ProtonFamily.PayRules),
+        Action("Holidays.Update", "propose_holiday", T2, ProtonFamily.PayRules),
+        Action("Holidays.Delete", "propose_holiday", T2, ProtonFamily.PayRules),
         Open("MySalaryAdvances.Ask", "pay amounts never reach Proton: a salary advance is asked for on the person's profile"),
         Open("MySalaryAdvances.Withdraw", "pay amounts never reach Proton: a request for an advance is taken back on the person's profile"),
         Open("SalaryAdvances.Record", "pay amounts never reach Proton: advances are given on Company › Salaries"),
@@ -419,7 +435,8 @@ public static class ProtonCoverage
         Action("Website.UpdateProject", "propose_website_project", T2, ProtonFamily.Website),
         Action("Website.DeleteProject", "propose_website_project", T2, ProtonFamily.Website),
         Action("Website.SetConveyor", "propose_website_conveyor", T2, ProtonFamily.Website),
-        Open("Website.AddImage", "it needs a file from the person's own device, which Proton doesn't have: it opens the place to upload it"),
+        // from a company project's pictures, copied in as the person's own upload; one from their device is theirs to add
+        Action("Website.AddImage", "propose_website_picture", T2, ProtonFamily.Website),
         Action("Website.UpdateImage", "propose_website_picture", T2, ProtonFamily.Website),
         Action("Website.RemoveImage", "propose_website_picture", T2, ProtonFamily.Website),
         Action("Website.OrderImages", "propose_website_picture", T2, ProtonFamily.Website),
@@ -435,7 +452,7 @@ public static class ProtonCoverage
         Action("Website.UpdateSocialLink", "propose_website_social_link", T2, ProtonFamily.Website),
         Action("Website.DeleteSocialLink", "propose_website_social_link", T2, ProtonFamily.Website),
         Action("Website.OrderSocialLinks", "propose_website_order", T2, ProtonFamily.Website),
-        Open("Website.SetFavicon", "it needs a file from the person's own device, which Proton doesn't have: it opens the place to upload it"),
+        Action("Website.SetFavicon", "propose_website_favicon", T2, ProtonFamily.Website),
         Open("Website.CheckWatermark", "it needs a file from the person's own device, which Proton doesn't have: it opens the place to upload it"),
         Action("Website.RemoveFavicon", "propose_remove_website_favicon", T2, ProtonFamily.Website),
         Action("Website.SetUnderConstruction", "propose_website_under_construction", T2, ProtonFamily.Website),
@@ -443,11 +460,13 @@ public static class ProtonCoverage
         Elsewhere("PublicWebsite.Apply", "someone applying for a job on the careers page, with their own CV, without signing in", externalSend: true),
         // Talent: hiring decisions and anything about a person who applied stay with a person, on the Talent pages. Proton
         // reads the jobs and how many applied (never a CV) and opens the page; it never moves, rejects or emails an applicant.
-        Open("Talent.CreateJob", "a job is written on the Talent area's Jobs page, where its requirements are checked for fairness"),
-        Open("Talent.UpdateJob", "a job is changed on its page in the Talent area"),
-        Open("Talent.OpenJob", "putting a job on the public careers page is done from its page"),
-        Open("Talent.CloseJob", "a job is taken off the careers page from its page"),
-        Open("Talent.DeleteJob", "a job nobody applied to is deleted from its page"),
+        // Its job openings are cards: the careers page is the public website's, so they are in its family; a job's pay
+        // range never reaches Proton
+        Action("Talent.CreateJob", ProposeJobTool.ToolName, T2, ProtonFamily.Website),
+        Action("Talent.UpdateJob", ProposeJobTool.ToolName, T2, ProtonFamily.Website),
+        Action("Talent.OpenJob", ProposeJobTool.ToolName, T2, ProtonFamily.Website),
+        Action("Talent.CloseJob", ProposeJobTool.ToolName, T2, ProtonFamily.Website),
+        Action("Talent.DeleteJob", "propose_delete_job", T2, ProtonFamily.Deletes),
         Open("Talent.SetStatus", "moving someone through hiring is a person's decision, made after reading their CV; it may email them", externalSend: true),
         Open("Talent.SetNote", "notes on a person who applied are written on their application"),
         Open("Talent.AddApplication", "it needs the person's CV from the device of whoever adds them, which Proton doesn't have"),
@@ -467,26 +486,35 @@ public static class ProtonCoverage
         Open("SocialAssets.PartLinks", "part of sending a file from the person's own device"),
         Open("SocialAssets.CompleteUpload", "part of sending a file from the person's own device"),
         Open("SocialAssets.CancelUpload", "part of sending a file from the person's own device"),
-        Open("SocialAssets.Update", "a library item's name, note and credit are changed in the library"),
-        Open("SocialAssets.Delete", "a library item is removed in the library"),
+        Action("SocialAssets.Update", "propose_social_library_item", T2, ProtonFamily.Social),
+        Action("SocialAssets.Delete", "propose_delete_social_item", T2, ProtonFamily.Deletes),
         Open("SocialAssets.ImportWebsitePictures", "website pictures are brought in from the library"),
         Open("SocialAssets.ImportProjectPictures", "a project's pictures are brought in from the library"),
+        // Higgsfield (docs/social-media.md, "Made with Higgsfield"): it spends money, so a person asks for it where its price shows
+        Action("SocialGenerations.Create", ProposeSocialMediaMakeTool.ToolName, T2, ProtonFamily.Social),
+        Open("SocialPrompts.Create", "a person saves a prompt for Higgsfield by choice, in the library's Make window; Proton writes its own on the make card"),
+        Open("SocialPrompts.Update", "a saved Higgsfield prompt is changed in the library's Make window, by whoever makes media"),
+        Open("SocialPrompts.Delete", "a saved Higgsfield prompt is deleted in the library's Make window, by whoever makes media"),
+        // the monthly cap, a company matter for holders of higgsfield_budget:manage, typed like Proton's own top-up
+        Action("SocialGenerations.SetCap", "propose_higgsfield_cap", T2, ProtonFamily.Money),
         Action("SocialCampaigns.Create", "propose_social_campaign", T2, ProtonFamily.Social),
         Action("SocialCampaigns.CreateScheduled", "schedule_social_campaign", T2, ProtonFamily.Social),
         Action("SocialCampaigns.AddScheduled", "schedule_social_campaign", T2, ProtonFamily.Social),
         Open("SocialCampaigns.Withdraw", "a campaign's scheduled posts are moved back to drafts from its page"),
-        Open("SocialCampaigns.Update", "a campaign is changed on the Plan page"),
-        Open("SocialCampaigns.Delete", "a campaign is removed on the Plan page"),
-        Open("SocialCampaigns.SetPostCampaign", "a post is put in a campaign, or taken out, from the post"),
+        Action("SocialCampaigns.Update", "propose_social_campaign_change", T2, ProtonFamily.Social),
+        Action("SocialCampaigns.Delete", "propose_delete_social_item", T2, ProtonFamily.Deletes),
+        Action("SocialCampaigns.SetPostCampaign", "propose_social_campaign_change", T2, ProtonFamily.Social),
         // "Plan with Proton": a person starts and stops a run on the Calendar after seeing what it takes; Proton is what the run uses
         Open("SocialPlanRuns.Start", "a run is started on the Calendar's \"Plan with Proton\", after its cost warning: Proton is what the run uses, never what starts it"),
         Open("SocialPlanRuns.Stop", "a run is stopped from the Calendar, where its progress shows"),
         Action("SocialPosts.Create", "propose_social_post", T2, ProtonFamily.Social),
         Action("SocialPosts.Update", "propose_social_post", T2, ProtonFamily.Social),
-        Open("SocialPosts.Delete", "a post is removed from the Posts page"),
+        // a draft only: one past that is refused on the card (deleting a scheduled post would take back what a publisher approved)
+        Action("SocialPosts.Delete", "propose_delete_social_item", T2, ProtonFamily.Deletes),
         Open("SocialPosts.SaveRender", "a picture is edited in the image editor, which works on the person's own screen"),
         Open("SocialPosts.RemoveRender", "an edit is undone from the composer, which fits the picture automatically again"),
         Open("SocialPosts.SaveVideo", "a video is cut in its own window, where the person watches what is kept"),
+        Open("SocialPosts.SetAiLabel", "a person decides about Instagram's AI label on the post, after its warning"),
         Open("SocialPosts.RemoveVideo", "a cut is undone from the composer, which sends the video whole again"),
         Action("SocialPosts.Submit", "propose_social_submit", T2, ProtonFamily.Social),
         Action("SocialPosts.ScheduleWithNotice", "schedule_social_posts", T2, ProtonFamily.Social),
@@ -496,16 +524,17 @@ public static class ProtonCoverage
         Open("SocialPosts.PublishNow", "a post is sent out from the composer, by someone who publishes"),
         Open("SocialPosts.Retry", "a post's failed places are sent again from the post"),
         Open("SocialPosts.ResolveTarget", "what became of a post nobody could tell had gone out is said on the post"),
-        // Social media ads: spending is the Money family's, confirmed by typing the amount
+        // Social media ads: spending is the Money family's, confirmed on a card that shows the amount
         Action("SocialAds.Boost", "propose_social_boost", T2, ProtonFamily.Money),
         Open("SocialAds.Refresh", "the ads are read again from the Ads page"),
-        Open("SocialAds.Retry", "a failed boost is tried again from its page, where Meta's reason shows"),
-        Open("SocialAds.Pause", "an ad is paused from its page, beside what it spends"),
-        Open("SocialAds.Resume", "an ad is started again from its page, beside what it spends"),
-        Open("SocialAds.Stop", "an ad is stopped for good from its page, after a confirmation there"),
+        // pausing, resuming, stopping and retrying an ad move what the ad account spends: the Money family, its card naming the ad
+        Action("SocialAds.Pause", "propose_social_ad_step", T2, ProtonFamily.Money),
+        Action("SocialAds.Resume", "propose_social_ad_step", T2, ProtonFamily.Money),
+        Action("SocialAds.Stop", "propose_social_ad_step", T2, ProtonFamily.Money),
+        Action("SocialAds.Retry", "propose_social_ad_step", T2, ProtonFamily.Money),
         Open("SocialAds.UpdateCaps", "the spending caps are set on the Ads page"),
-        Open("SocialLeads.Update", "a lead is marked, or linked to the client made from it, on the Leads page"),
-        Open("SocialEnquiries.Update", "an enquiry is marked, or linked to the client made from it, on the Enquiries page"),
+        Action("SocialEnquiries.Update", "propose_social_contact_status", T2, ProtonFamily.Social),
+        Action("SocialLeads.Update", "propose_social_contact_status", T2, ProtonFamily.Social),
         Action("ProjectPortalContent.AddHero", "propose_portal_heroes", T2, ProtonFamily.Access),
         Action("ProjectPortalContent.RemoveHero", "propose_portal_heroes", T2, ProtonFamily.Access),
         Action("ProjectPortalContent.OrderHeroes", "propose_portal_heroes", T2, ProtonFamily.Access),
@@ -532,7 +561,8 @@ public static class ProtonCoverage
         // Lead Search: a search and a deeper look cost money, and the profile and objectives are sent to the providers, so
         // they stay on their pages with their estimate in front of the person. Shortlisting and dismissing come later, in
         // Money: lead_search:run, which they need, lets a person spend on searches
-        Planned("Leads.Update", T2, ProtonFamily.Money),
+        // shortlisting, dismissing and noting a lead spends nothing, but lead_search:run does: strong, in Money
+        Action("Leads.Update", "propose_lead_decision", T2, ProtonFamily.Money),
         Open("Leads.DeeperLook", "a deeper look costs money: it is started from the lead's page, beside its estimate"),
         Open("LeadSearches.Start", "a search costs money: it is started from Lead Search's searches page, after its estimate"),
         Open("LeadSearches.Cancel", "a search is cancelled from Lead Search's searches page"),
@@ -548,8 +578,19 @@ public static class ProtonCoverage
         Own("Proton.Cancel"),
         Own("Proton.Remember"),
         Own("Proton.Forget"),
+        Own("Proton.ForgetMemoryNote"),
+        Own("Proton.ClearMemoryFile"),
+        // a standing fact everyone it is for is told: a company rule, strong, in the user's own words
+        Action("Proton.SaveCompanyFact", "propose_company_fact", T2, ProtonFamily.CompanyRules),
+        Action("Proton.ForgetCompanyFact", "propose_forget_company_fact", T2, ProtonFamily.CompanyRules),
         Own("Proton.DeleteConversation"),
         Own("Proton.RenameConversation"),
+        Own("Proton.NextOffer"),
+        Own("Proton.AnswerOffer"),
+        Own("Proton.CloseCommitment"),
+        Own("Proton.CancelScheduled"),
+        // it only proposes the reverse card; the change itself goes through Proton.Confirm
+        Own("Proton.UndoChange"),
         Own("Proton.StartVoice"),
         Own("Proton.EndVoice"),
         Action("Proton.TopUp", "propose_proton_top_up", T2, ProtonFamily.Money),

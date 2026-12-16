@@ -68,6 +68,9 @@ public class IdIndetailsDbContext(DbContextOptions<IdIndetailsDbContext> options
     public DbSet<SocialLead> SocialLeads => Set<SocialLead>();
     public DbSet<SocialPlanRun> SocialPlanRuns => Set<SocialPlanRun>();
     public DbSet<SocialPlanRunCampaign> SocialPlanRunCampaigns => Set<SocialPlanRunCampaign>();
+    public DbSet<SocialGeneration> SocialGenerations => Set<SocialGeneration>();
+    public DbSet<SocialPrompt> SocialPrompts => Set<SocialPrompt>();
+    public DbSet<SocialGenerationCap> SocialGenerationCaps => Set<SocialGenerationCap>();
 
     // Talent: job openings and the people who apply
     public DbSet<JobPosition> JobPositions => Set<JobPosition>();
@@ -114,6 +117,8 @@ public class IdIndetailsDbContext(DbContextOptions<IdIndetailsDbContext> options
     public DbSet<DesignVoAllocation> DesignVoAllocations => Set<DesignVoAllocation>();
 
     public DbSet<SiteLog> SiteLogs => Set<SiteLog>();
+
+    public DbSet<SiteLogPhoto> SiteLogPhotos => Set<SiteLogPhoto>();
 
     public DbSet<PocketEntry> PocketEntries => Set<PocketEntry>();
 
@@ -195,6 +200,9 @@ public class IdIndetailsDbContext(DbContextOptions<IdIndetailsDbContext> options
     public DbSet<ProtonAction> ProtonActions => Set<ProtonAction>();
 
     public DbSet<ProtonMemory> ProtonMemories => Set<ProtonMemory>();
+    public DbSet<ProtonOffer> ProtonOffers => Set<ProtonOffer>();
+
+    public DbSet<ProtonCommitment> ProtonCommitments => Set<ProtonCommitment>();
     public DbSet<ProtonStoredConversation> ProtonConversations => Set<ProtonStoredConversation>();
     public DbSet<ProtonStoredMessage> ProtonConversationMessages => Set<ProtonStoredMessage>();
 
@@ -255,6 +263,10 @@ public class IdIndetailsDbContext(DbContextOptions<IdIndetailsDbContext> options
         StoreAsSnakeCase<ProtonMessageOrigin>(configurationBuilder);
         StoreAsSnakeCase<ProtonActionStatus>(configurationBuilder);
         StoreAsSnakeCase<ProtonActionRisk>(configurationBuilder);
+        StoreAsSnakeCase<ProtonOfferMoment>(configurationBuilder);
+        StoreAsSnakeCase<ProtonOfferAnswer>(configurationBuilder);
+        StoreAsSnakeCase<ProtonCommitmentKind>(configurationBuilder);
+        StoreAsSnakeCase<ProtonCommitmentStatus>(configurationBuilder);
         StoreAsSnakeCase<RefreshTokenClient>(configurationBuilder);
         StoreAsSnakeCase<RevokeReason>(configurationBuilder);
         StoreAsSnakeCase<PushProvider>(configurationBuilder);
@@ -287,6 +299,8 @@ public class IdIndetailsDbContext(DbContextOptions<IdIndetailsDbContext> options
         StoreAsSnakeCase<SocialAdChat>(configurationBuilder);
         StoreAsSnakeCase<SocialLeadStatus>(configurationBuilder);
         StoreAsSnakeCase<SocialPlanRunStatus>(configurationBuilder);
+        StoreAsSnakeCase<SocialGenerationKind>(configurationBuilder);
+        StoreAsSnakeCase<SocialGenerationStatus>(configurationBuilder);
         StoreAsSnakeCase<SocialPlanCampaignStatus>(configurationBuilder);
         StoreAsSnakeCase<SocialMetricLevel>(configurationBuilder);
         StoreAsSnakeCase<SocialMetricStatus>(configurationBuilder);

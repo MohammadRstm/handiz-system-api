@@ -1,6 +1,7 @@
 using FluentValidation;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.DTO.Request.Proton;
+using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Validators.Common;
 
@@ -77,6 +78,18 @@ public sealed class StartProtonVoiceRequestValidator : AbstractValidator<StartPr
     }
 }
 
+public sealed class SaveCompanyFactRequestValidator : AbstractValidator<SaveCompanyFactRequest>
+{
+    public SaveCompanyFactRequestValidator()
+    {
+        RuleFor(x => x.Text).NotEmpty().MaximumLength(Business.Proton.ProtonCompanyFactRules.MaxFactLength);
+        RuleFor(x => x.Audience).IsInEnum();
+        RuleFor(x => x.Domain).Must(d => d is null || DomainCodes.All.Contains(d)).WithMessage("Domain is not an area of the app.");
+        RuleFor(x => x.Replaces).Must(r => r.Count <= 5).WithMessage("A fact takes the place of at most 5 others.");
+        RuleForEach(x => x.Replaces).NotEmpty().MaximumLength(12);
+    }
+}
+
 public sealed class TopUpProtonBudgetRequestValidator : AbstractValidator<TopUpProtonBudgetRequest>
 {
     public const decimal MaxTopUpUsd = 10_000m;
@@ -129,6 +142,31 @@ public sealed class ProtonConversationListQueryValidator : AbstractValidator<Pro
     }
 }
 
+public sealed class NextProtonOfferRequestValidator : AbstractValidator<NextProtonOfferRequest>
+{
+    public NextProtonOfferRequestValidator()
+    {
+        RuleFor(x => x.ProjectId).GreaterThan(0).When(x => x.ProjectId is not null);
+    }
+}
+
+public sealed class ProtonOfferAnswerRequestValidator : AbstractValidator<ProtonOfferAnswerRequest>
+{
+    public ProtonOfferAnswerRequestValidator()
+    {
+        // "aloud" is the server's own mark for an offer made in a voice conversation
+        RuleFor(x => x.Answer).IsInEnum().NotEqual(ProtonOfferAnswer.Aloud).WithMessage("Answer yes, not now, or ignored.");
+    }
+}
+
+public sealed class CloseProtonCommitmentRequestValidator : AbstractValidator<CloseProtonCommitmentRequest>
+{
+    public CloseProtonCommitmentRequestValidator()
+    {
+        RuleFor(x => x.Done).NotNull().WithMessage("Say whether it is done (true) or dropped (false).");
+    }
+}
+
 public sealed class RenameProtonConversationRequestValidator : AbstractValidator<RenameProtonConversationRequest>
 {
     public RenameProtonConversationRequestValidator()
@@ -137,5 +175,15 @@ public sealed class RenameProtonConversationRequestValidator : AbstractValidator
             .MaximumLength(Configuration.ModelConfig.ProtonStoredConversationConfiguration.TitleLength)
             .WithMessage($"A chat's name can be at most {Configuration.ModelConfig.ProtonStoredConversationConfiguration.TitleLength} characters.")
             .Must(t => t.All(c => !char.IsControl(c))).WithMessage("A chat's name is one line of text.");
+    }
+}
+
+public sealed class ProtonChangesQueryValidator : AbstractValidator<ProtonChangesQuery>
+{
+    public const int MaxDays = 90;
+
+    public ProtonChangesQueryValidator()
+    {
+        RuleFor(x => x.Days).InclusiveBetween(1, MaxDays);
     }
 }

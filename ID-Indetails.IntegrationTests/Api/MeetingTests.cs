@@ -413,4 +413,52 @@ public class MeetingTests(ApiFactory api) : IClassFixture<ApiFactory>
         logged.Entries.Single().Id.ShouldBe(entry.Id);
         logged.LoggedMinutes.ShouldBe(60);
     }
+
+    [Fact]
+    public async Task A_meetings_notes_are_written_by_whoever_set_it_its_invitees_and_managers_and_read_by_everyone_who_sees_it()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var (_, _, admin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Design);
+        var (_, _, employee) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
+        var (_, _, invitee) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
+        var (_, _, colleague) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
+        var (_, _, siteWorker) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Execution);
+        var project = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var start = Start();
+        var meeting = await (await Client.PostJsonAsync($"/api/projects/{project.Id}/meetings",
+            new { startsAt = start, endsAt = start.AddHours(1), topic = "Facade review", attendeeIds = new[] { invitee.User.Id } },
+            employee.AccessToken)).ReadAsync<MeetingResponse>();
+        meeting.Notes.ShouldBeNull();
+        meeting.CanWriteNotes.ShouldBeTrue();
+
+        async Task<MeetingResponse> WriteAsync(AuthResponse who, string? notes)
+        {
+            var response = await Client.PutJsonAsync($"/api/meetings/{meeting.Id}/notes", new { notes }, who.AccessToken);
+            ((int)response.StatusCode).ShouldBe(200, await response.Content.ReadAsStringAsync());
+            return await response.ReadAsync<MeetingResponse>();
+        }
+
+        // whoever set it, its invitees and those who manage meetings write them; the last writer is kept
+        var written = await WriteAsync(employee, "  Stone cladding agreed; client to confirm the colour by Friday.  ");
+        written.Notes.ShouldBe("Stone cladding agreed; client to confirm the colour by Friday.");
+        written.NotesUpdatedBy!.Id.ShouldBe(employee.User.Id);
+        written.NotesUpdatedAt.ShouldNotBeNull();
+        (await WriteAsync(invitee, "Stone cladding agreed. Colour: sand.")).NotesUpdatedBy!.Id.ShouldBe(invitee.User.Id);
+        (await WriteAsync(admin, "Stone cladding agreed. Colour: sand. Samples next week.")).NotesUpdatedBy!.Id.ShouldBe(admin.User.Id);
+
+        // everyone who sees the meeting reads them; a colleague who wasn't in it can't write them
+        var seen = (await (await Client.GetAsync($"/api/projects/{project.Id}/meetings", colleague.AccessToken)).ReadAsync<List<MeetingResponse>>()).Single();
+        seen.Notes.ShouldBe("Stone cladding agreed. Colour: sand. Samples next week.");
+        seen.CanWriteNotes.ShouldBeFalse();
+        await (await Client.PutJsonAsync($"/api/meetings/{meeting.Id}/notes", new { notes = "Changed" }, colleague.AccessToken))
+            .ShouldFailWithAsync(403, ErrorCodes.Forbidden);
+        await (await Client.PutJsonAsync($"/api/meetings/{meeting.Id}/notes", new { notes = "Changed" }, siteWorker.AccessToken))
+            .ShouldFailWithAsync(404, ErrorCodes.NotFound);
+        await (await Client.PutJsonAsync($"/api/meetings/{meeting.Id}/notes", new { notes = new string('a', 4001) }, admin.AccessToken))
+            .ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
+
+        // blank clears them, and who wrote them
+        var cleared = await WriteAsync(employee, "   ");
+        (cleared.Notes, cleared.NotesUpdatedAt, cleared.NotesUpdatedBy).ShouldBe((null, null, null));
+    }
 }

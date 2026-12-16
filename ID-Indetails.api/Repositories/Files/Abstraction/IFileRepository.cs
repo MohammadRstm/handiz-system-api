@@ -12,7 +12,7 @@ public sealed record SiteLogUse(long UserId, string DomainCode);
 /// <param name="IsLogo">The company logo, sign-in picture or background mark.</param>
 /// <param name="IsWebsite">A picture or the favicon of the company's public website.</param>
 /// <param name="ProjectDomains">The domains of the projects whose photo it is.</param>
-/// <param name="SiteLogs">The daily logs it is the voice note of.</param>
+/// <param name="SiteLogs">The daily logs it is the voice note or a photo of.</param>
 /// <param name="GroupPhotoIds">The custom chat groups whose photo it is.</param>
 public sealed record FileUses(
     bool IsPhoto,

@@ -1,4 +1,5 @@
 using ID_Indetails.api.Business.Execution;
+using ID_Indetails.api.Extensions;
 using ID_Indetails.api.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -14,6 +15,7 @@ public class SiteLogConfiguration : IEntityTypeConfiguration<SiteLog>
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Body).IsRequired().HasMaxLength(SiteTeamRules.MaxLogLength);
+        builder.Property(x => x.VoiceTranscript).IsLongText();
 
         builder.HasIndex(x => new { x.UserId, x.CreatedAt });
         builder.HasIndex(x => new { x.ProjectId, x.CreatedAt });

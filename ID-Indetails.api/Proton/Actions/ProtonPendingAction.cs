@@ -5,3 +5,11 @@ namespace ID_Indetails.api.Proton.Actions;
 /// <summary>A proposed change waiting for the user: what the confirmation card shows.</summary>
 /// <param name="Target">The record it changes, when it changes one: a later card for the same tool and record replaces this one.</param>
 public sealed record ProtonPendingAction(Guid Id, string Tool, ProtonActionRisk Risk, ProtonPreview Preview, DateTime ExpiresAt, Tools.ProtonRef? Target = null);
+
+/// <summary>
+/// A change that was carried out, cancelled or refused while an answer was being written: the user confirmed or
+/// cancelled its card in their own words, or it was an everyday change done at once. The card in its final state.
+/// </summary>
+/// <param name="Message">What was done, or why it wasn't, as the service said.</param>
+/// <param name="AtOnce">It ran with no card shown before: the app shows it now, already done.</param>
+public sealed record ProtonDecidedAction(ProtonPendingAction Action, ProtonActionStatus Status, string Message, bool AtOnce = false);

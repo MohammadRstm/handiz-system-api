@@ -36,6 +36,13 @@ public class ProjectMeeting
 
     public DateTime? DeletedAt { get; set; }
 
+    /// <summary>What was discussed, decided and comes next, written after the meeting; null when nobody has.</summary>
+    public string? Notes { get; set; }
+
+    public DateTime? NotesUpdatedAt { get; set; }
+
+    public long? NotesUpdatedById { get; set; }
+
     public Project? Project { get; set; }
 
     /// <summary>A general meeting's people, or a project meeting's invitees.</summary>

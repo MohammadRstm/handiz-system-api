@@ -28,7 +28,7 @@ public class SocialPostConfiguration : IEntityTypeConfiguration<SocialPost>
         builder.HasIndex(x => new { x.Status, x.ScheduledAt });
         builder.HasIndex(x => new { x.DeletedAt, x.CreatedAt });
 
-        foreach (var person in new[] { nameof(SocialPost.CreatedById), nameof(SocialPost.UpdatedById), nameof(SocialPost.SubmittedById), nameof(SocialPost.ApprovedById) })
+        foreach (var person in new[] { nameof(SocialPost.CreatedById), nameof(SocialPost.UpdatedById), nameof(SocialPost.SubmittedById), nameof(SocialPost.ApprovedById), nameof(SocialPost.AiLabelSetById) })
         {
             builder.HasOne<User>().WithMany().HasForeignKey(person).OnDelete(DeleteBehavior.Restrict);
         }

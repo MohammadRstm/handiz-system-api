@@ -11,4 +11,7 @@ public enum SocialAssetSource
 
     /// <summary>Brought in from a Design project's files, by someone who may open them.</summary>
     Project,
+
+    /// <summary>Made by Higgsfield from library pictures (<see cref="Models.SocialGeneration"/>). Its source ref is the generation's id.</summary>
+    Generated,
 }

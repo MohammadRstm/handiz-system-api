@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.RegularExpressions;
+using ID_Indetails.api.Business.Clients;
 using ID_Indetails.api.Business.Projects;
 using ID_Indetails.api.Enums;
 
@@ -44,7 +45,7 @@ public enum ProtonForm
     HourExcuse,
 }
 
-/// <summary>A money value of a fill: filled only while the Money family is on, on a typed turn, and when the user typed the amount.</summary>
+/// <summary>A money value of a fill: filled only while the Money family is on, on a turn in the user's own words, and when the user gave the amount.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ProtonMoneyAttribute : Attribute;
 
@@ -54,11 +55,26 @@ public sealed record ClientFill
 
     public string? Organisation { get; init; }
 
+    [Description("The client's tag as the user gave it, such as Client or Key account, up to 60 characters.")]
+    public string? Label { get; init; }
+
     public string? Note { get; init; }
+
+    [Description("Where the client lives: a two-letter country code (LB, FR, AE).")]
+    public string? CountryCode { get; init; }
+
+    [Description("How the client found the company, only as the user said it.")]
+    public ClientSource? Source { get; init; }
 
     public string? Email { get; init; }
 
     public string? Phone { get; init; }
+
+    [Description("The phone is on WhatsApp.")]
+    public bool? PhoneOnWhatsapp { get; init; }
+
+    [Description("Whose contact the email and phone are, when not the client's own (\"Office\", \"Wife\"), up to 60 characters.")]
+    public string? ContactLabel { get; init; }
 }
 
 public sealed record MeetingFill
@@ -127,7 +143,7 @@ public sealed record ReportBugFill
 /// <summary>An invitation's address, position and team: never its role or pay.</summary>
 public sealed record InviteFill
 {
-    [Description("Only an address the user typed in this conversation.")]
+    [Description("Only an address the user gave in this conversation.")]
     public string? Email { get; init; }
 
     public string? Position { get; init; }
@@ -283,11 +299,11 @@ public sealed record WebsiteSocialLinkFill
 {
     public string? Label { get; init; }
 
-    [Description("Only an https address the user typed.")]
+    [Description("Only an https address the user gave.")]
     public string? Url { get; init; }
 }
 
-/// <summary>The company's details: its contact email only when the user typed it.</summary>
+/// <summary>The company's details: its contact email only when the user gave it.</summary>
 public sealed record CompanyDetailsFill
 {
     public string? Name { get; init; }
@@ -511,6 +527,9 @@ public static partial class ProtonFormRules
 {
     public const int NameLength = 200;
     public const int TextLength = 2_000;
+
+    /// <summary>A client's label and a contact's label, as the client validator takes them.</summary>
+    public const int ClientLabelLength = 60;
     public const int MessageLength = 4_000;
     public const int MaxRows = 50;
 
@@ -576,11 +595,23 @@ public static partial class ProtonFormRules
             case ProtonForm.Client when fill.Client is { } c:
                 Text("name", c.Name, NameLength);
                 Text("organisation", c.Organisation, NameLength);
+                Text("label", c.Label, ClientLabelLength);
                 Text("note", c.Note, TextLength);
                 Text("phone", c.Phone, 40);
+                Text("contact_label", c.ContactLabel, ClientLabelLength);
                 if (c.Email is { } email && !IsEmail(email))
                 {
                     problems.Add("email: not an email address.");
+                }
+
+                if (c.CountryCode is { } country && !CountryCodes.IsKnown(country))
+                {
+                    problems.Add("country_code: a two-letter country code, such as LB or FR.");
+                }
+
+                if (c.PhoneOnWhatsapp == true && string.IsNullOrWhiteSpace(c.Phone))
+                {
+                    problems.Add("phone_on_whatsapp: only with a phone.");
                 }
 
                 break;
@@ -837,7 +868,7 @@ public static partial class ProtonFormRules
 
     public static bool IsEmail(string value) => value.Length <= 254 && EmailPattern().IsMatch(value);
 
-    /// <summary>The money values a fill gives (by their fields), for the Money family and the typed-amount check.</summary>
+    /// <summary>The money values a fill gives (by their fields), for the Money family and the check that the user gave each amount.</summary>
     public static IReadOnlyList<(string Field, decimal Value)> MoneyIn(object? values)
     {
         var found = new List<(string, decimal)>();

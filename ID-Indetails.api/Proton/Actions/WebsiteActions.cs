@@ -7,13 +7,14 @@ using ID_Indetails.api.DTO.Response.Website;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Services.Projects.Abstraction;
 using ID_Indetails.api.Services.Website.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
 
 /*
  * The Website family: changes to the company's public website, which anyone on the internet sees. Every one is strong
- * (the user types a phrase), only on a turn the user typed, and the family is off until it is switched on
+ * (the card names what it changes), only on a turn the user typed or said, and the family is off until it is switched on
  * (Proton:Actions:Website). Adding a picture or setting the favicon needs a file from the person's own device, so they stay
  * theirs (ProtonCoverage); the moving strip, a picture's description, removal and order, the order of lists, social links
  * and removing the favicon are in WebsitePictureActions and WebsiteListActions.
@@ -59,21 +60,41 @@ public sealed record WebsiteProjectInput : ProtonActionInput
     [Description("What the website says about it.")]
     public string? Description { get; init; }
 
+    [Description("The text of its Concept row, beside the concept pictures. An empty text clears it.")]
+    public string? ConceptDescription { get; init; }
+
+    [Description("The exact point on the map, with longitude: only one the user gave. Left out, a new place gets a point near it and an unchanged place keeps its point.")]
+    public decimal? Latitude { get; init; }
+
+    public decimal? Longitude { get; init; }
+
+    [Description("The description of its main (page) picture, read out to people who can't see it. An empty text clears it.")]
+    public string? HeroAlt { get; init; }
+
+    [Description("The company project it shows, from find: its status and year then follow that project's unless given.")]
+    public long? LinkedProjectId { get; init; }
+
+    [Description("update: true to unlink it from the company project it shows (it then needs its own status and year).")]
+    public bool? Unlink { get; init; }
+
     [Description("Show it on the website (true) or keep it a draft (false). Publishing needs its pictures, which only a person adds.")]
     public bool? Published { get; init; }
 }
 
 /// <summary>
 /// Adds, changes or deletes one of the website's projects, through the Website area's endpoints once confirmed with its
-/// title typed. A change starts from the project as it is: pictures, the map point and the link stay as they are.
+/// title shown on the card to check. A change starts from the project as it is: its pictures, and the map point and the
+/// link unless asked, stay as they are.
 /// </summary>
-public sealed class ProposeWebsiteProjectTool(IWebsiteProjectService projects) : ProtonActionTool<WebsiteProjectInput, WebsiteProjectArgs>
+public sealed class ProposeWebsiteProjectTool(IWebsiteProjectService projects, IProjectService companyProjects) : ProtonActionTool<WebsiteProjectInput, WebsiteProjectArgs>
 {
     public override string Name => "propose_website_project";
 
     public override string Description =>
         "Propose adding, changing or deleting a project on the company's public website (not a Design or Execution " +
-        "project). Only what the user asked to change; pictures stay theirs to add. The user types the project's title to confirm.";
+        "project): its title, type, status, year, client, place and map point, description, concept text, main picture's " +
+        "description and the company project it is linked to. Only what the user asked to change; pictures are added with " +
+        "propose_website_picture or in the app. The user checks the project's title on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -101,10 +122,14 @@ public sealed class ProposeWebsiteProjectTool(IWebsiteProjectService projects) :
             {
                 Title = input.Title?.Trim() ?? "", Type = input.Type?.Trim() ?? "", Status = input.Status, Year = input.Year,
                 Client = WebsiteText.Clean(input.Client), City = WebsiteText.Clean(input.City), Country = WebsiteText.Clean(input.Country),
-                Description = WebsiteText.Clean(input.Description), Published = input.Published ?? false,
+                Latitude = input.Latitude, Longitude = input.Longitude, Description = WebsiteText.Clean(input.Description),
+                ConceptDescription = WebsiteText.Clean(input.ConceptDescription), HeroAlt = WebsiteText.Clean(input.HeroAlt),
+                ProjectId = input.LinkedProjectId, Published = input.Published ?? false,
             };
+            var added = WebsiteText.Lines(null, request).Concat(WebsiteText.MoreLines(null, request))
+                .Concat(await LinkLinesAsync(true, null, request.ProjectId, cancellationToken)).ToList();
             return (new WebsiteProjectArgs(input.Step, null, request, null),
-                new ProtonPreview($"Add {request.Title} to the website", WebsiteText.Lines(null, request),
+                new ProtonPreview($"Add {request.Title} to the website", added,
                     request.Published ? "It shows on the public website as soon as you confirm." : "It is added as a draft: the website doesn't show it yet.",
                     Confirm: ProtonConfirm.Typed, Phrase: request.Title, Area: DomainCodes.Website),
                 null);
@@ -123,6 +148,7 @@ public sealed class ProposeWebsiteProjectTool(IWebsiteProjectService projects) :
 
         var before = WebsiteText.RequestOf(project);
         var placeChanged = input.City is not null || input.Country is not null;
+        var pointGiven = input.Latitude is not null || input.Longitude is not null;
         var after = before with
         {
             Title = input.Title?.Trim() ?? before.Title,
@@ -132,13 +158,17 @@ public sealed class ProposeWebsiteProjectTool(IWebsiteProjectService projects) :
             Client = input.Client is null ? before.Client : WebsiteText.Clean(input.Client),
             City = input.City is null ? before.City : WebsiteText.Clean(input.City),
             Country = input.Country is null ? before.Country : WebsiteText.Clean(input.Country),
-            // a new place gets a point there; otherwise the point is kept as it is
-            Latitude = placeChanged ? null : before.Latitude,
-            Longitude = placeChanged ? null : before.Longitude,
+            // a point given is used; otherwise a new place gets a point there, and the point is kept as it is
+            Latitude = pointGiven ? input.Latitude : placeChanged ? null : before.Latitude,
+            Longitude = pointGiven ? input.Longitude : placeChanged ? null : before.Longitude,
             Description = input.Description is null ? before.Description : WebsiteText.Clean(input.Description),
+            ConceptDescription = input.ConceptDescription is null ? before.ConceptDescription : WebsiteText.Clean(input.ConceptDescription),
+            HeroAlt = input.HeroAlt is null ? before.HeroAlt : WebsiteText.Clean(input.HeroAlt),
+            ProjectId = input.Unlink == true ? null : input.LinkedProjectId ?? before.ProjectId,
             Published = input.Published ?? before.Published,
         };
-        var changes = WebsiteText.Lines(before, after);
+        var changes = WebsiteText.Lines(before, after).Concat(WebsiteText.MoreLines(before, after))
+            .Concat(after.ProjectId == before.ProjectId ? [] : await LinkLinesAsync(false, project.LinkedProject?.Title, after.ProjectId, cancellationToken)).ToList();
         if (changes.Count == 0)
         {
             throw new ProtonToolInputException("That changes nothing: say what to change.");
@@ -152,6 +182,18 @@ public sealed class ProposeWebsiteProjectTool(IWebsiteProjectService projects) :
     }
 
     protected override object? RequestOf(WebsiteProjectArgs args) => args.Request;
+
+    /// <summary>The card's line for a new link, named through the company project's own service: one the person can't see is not found.</summary>
+    private async Task<IReadOnlyList<ProtonChange>> LinkLinesAsync(bool isNew, string? was, long? linkedId, CancellationToken cancellationToken)
+    {
+        if (linkedId is not { } id)
+        {
+            return was is null ? [] : [new ProtonChange("Linked to", was, "none: its own status and year")];
+        }
+
+        var linked = await companyProjects.GetAsync(id, cancellationToken);
+        return [new ProtonChange("Linked to", isNew ? null : was ?? "none", linked.Title)];
+    }
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteProjectArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -196,7 +238,7 @@ public sealed class ProposeUnderConstructionTool(IWebsiteContentService content)
 
     public override string Description =>
         "Propose putting the company's public website under construction (visitors then see only its construction, " +
-        "contact and privacy pages) or bringing it back. The user types a phrase to confirm.";
+        "contact and privacy pages) or bringing it back. The card says which of the two it is, for the user to check.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -248,13 +290,13 @@ public sealed record WebsiteServiceInput : ProtonActionInput
     public string? Description { get; init; }
 }
 
-/// <summary>Adds, changes or removes one of the services the public website lists, once confirmed with its title typed.</summary>
+/// <summary>Adds, changes or removes one of the services the public website lists, once confirmed with its title shown on the card to check.</summary>
 public sealed class ProposeWebsiteServiceTool(IWebsiteContentService content) : ProtonActionTool<WebsiteServiceInput, WebsiteServiceArgs>
 {
     public override string Name => "propose_website_service";
 
     public override string Description =>
-        "Propose adding, changing or removing one of the services the company's public website lists. The user types the service's title to confirm.";
+        "Propose adding, changing or removing one of the services the company's public website lists. The user checks the service's title on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -354,6 +396,11 @@ public sealed record WebsiteLocationInput : ProtonActionInput
     public string? Address { get; init; }
 
     public string? Phone { get; init; }
+
+    [Description("The office's exact point on the map, with longitude: only one the user gave. Left out, a new city gets a point near it and an unchanged one keeps its point.")]
+    public decimal? Latitude { get; init; }
+
+    public decimal? Longitude { get; init; }
 }
 
 /// <summary>Adds, changes or removes one of the offices the public website lists, once confirmed with its city typed.</summary>
@@ -362,8 +409,8 @@ public sealed class ProposeWebsiteLocationTool(IWebsiteContentService content) :
     public override string Name => "propose_website_location";
 
     public override string Description =>
-        "Propose adding, changing or removing one of the offices the company's public website lists (its city, address " +
-        "and phone). The user types the office's city to confirm.";
+        "Propose adding, changing or removing one of the offices the company's public website lists (its city, address, " +
+        "phone and map point). The user checks the office's city on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -390,6 +437,7 @@ public sealed class ProposeWebsiteLocationTool(IWebsiteContentService content) :
             var added = new WebsiteLocationRequest
             {
                 City = WebsiteText.Clean(input.City), Country = WebsiteText.Clean(input.Country), Address = input.Address?.Trim() ?? "", Phone = input.Phone?.Trim() ?? "",
+                Latitude = input.Latitude, Longitude = input.Longitude,
             };
             if (added.City is null || added.Country is null)
             {
@@ -398,7 +446,8 @@ public sealed class ProposeWebsiteLocationTool(IWebsiteContentService content) :
 
             return (new WebsiteLocationArgs(input.Step, null, added, null),
                 new ProtonPreview("Add an office to the website",
-                    [new ProtonChange("City", null, $"{added.City}, {added.Country}"), new ProtonChange("Address", null, added.Address), new ProtonChange("Phone", null, added.Phone)],
+                    [new ProtonChange("City", null, $"{added.City}, {added.Country}"), new ProtonChange("Address", null, added.Address), new ProtonChange("Phone", null, added.Phone),
+                        new ProtonChange("Map point", null, WebsiteText.Point(added.Latitude, added.Longitude) ?? "near the city, found by the website")],
                     Confirm: ProtonConfirm.Typed, Phrase: added.City, Area: DomainCodes.Website),
                 null);
         }
@@ -415,12 +464,13 @@ public sealed class ProposeWebsiteLocationTool(IWebsiteContentService content) :
         }
 
         var placeChanged = input.City is not null || input.Country is not null;
+        var pointGiven = input.Latitude is not null || input.Longitude is not null;
         var after = before with
         {
             City = input.City is null ? before.City : WebsiteText.Clean(input.City),
             Country = input.Country is null ? before.Country : WebsiteText.Clean(input.Country),
-            Latitude = placeChanged ? null : before.Latitude,
-            Longitude = placeChanged ? null : before.Longitude,
+            Latitude = pointGiven ? input.Latitude : placeChanged ? null : before.Latitude,
+            Longitude = pointGiven ? input.Longitude : placeChanged ? null : before.Longitude,
             Address = input.Address?.Trim() ?? before.Address,
             Phone = input.Phone?.Trim() ?? before.Phone,
         };
@@ -428,6 +478,11 @@ public sealed class ProposeWebsiteLocationTool(IWebsiteContentService content) :
         if (after.City != before.City || after.Country != before.Country) lines.Add(new ProtonChange("City", $"{before.City}, {before.Country}", $"{after.City}, {after.Country}"));
         if (after.Address != before.Address) lines.Add(new ProtonChange("Address", before.Address, after.Address));
         if (after.Phone != before.Phone) lines.Add(new ProtonChange("Phone", before.Phone, after.Phone));
+        if (pointGiven && (after.Latitude != before.Latitude || after.Longitude != before.Longitude))
+        {
+            lines.Add(new ProtonChange("Map point", WebsiteText.Point(before.Latitude, before.Longitude) ?? "none", WebsiteText.Point(after.Latitude, after.Longitude) ?? "none"));
+        }
+
         return lines.Count == 0
             ? throw new ProtonToolInputException("That changes nothing: say what to change.")
             : (new WebsiteLocationArgs(input.Step, office.Id, after, before),
@@ -466,12 +521,13 @@ internal static class WebsiteText
 {
     public static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
-    /// <summary>An address reaches everyone who opens the website: only one the user typed in this conversation (as the website link form requires).</summary>
-    public static void RequireTyped(string address, ProtonToolContext context)
+    /// <summary>An address reaches everyone who opens the website: only one the user gave in this conversation (as the website link form requires).</summary>
+    public static void RequireGiven(string address, ProtonToolContext context)
     {
-        if (!context.TypedText.Contains(address.Trim(), StringComparison.OrdinalIgnoreCase))
+        var given = address.Trim();
+        if (!context.FromUser(context.UserWords.Contains(given, StringComparison.OrdinalIgnoreCase), given))
         {
-            throw new ProtonToolInputException("Use an address only when the user typed it in this conversation; ask them for the full https:// address.");
+            throw new ProtonToolInputException("Use an address only when the user gave it in this conversation; ask them for the full https:// address.");
         }
     }
 
@@ -534,6 +590,31 @@ internal static class WebsiteText
         Line("On the website", before is null ? null : before.Published ? "published" : "draft", after.Published ? "published" : "draft");
         return lines;
     }
+
+    /// <summary>The card's lines for the fields the form keeps apart: the concept text, the map point and the main picture's description.</summary>
+    public static IReadOnlyList<ProtonChange> MoreLines(WebsiteProjectRequest? before, WebsiteProjectRequest after)
+    {
+        var lines = new List<ProtonChange>();
+        void Line(string label, string? was, string? now, string? empty = null)
+        {
+            if (before is null ? now is not null : was != now)
+            {
+                lines.Add(new ProtonChange(label, before is null ? null : was ?? "none", now ?? empty ?? "none"));
+            }
+        }
+
+        Line("Concept", ProtonText.Cut(before?.ConceptDescription, 200), ProtonText.Cut(after.ConceptDescription, 200));
+        Line("Map point", Point(before), Point(after), "near its place, found by the website");
+        Line("Main picture's description", before?.HeroAlt, after.HeroAlt);
+        return lines;
+    }
+
+    private static string? Point(WebsiteProjectRequest? request) => Point(request?.Latitude, request?.Longitude);
+
+    public static string? Point(decimal? latitude, decimal? longitude)
+        => latitude is { } lat && longitude is { } lng
+            ? $"{lat.ToString(CultureInfo.InvariantCulture)}, {lng.ToString(CultureInfo.InvariantCulture)}"
+            : null;
 
     private static string? Status(WebsiteProjectStatus? status) => status switch
     {

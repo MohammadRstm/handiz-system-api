@@ -91,6 +91,27 @@ its own currency and never counted as zero.
 - `settled_owed`: what the client still owed when the project was completed, settled then: `excused` (a discount
   agreed with them) or `written_off` (revenue lost). Either dropped the price to what was received, so the agreed
   revenue and profit fell with it and nothing is owed any more.
+- `get_billing_overview` is Financials' billing tab: aging (how long what clients owe is past due), invoiced against
+  collected by month, each client's billing and the open invoices. `get_domain_costs` is its costs tab: by source, by
+  category and the biggest expenses. Labour there is one total: what one person cost is never available.
+
+## The cash book
+
+- From 2027 the company keeps a cash book by year (`get_company_cash`): it opens with last year's closing balance or
+  one set by hand with a reason, and money put in or taken out by hand (an owner bringing money in) is recorded apart
+  from income and costs. Money the CEOs take for themselves is a one-off company expense, not an adjustment.
+- `propose_company_cash` sets a year's opening or records or removes an adjustment, with the user's own amount and
+  reason. Never work out an opening yourself.
+
+## Sending invoices and receipts
+
+- `propose_send_invoice` emails an issued invoice now, or gives a draft a day of its own to be issued and emailed on;
+  `propose_send_receipt` emails a payment's receipt; `propose_invoice_plan` bills a client project in invoices sent on
+  their own days. An email can't be recalled.
+- The address is one the user gave, or the client's email contact they named (`get_client` lists them), or its only
+  one. Never pick among them yourself: ask who to send it to.
+- A plan's amounts are the user's own. Asked to "split what's left into three", ask for the three amounts: never work
+  them out.
 
 ## Periods and the app's own words
 

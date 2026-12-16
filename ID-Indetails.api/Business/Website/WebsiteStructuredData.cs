@@ -140,6 +140,54 @@ public sealed record SchemaCountry(string Name)
     public string Type => "Country";
 }
 
+/// <summary>
+/// A job taking applications, as Google's job search reads it
+/// (https://developers.google.com/search/docs/appearance/structured-data/job-posting). A remote job names the country
+/// people can apply from instead of a place of work.
+/// </summary>
+/// <param name="Description">The job's text as HTML: its paragraphs, then its requirements as lists.</param>
+/// <param name="ValidThrough">The end of its last day for applications; null when it has none.</param>
+/// <param name="EmploymentType">FULL_TIME, PART_TIME, CONTRACTOR or INTERN.</param>
+/// <param name="JobLocationType">TELECOMMUTE for a remote job.</param>
+public sealed record SchemaJobPosting(
+    [property: JsonPropertyName("@id")] string Id,
+    string Title,
+    string Description,
+    string DatePosted,
+    string? ValidThrough,
+    string EmploymentType,
+    SchemaEmployer HiringOrganization,
+    SchemaPlace? JobLocation,
+    string? JobLocationType,
+    SchemaCountry? ApplicantLocationRequirements,
+    SchemaSalary? BaseSalary,
+    bool DirectApply,
+    string Url)
+{
+    [JsonPropertyName("@type"), JsonPropertyOrder(-1)]
+    public string Type => "JobPosting";
+}
+
+/// <summary>The company as a job's employer: the page's Organization (same @id), named in full, as Google asks.</summary>
+public sealed record SchemaEmployer([property: JsonPropertyName("@id")] string Id, string Name, string SameAs, string Logo)
+{
+    [JsonPropertyName("@type"), JsonPropertyOrder(-1)]
+    public string Type => "Organization";
+}
+
+public sealed record SchemaSalary(string Currency, SchemaQuantity Value)
+{
+    [JsonPropertyName("@type"), JsonPropertyOrder(-1)]
+    public string Type => "MonetaryAmount";
+}
+
+/// <summary>An amount, or a range, a <paramref name="UnitText"/> ("MONTH").</summary>
+public sealed record SchemaQuantity(decimal? Value, decimal? MinValue, decimal? MaxValue, string UnitText)
+{
+    [JsonPropertyName("@type"), JsonPropertyOrder(-1)]
+    public string Type => "QuantitativeValue";
+}
+
 public static class SchemaJson
 {
     private static readonly JsonSerializerOptions Options = new()

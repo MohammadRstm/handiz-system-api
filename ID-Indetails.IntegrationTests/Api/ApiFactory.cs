@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using ID_Indetails.api.Proton.Safety;
 using ID_Indetails.api.Services.Email.Abstraction;
+using ID_Indetails.api.Services.Execution.Abstraction;
 using ID_Indetails.api.Services.Geocoding.Abstraction;
 using ID_Indetails.api.Services.GoogleAnalytics.Abstraction;
 using ID_Indetails.api.Services.Push.Abstraction;
@@ -39,6 +40,12 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>Meta, answered by the tests: social media's connection never reaches Facebook or Instagram.</summary>
     public FakeMeta Meta { get; } = new();
+
+    /// <summary>Higgsfield, answered by the tests: making media never reaches it, and never spends anything.</summary>
+    public FakeHiggsfield Higgsfield { get; } = new();
+
+    /// <summary>The transcription provider: voice notes are never sent to OpenAI.</summary>
+    public FakeVoiceTranscriber Transcriber { get; } = new();
 
     public CapturingLivePublisher Live { get; } = new();
 
@@ -104,12 +111,19 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("NotificationScheduler:CleanupEnabled", "false");
         builder.UseSetting("ExchangeRateFeed:Enabled", "false");
         builder.UseSetting("Proton:History:CleanupEnabled", "false");
+        // the tests run the minute's check themselves, on their own rows
+        builder.UseSetting("Proton:FollowUps:JobEnabled", "false");
         builder.UseSetting("FileStorage:RootPath", FilesRoot);
         builder.UseSetting("FileStorage:CleanupEnabled", "false");
         builder.UseSetting("ContentStore:Provider", "Local");
         builder.UseSetting("ContentStore:Local:RootPath", ContentStoreRoot);
         builder.UseSetting("PortalContent:JobsEnabled", "false");
         builder.UseSetting("Social:Media:WorkerEnabled", "false");
+        builder.UseSetting("Social:Higgsfield:WorkerEnabled", "false");
+        // voice notes are written out only when a test runs the runner itself (ProtonWorkTests), and only to
+        // FakeVoiceTranscriber: the key just lets the runner send (voice chat stays off without Proton:Voice:Enabled)
+        builder.UseSetting("Proton:Voice:TranscriptWorkerEnabled", "false");
+        builder.UseSetting("Proton:Voice:ApiKey", "voice-test-key");
         // "Plan with Proton" runs stay queued unless a test turns the worker on (SocialPlanRunsTests)
         builder.UseSetting("Proton:SocialPlanning:WorkerEnabled", "false");
         builder.UseSetting("Social:Media:CleanupEnabled", "false");
@@ -133,6 +147,10 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IGoogleAnalyticsClient>(Analytics);
             services.RemoveAll<IMetaClient>();
             services.AddSingleton<IMetaClient>(Meta);
+            services.RemoveAll<IHiggsfieldClient>();
+            services.AddSingleton<IHiggsfieldClient>(Higgsfield);
+            services.RemoveAll<IVoiceTranscriber>();
+            services.AddSingleton<IVoiceTranscriber>(Transcriber);
             services.RemoveAll<IPlaceDirectory>();
             services.AddSingleton<IPlaceDirectory>(TestPlaces.Directory());
             services.RemoveAll<ILivePublisher>();

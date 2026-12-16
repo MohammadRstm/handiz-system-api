@@ -31,9 +31,9 @@ public class PushTextTests
         """).RootElement;
 
     [Fact]
-    public void There_are_93_notification_kinds_and_each_has_its_own_text()
+    public void There_are_101_notification_kinds_and_each_has_its_own_text()
     {
-        AllKinds.Count.ShouldBe(98);
+        AllKinds.Count.ShouldBe(101);
         foreach (var kind in AllKinds)
         {
             var text = PushText.ForNotification(kind, "Rana Haddad", "Villa Haddad", Revealing, 2);
@@ -192,6 +192,38 @@ public class PushTextTests
         PushText.ForNotification(NotificationKinds.MeetingInvited, "Rana", "Tower B", payload, 1).Body.ShouldBe("Rana invited you to a meeting on Tower B.");
         PushText.ForNotification(NotificationKinds.MeetingInvited, "Rana", null, payload, 1).Body.ShouldBe("Rana invited you to a meeting.");
         PushCategories.Of(NotificationKinds.MeetingSoon).ShouldBe(NotificationCategory.Meetings);
+    }
+
+    [Fact]
+    public void A_follow_up_shows_the_persons_own_words_unless_they_hold_a_figure_and_a_scheduled_change_is_never_named()
+    {
+        static JsonElement Payload(string json) => JsonDocument.Parse(json).RootElement;
+
+        PushText.ForNotification(NotificationKinds.ProtonFollowUp, null, null, Payload("""{"kind":"reminder","text":"Call the bank about the transfer","again":false}"""), 1)
+            .ShouldBe(new PushMessageText("Reminder", "Call the bank about the transfer"));
+        PushText.ForNotification(NotificationKinds.ProtonFollowUp, null, null, Payload("""{"kind":"promise","text":"Send the drawings to the client"}"""), 1)
+            .Title.ShouldBe("You said you would");
+        PushText.ForNotification(NotificationKinds.ProtonFollowUp, null, null, Payload("""{"kind":"waiting_on","text":"The signed permit"}"""), 1)
+            .Title.ShouldBe("Still waiting on");
+
+        // the server leaves a text with a figure out of the payload; one that slipped through is still not shown
+        const string hidden = "Something you asked Proton to keep track of is due. Open ID InDetails to see it.";
+        PushText.ForNotification(NotificationKinds.ProtonFollowUp, null, null, Payload("""{"kind":"reminder","text":null}"""), 1).Body.ShouldBe(hidden);
+        PushText.ForNotification(NotificationKinds.ProtonFollowUp, null, null, Payload("""{"kind":"reminder","text":"Ask Haddad for the 48,250 USD"}"""), 1).Body.ShouldBe(hidden);
+
+        var done = PushText.ForNotification(NotificationKinds.ProtonScheduledChange, null, "Villa Haddad",
+            Payload("""{"title":"Archive Haddad Holdings","status":"done","message":"Haddad Holdings is archived."}"""), 1);
+        done.Body.ShouldBe("A change you scheduled was carried out. Open ID InDetails to see it.");
+        foreach (var status in new[] { "failed", "missed" })
+        {
+            var text = PushText.ForNotification(NotificationKinds.ProtonScheduledChange, null, null,
+                Payload($$"""{"title":"Archive Haddad Holdings","status":"{{status}}","message":"Your access changed."}"""), 1);
+            text.Body.ShouldBe("A change you scheduled wasn't carried out. Open ID InDetails to see why.");
+            (text.Title + text.Body).ShouldNotContain("Haddad");
+        }
+
+        PushCategories.Of(NotificationKinds.ProtonFollowUp).ShouldBe(NotificationCategory.Work);
+        PushCategories.Of(NotificationKinds.ProtonScheduledChange).ShouldBe(NotificationCategory.Work);
     }
 
     [Fact]

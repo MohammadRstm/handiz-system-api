@@ -62,7 +62,7 @@ public sealed record PersonAccessInput : ProtonActionInput
 /// Changes someone's role, moves them to the other business or removes their profile photo, through PUT
 /// /api/employees/{id}/role, PUT …/domain or DELETE …/photo once confirmed. Role and business changes hand them the new
 /// defaults and clear their personal permission changes. Never oneself, and never pay: a promotion to admin only says
-/// that their pay becomes a fixed monthly salary, which is set in the app. The user types the person's name.
+/// that their pay becomes a fixed monthly salary, which is set in the app. The user checks the person's name on the card.
 /// </summary>
 public sealed class ProposeEmployeeAccessTool(
     IEmployeeService employees,
@@ -75,7 +75,7 @@ public sealed class ProposeEmployeeAccessTool(
     public override string Description =>
         "Propose changing someone's role (employee, admin, super admin), moving them to the other business (Design or " +
         "Execution), or removing their profile photo. A new role or business replaces their personal permission " +
-        "changes with its defaults. Pay is never part of it. The user confirms by typing the person's name.";
+        "changes with its defaults. Pay is never part of it. The user checks the person's name on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -247,7 +247,7 @@ public sealed record PermissionsInput : ProtonActionInput
 /// <summary>
 /// Grants, revokes or resets someone's permissions, through PUT /api/users/{id}/permissions once confirmed. The card
 /// says what each one lets them do in words, and when the result matches the other role's defaults, that they take that
-/// role. Never one's own, never a super admin's, and only permissions the user holds. The user types the person's name.
+/// role. Never one's own, never a super admin's, and only permissions the user holds. The user checks the person's name on the card.
 /// </summary>
 public sealed class ProposePermissionsTool(
     IPermissionManagementService management,
@@ -262,7 +262,7 @@ public sealed class ProposePermissionsTool(
     public override string Description =>
         "Propose granting, revoking or resetting someone's permissions (get_permissions has the codes and what they hold), " +
         "with why. Each permission is explained on the card; if the result equals the other role's defaults they take that " +
-        "role. The user confirms by typing the person's name.";
+        "role. The user checks the person's name on the card before confirming.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -382,7 +382,7 @@ public sealed record InvitationInput : ProtonActionInput
     [Description("create (invite someone new) or resend (a fresh link for someone invited who hasn't signed up yet).")]
     public required ProtonStaffInvitationStep Step { get; init; }
 
-    [Description("The invitee's email address, exactly as the user typed it in this conversation: never one from the data. " +
+    [Description("The invitee's email address, exactly as the user gave it in this conversation: never one from the data. " +
                  "For resend, the address the invitation went to.")]
     public required string Email { get; init; }
 
@@ -401,7 +401,7 @@ public sealed record InvitationInput : ProtonActionInput
 
 /// <summary>
 /// Emails a signup link to an employee, through POST /api/invitations or /{id}/resend once confirmed: nothing else. The
-/// address must be one the user typed in this conversation and is typed again to confirm. Proton invites employees only
+/// address must be one the user gave in this conversation and is shown on the card to check. Proton invites employees only
 /// and never sets pay: an admin's or super admin's invitation carries their salary, so it is made in the app.
 /// </summary>
 public sealed class ProposeInvitationTool(
@@ -415,9 +415,9 @@ public sealed class ProposeInvitationTool(
     public override string Name => "propose_invitation";
 
     public override string Description =>
-        "Propose emailing a signup invitation to a new employee (their address as the user typed it), or a fresh link to " +
+        "Propose emailing a signup invitation to a new employee (their address as the user gave it), or a fresh link to " +
         "someone invited who hasn't signed up. It only sends the email: pay is never set (admins and super admins are " +
-        "invited in the app, because their salary goes with the invitation). The user types the address again to confirm.";
+        "invited in the app, because their salary goes with the invitation). The user checks the address again on the card to confirm.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -428,7 +428,7 @@ public sealed class ProposeInvitationTool(
         InvitationInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var email = EmailAddress.Normalize(input.Email);
-        PeopleText.RequireTyped(email, context, "an email address");
+        PeopleText.RequireGiven(email, context, "an email address");
 
         if (input.Step == ProtonStaffInvitationStep.Resend)
         {
@@ -440,7 +440,7 @@ public sealed class ProposeInvitationTool(
 
             if (!string.Equals(invited.Email, email, StringComparison.OrdinalIgnoreCase))
             {
-                throw new ProtonToolInputException("That isn't the address this person was invited at. Use the one the user typed for them.");
+                throw new ProtonToolInputException("That isn't the address this person was invited at. Use the one the user gave for them.");
             }
 
             await CheckMayInviteAsync(context, invited.Role, invited.Domain, cancellationToken);
@@ -602,14 +602,15 @@ internal static class PeopleText
     }
 
     /// <summary>
-    /// An address reaches outside the company: only one the user typed in this conversation, never one from the data
+    /// An address reaches outside the company: only one the user gave in this conversation, never one from the data
     /// (the same rule the invite and company forms follow).
     /// </summary>
-    public static void RequireTyped(string value, ProtonToolContext context, string what)
+    public static void RequireGiven(string value, ProtonToolContext context, string what)
     {
-        if (!context.TypedText.Contains(value.Trim(), StringComparison.OrdinalIgnoreCase))
+        var given = value.Trim();
+        if (!context.FromUser(context.UserWords.Contains(given, StringComparison.OrdinalIgnoreCase), given))
         {
-            throw new ProtonToolInputException($"Use {what} only when the user typed it in this conversation: ask them for it.");
+            throw new ProtonToolInputException($"Use {what} only when the user gave it in this conversation: ask them for it.");
         }
     }
 }

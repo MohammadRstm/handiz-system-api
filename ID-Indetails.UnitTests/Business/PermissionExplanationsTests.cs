@@ -15,7 +15,7 @@ public class PermissionExplanationsTests
             .Select(f => (string)f.GetRawConstantValue()!)
             .ToList();
 
-        codes.Count.ShouldBe(80);
+        codes.Count.ShouldBe(82);
         PermissionExplanations.All.Keys.ShouldBe(codes, ignoreOrder: true);
         PermissionExplanations.All.Values.ShouldAllBe(text => text.Length > 20 && text.EndsWith('.'));
         PermissionExplanations.Of("nothing:like_this").ShouldBeEmpty();

@@ -14,7 +14,7 @@ using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
 
-/// <summary>Proton with Meta answered by the fake, the Social actions on and three questions a person.</summary>
+/// <summary>Proton with Meta and Higgsfield answered by the fakes, the Social actions on and three questions a person.</summary>
 public sealed class SocialPlanApiFactory : ProtonApiFactory
 {
     protected override int MonthlyQuestionsPerUser => 3;
@@ -29,6 +29,11 @@ public sealed class SocialPlanApiFactory : ProtonApiFactory
         builder.UseSetting("Social:Meta:PageId", "111");
         builder.UseSetting("Proton:Actions:Social", "true");
         builder.UseSetting("Proton:Actions:MaxConfirmedActionsPerHour", "200");
+        builder.UseSetting("Social:Higgsfield:Enabled", "true");
+        builder.UseSetting("Social:Higgsfield:KeyId", "not-a-real-key");
+        builder.UseSetting("Social:Higgsfield:KeySecret", "not a real secret");
+        // the generation worker is off here, so a run's media is never ready: it plans without waiting
+        builder.UseSetting("Proton:SocialPlanning:MediaWaitSeconds", "0");
     }
 }
 
@@ -51,11 +56,13 @@ public class SocialPlanRunsTests : IClassFixture<SocialPlanApiFactory>
         ((MemoryCache)api.Services.GetRequiredService<IMemoryCache>()).Clear();
         api.Meta.Reset();
         api.Anthropic.Reset();
+        api.Higgsfield.Reset();
     }
 
     private HttpClient Client => _steps.Client;
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    // the company's day, which the period is checked against (from 22:00 UTC it is already tomorrow in Beirut)
+    private static DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Asia/Beirut"));
 
     private async Task<T> OkAsync<T>(Task<HttpResponseMessage> call)
     {
@@ -275,6 +282,62 @@ public class SocialPlanRunsTests : IClassFixture<SocialPlanApiFactory>
         var current = await OkAsync<SocialPlanRunResponse>(Client.GetAsync($"{Runs}/current", publisher.AccessToken));
         current.Id.ShouldBe(run.Id);
         current.Usd.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_run_given_money_for_media_has_Proton_make_it_first_within_that_money_then_plan()
+    {
+        await EndEarlierRunsAsync();
+        var superAdmin = await SuperAdminAsync();
+        var publisher = await PublisherAsync(superAdmin);
+        var villa = await CampaignAsync(superAdmin, "Villa Rizk");
+        var lobby = await new SocialTestSteps(_api, _steps).PictureAsync(publisher, "lobby.jpg");
+
+        // the estimate counts two questions a campaign, and says what is left of the month's cap
+        var estimate = await OkAsync<SocialPlanEstimateResponse>(Client.GetAsync($"{Runs}/estimate?campaignIds={villa}&withMedia=true", publisher.AccessToken));
+        estimate.Questions.ShouldBe(2);
+        var left = estimate.MediaLeftUsd.ShouldNotBeNull();
+
+        // no more than is left of the month
+        var over = await (await StartAsync(publisher, new { campaignIds = new[] { villa }, from = Today.AddDays(1).ToString("yyyy-MM-dd"), to = Today.AddDays(7).ToString("yyyy-MM-dd"), mediaLimitUsd = left + 1 }))
+            .ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
+        over.Errors.ShouldNotBeNull().ShouldContainKey("mediaLimitUsd");
+
+        var run = await OkAsync<SocialPlanRunResponse>(StartAsync(publisher,
+            new { campaignIds = new[] { villa }, from = Today.AddDays(1).ToString("yyyy-MM-dd"), to = Today.AddDays(7).ToString("yyyy-MM-dd"), mediaLimitUsd = 0.60m }));
+        run.MediaLimitUsd.ShouldBe(0.60m);
+
+        // the first question makes media: a relit picture (0.05 USD) fits, a 5-second video (0.56 USD) would pass the 0.60
+        _api.Anthropic.Reset();
+        _api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("make_social_media", new { kind = "relight", picture_id = lobby.Id, preset = "dusk" }),
+            FakeAnthropic.ToolUse("make_social_media", new { kind = "animate", picture_id = lobby.Id, preset = "orbit" }),
+            // no one sees a card in a run, so it never sends a prompt of its own
+            FakeAnthropic.ToolUse("make_social_media", new { kind = "relight", picture_id = lobby.Id, preset = "own", prompt = "Moonlight." }),
+            FakeAnthropic.Text("Asked for the lobby at dusk."),
+            FakeAnthropic.Text("Nothing scheduled: the media isn't ready."));
+
+        await using (var scope = _api.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<ISocialPlanRunner>().ProcessNextAsync(CancellationToken.None)).ShouldBeTrue();
+        }
+
+        var requests = _api.Anthropic.Requests.Select(r => r.ToJsonString()).ToList();
+        requests[0].ShouldContain("This first step only makes media for it");
+        requests.ShouldContain(r => r.Contains("never a prompt of your own"));
+        // the plan question was told what wasn't ready, and may not use it
+        requests.Last().ShouldContain("Not ready, so not to be used: the picture in another light from library picture " + lobby.Id);
+
+        await using (var db = _api.Database.CreateContext())
+        {
+            var jobs = db.SocialGenerations.Where(g => g.PlanRunId == run.Id).ToList();
+            var job = jobs.ShouldHaveSingleItem();
+            (job.Kind, job.Preset, job.ByProton, job.RequestedById).ShouldBe((SocialGenerationKind.Relight, "dusk", true, publisher.User.Id));
+        }
+
+        var planned = await OkAsync<SocialPlanRunResponse>(Client.GetAsync($"{Runs}/{run.Id}", publisher.AccessToken));
+        planned.Status.ShouldBe(SocialPlanRunStatus.Done);
+        (planned.MediaLimitUsd, planned.MediaSpentUsd).ShouldBe((0.60m, 0.05m));
     }
 
     [Fact]

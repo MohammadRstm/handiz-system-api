@@ -77,6 +77,23 @@ public sealed class MeetingRepository(IdIndetailsDbContext db) : IMeetingReposit
             db.ProjectMeetings.Where(m => m.DeletedAt == null && m.StartsAt > after && m.StartsAt <= by && m.Attendees.Any()),
             cancellationToken);
 
+    public async Task<IReadOnlyList<MeetingTime>> AttendingAsync(
+        IReadOnlyCollection<long> userIds, string domain, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
+    {
+        var ids = userIds.ToList();
+        return await db.MeetingAttendees
+            .AsNoTracking()
+            .Where(a => ids.Contains(a.UserId)
+                && a.Meeting.DeletedAt == null
+                && a.Meeting.StartsAt < toUtc
+                && a.Meeting.EndsAt > fromUtc
+                && (a.Meeting.ProjectId != null
+                    ? a.Meeting.Project!.DomainCode == domain
+                    : a.Meeting.DomainCode == null || a.Meeting.DomainCode == domain))
+            .Select(a => new MeetingTime(a.UserId, a.Meeting.StartsAt, a.Meeting.EndsAt))
+            .ToListAsync(cancellationToken);
+    }
+
     public void Add(ProjectMeeting meeting) => db.ProjectMeetings.Add(meeting);
 
     private async Task<IReadOnlyList<MeetingView>> ViewsAsync(IQueryable<ProjectMeeting> meetings, CancellationToken cancellationToken)
@@ -94,6 +111,9 @@ public sealed class MeetingRepository(IdIndetailsDbContext db) : IMeetingReposit
                 m.Topic,
                 m.Description,
                 m.CreatedById,
+                m.Notes,
+                m.NotesUpdatedAt,
+                m.NotesUpdatedById,
                 m.CreatedAt,
                 m.UpdatedAt,
                 Icon = m.Project == null ? null : m.Project.Icon,
@@ -109,7 +129,10 @@ public sealed class MeetingRepository(IdIndetailsDbContext db) : IMeetingReposit
                 .ToListAsync(cancellationToken))
             .ToLookup(a => a.MeetingId, a => new MeetingPerson(a.UserId, PersonName.Of(a.FirstName, a.LastName, a.Email)));
 
-        var creatorIds = rows.Where(r => r.CreatedById is not null).Select(r => r.CreatedById!.Value).Distinct().ToList();
+        var creatorIds = rows.Where(r => r.CreatedById is not null).Select(r => r.CreatedById!.Value)
+            .Concat(rows.Where(r => r.NotesUpdatedById is not null).Select(r => r.NotesUpdatedById!.Value))
+            .Distinct()
+            .ToList();
         var creators = await db.Users
             .AsNoTracking()
             .Where(u => creatorIds.Contains(u.Id))
@@ -120,7 +143,10 @@ public sealed class MeetingRepository(IdIndetailsDbContext db) : IMeetingReposit
             .Select(r => new MeetingView(
                 r.Id, r.ProjectId, r.Title, r.Domain, r.StartsAt, r.EndsAt, r.Topic, r.Description, r.CreatedById,
                 r.CreatedById is { } c ? creators.GetValueOrDefault(c) : null, r.CreatedAt, r.UpdatedAt, r.Icon, r.Tint,
-                attendees[r.Id].OrderBy(a => a.Name).ToList()))
+                attendees[r.Id].OrderBy(a => a.Name).ToList(),
+                r.Notes,
+                r.NotesUpdatedAt,
+                r.NotesUpdatedById is { } n && creators.GetValueOrDefault(n) is { } writer ? new MeetingPerson(n, writer) : null))
             .ToList();
     }
 }

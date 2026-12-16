@@ -5,7 +5,9 @@ using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Agent;
 using ID_Indetails.api.Proton.Analysis;
+using ID_Indetails.api.Proton.FollowUps;
 using ID_Indetails.api.Proton.Memory;
+using ID_Indetails.api.Proton.Offers;
 using ID_Indetails.api.Proton.Suggestions;
 using ID_Indetails.api.Proton.Usage;
 using ID_Indetails.api.Proton.History;
@@ -27,9 +29,15 @@ public sealed class ProtonController(
     ProtonChatAgent agent,
     ProtonStreamingService streaming,
     ProtonActionService actions,
+    ProtonChangesService changes,
     ProtonUsageService usage,
     ProtonBriefingService briefing,
+    ProtonOfferService offers,
+    ProtonCommitmentService commitments,
+    ProtonScheduledChangeService scheduled,
     ProtonMemoryService memories,
+    ProtonMemoryFileService memoryFile,
+    ProtonCompanyFactsService companyFacts,
     ProtonVoiceService voice,
     ProtonHistoryService history,
     ProtonReplySuggester suggester,
@@ -108,6 +116,25 @@ public sealed class ProtonController(
     public Task<IReadOnlyList<ProtonActionSummaryResponse>> AllActions(CancellationToken cancellationToken)
         => actions.AllAsync(cancellationToken);
 
+    /// <summary>
+    /// What Proton changed: the caller's changes made through Proton in the last days (everyone's, with whose, for those
+    /// who manage Proton), with those scheduled for later first, and which of their own a card can put back.
+    /// </summary>
+    [HttpGet("changes")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    public Task<ProtonChangesResponse> Changes([FromQuery] ProtonChangesQuery query, CancellationToken cancellationToken)
+        => changes.ListAsync(currentUser.Id, query, cancellationToken);
+
+    /// <summary>
+    /// Proposes the card that puts one of the caller's changes back, in the conversation it came from; it is confirmed
+    /// like any other card (actions/{id}/confirm). Nothing changes here.
+    /// </summary>
+    [HttpPost("changes/{actionId:guid}/undo")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    [EnableRateLimiting(RateLimitPolicies.Proton)]
+    public Task<ProtonUndoResponse> UndoChange(Guid actionId, CancellationToken cancellationToken)
+        => changes.UndoAsync(User, currentUser.Id, actionId, cancellationToken);
+
     /// <summary>What Proton remembers for the caller between conversations, in their words.</summary>
     [HttpGet("memories")]
     [HasPermission(PermissionCodes.ProtonUse)]
@@ -126,6 +153,57 @@ public sealed class ProtonController(
     public async Task<IActionResult> Forget(long id, CancellationToken cancellationToken)
     {
         await memories.ForgetAsync(currentUser.Id, id, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>The memory file Proton keeps about the caller: the notes it took by itself from what they told it.</summary>
+    [HttpGet("memory-file")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    [HasPermission(PermissionCodes.ProtonMemoryUse)]
+    public Task<ProtonMemoryFileResponse> MemoryFile(CancellationToken cancellationToken)
+        => memoryFile.MineAsync(currentUser.Id, cancellationToken);
+
+    /// <summary>The caller deletes one of the notes Proton keeps about them.</summary>
+    [HttpDelete("memory-file/notes/{noteId:regex(^[[a-z0-9]]{{1,12}}$)}")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    [HasPermission(PermissionCodes.ProtonMemoryUse)]
+    public async Task<IActionResult> ForgetMemoryNote(string noteId, CancellationToken cancellationToken)
+    {
+        await memoryFile.ForgetAsync(currentUser.Id, noteId, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>The caller empties the memory file Proton keeps about them.</summary>
+    [HttpDelete("memory-file")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    [HasPermission(PermissionCodes.ProtonMemoryUse)]
+    public async Task<IActionResult> ClearMemoryFile(CancellationToken cancellationToken)
+    {
+        await memoryFile.ClearAsync(currentUser.Id, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// The company's standing facts that Proton tells the caller: those for everyone, the money ones only to those who
+    /// see the money, an area's only to those who see it. Those who manage the company's settings get all of them.
+    /// </summary>
+    [HttpGet("company-facts")]
+    [HasAnyPermission(PermissionCodes.ProtonUse, PermissionCodes.CompanySettingsManage)]
+    public Task<ProtonCompanyFactsResponse> CompanyFacts(CancellationToken cancellationToken)
+        => companyFacts.ListAsync(cancellationToken);
+
+    /// <summary>Saves a standing fact about the company for Proton, taking the place of those it replaces.</summary>
+    [HttpPost("company-facts")]
+    [HasPermission(PermissionCodes.CompanySettingsManage)]
+    public async Task<IActionResult> SaveCompanyFact(SaveCompanyFactRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await companyFacts.SaveAsync(request, cancellationToken));
+
+    /// <summary>Removes a company fact: Proton no longer tells it to anyone.</summary>
+    [HttpDelete("company-facts/{factId:regex(^[[a-z0-9]]{{1,12}}$)}")]
+    [HasPermission(PermissionCodes.CompanySettingsManage)]
+    public async Task<IActionResult> ForgetCompanyFact(string factId, CancellationToken cancellationToken)
+    {
+        await companyFacts.ForgetAsync(factId, cancellationToken);
         return NoContent();
     }
 
@@ -165,6 +243,50 @@ public sealed class ProtonController(
     [EnableRateLimiting(RateLimitPolicies.Proton)]
     public Task<ProtonBriefingResponse> Briefing(CancellationToken cancellationToken)
         => briefing.BriefAsync(User, currentUser.Id, cancellationToken);
+
+    /// <summary>
+    /// What Proton is asking the caller, if anything: it never speaks first, it asks first. The offer still waiting for
+    /// their answer, or a new one when the attention rules found something they haven't been offered lately. No model
+    /// call and no question used; the question shown names a project at most. The app asks on every project it opens,
+    /// so this is under the general limit only: the Proton policy is a person's questions a minute, and must stay theirs.
+    /// </summary>
+    [HttpPost("offers/next")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    public Task<ProtonOfferResponse> NextOffer(NextProtonOfferRequest request, CancellationToken cancellationToken)
+        => offers.NextAsync(User, currentUser.Id, request.ProjectId, cancellationToken);
+
+    /// <summary>The caller's answer to one of their own offers: yes, not now, or it went away unanswered.</summary>
+    [HttpPost("offers/{offerId:long}/answer")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    public async Task<IActionResult> AnswerOffer(long offerId, ProtonOfferAnswerRequest request, CancellationToken cancellationToken)
+    {
+        await offers.AnswerAsync(currentUser.Id, offerId, request, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// What Proton is keeping track of for the caller (their promises, what they wait for from others, their reminders)
+    /// and the changes they confirmed for a later time, soonest first. Their own only.
+    /// </summary>
+    [HttpGet("follow-ups")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    public async Task<ProtonFollowUpsResponse> FollowUps(CancellationToken cancellationToken)
+        => new(await commitments.MineAsync(currentUser.Id, cancellationToken), await scheduled.MineAsync(currentUser.Id, cancellationToken));
+
+    /// <summary>The caller marks one of their own commitments done, or drops it. Anyone else's is not found.</summary>
+    [HttpPost("commitments/{commitmentId:long}/close")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    public Task<ProtonCommitmentResponse> CloseCommitment(long commitmentId, CloseProtonCommitmentRequest request, CancellationToken cancellationToken)
+        => commitments.CloseMineAsync(currentUser.Id, commitmentId, request.Done == true, cancellationToken);
+
+    /// <summary>The caller cancels a change they confirmed for later, before it runs. Nothing in Hourline changes.</summary>
+    [HttpPost("scheduled/{actionId:guid}/cancel")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    public async Task<ProtonActionOutcomeResponse> CancelScheduled(Guid actionId, CancellationToken cancellationToken)
+    {
+        var cancelled = await scheduled.CancelAsync(currentUser.Id, actionId, inWords: false, cancellationToken);
+        return new ProtonActionOutcomeResponse(actionId, cancelled.Status, cancelled.Message, [], []);
+    }
 
     /// <summary>The caller's question allowance this month. Never money.</summary>
     [HttpGet("usage")]

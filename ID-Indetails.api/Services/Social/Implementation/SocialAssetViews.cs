@@ -3,6 +3,7 @@ using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.DTO.Response.Common;
 using ID_Indetails.api.DTO.Response.Social;
+using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Models;
 using ID_Indetails.api.Repositories.Social.Abstraction;
@@ -16,6 +17,7 @@ namespace ID_Indetails.api.Services.Social.Implementation;
 public sealed class SocialAssetViews(
     ISocialRepository social,
     ISocialPostRepository posts,
+    ISocialGenerationRepository generations,
     IContentStore store,
     IClock clock,
     IOptions<SocialMediaOptions> options)
@@ -47,6 +49,7 @@ public sealed class SocialAssetViews(
         var retentionDays = settings?.RetentionDays ?? SocialSettings.DefaultRetentionDays;
         var expiresAt = PreviewLinksExpireAt();
         var uses = await posts.AssetUsesAsync(rows.Select(r => r.Asset.Id).ToList(), cancellationToken);
+        var origins = await OriginsAsync(rows.Select(r => r.Asset).ToList(), expiresAt, cancellationToken);
         var responses = new List<SocialAssetResponse>(rows.Count);
         foreach (var row in rows)
         {
@@ -78,7 +81,32 @@ public sealed class SocialAssetViews(
                         clock.ToCompanyDate(asset.CreatedAt),
                         use?.LastPublishedAt is { } published ? clock.ToCompanyDate(published) : null,
                         retentionDays),
-                await PreviewUrlAsync(asset.ThumbKey, $"{asset.Name}.webp", "image/webp", expiresAt, cancellationToken)));
+                await PreviewUrlAsync(asset.ThumbKey, $"{asset.Name}.webp", "image/webp", expiresAt, cancellationToken),
+                origins.GetValueOrDefault(asset.Id)));
+        }
+
+        return responses;
+    }
+
+    /// <summary>What Higgsfield made each of these items from, by item id; items it didn't make have none.</summary>
+    public async Task<IReadOnlyDictionary<long, SocialAssetOriginResponse>> OriginsAsync(
+        IReadOnlyCollection<SocialAsset> items, DateTime expiresAt, CancellationToken cancellationToken)
+    {
+        var made = items.Where(a => a is { Source: SocialAssetSource.Generated, SourceRef: not null }).ToList();
+        var origins = await generations.OriginsAsync(made.Select(a => a.SourceRef!.Value).Distinct().ToList(), cancellationToken);
+        var responses = new Dictionary<long, SocialAssetOriginResponse>();
+        foreach (var asset in made)
+        {
+            if (origins.TryGetValue(asset.SourceRef!.Value, out var origin))
+            {
+                responses[asset.Id] = new SocialAssetOriginResponse(
+                    origin.GenerationId,
+                    origin.Kind,
+                    origin.Preset,
+                    new SocialGenerationPictureResponse(origin.SourceAssetId, origin.SourceName),
+                    await PreviewUrlAsync(origin.SourceThumbKey, $"{origin.SourceName}.webp", "image/webp", expiresAt, cancellationToken),
+                    origin.ByProton);
+            }
         }
 
         return responses;

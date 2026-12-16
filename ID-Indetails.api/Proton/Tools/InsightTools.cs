@@ -321,7 +321,8 @@ public sealed class GetCompanySummaryTool(
     public override string Name => "get_company_summary";
 
     public override string Description =>
-        "A summary of the company for a period (this week by default) against the previous one: per domain the user " +
+        "A summary of the company for a period (this week by default) against the previous one, for \"summarize the " +
+        "company\", \"how was the week\", \"the last 7 days\": per domain the user " +
         "sees, projects (active, on hold, started, completed, overdue, target soon, idle), Design hours with the busiest " +
         "projects, requirements due and overdue, money received, cost and period cash profit (received − cost); the company " +
         "overhead charged to the period (by calendar days, as the Company overview charges it) and the one-off company " +
@@ -530,7 +531,8 @@ public sealed class SummarizeChangesTool(IActivityFeedService activity, IClock c
     public override string Description =>
         "What changed in a period (the last 7 days by default) from the activity history: how many changes of each " +
         "group and kind (work, money, billing, projects, people, company), against the period before, and the projects " +
-        "created, put on hold, resumed, completed, archived or reopened. Filter by domain or project.";
+        "created, put on hold, resumed, completed, archived or reopened. Filter by domain or project. It counts edits, " +
+        "not hours or money: for a summary of how the company did in a period, use get_company_summary.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ActivityController>(nameof(ActivityController.List));
 

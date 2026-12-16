@@ -27,7 +27,7 @@ services:
       Social__Meta__AppId: "100000000000001"
       Social__Meta__AppSecret: demo-not-a-secret
       Social__Meta__AccessToken: demo-not-a-token
-      Social__Meta__PageId: "100000000000002"
+      Social__Meta__PageId: "100000000000077"
       Social__Ads__Enabled: "true"
       Social__Ads__AdAccountId: "100000000000003"
       # Higgsfield, when its key is in the .env, downloads the pictures it is sent through the local store's signed

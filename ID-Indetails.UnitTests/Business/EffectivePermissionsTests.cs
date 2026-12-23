@@ -122,7 +122,6 @@ public class EffectivePermissionsTests
         design.Permissions.ShouldContain(PermissionCodes.WorkEntryCreate);
         design.Permissions.ShouldNotContain(PermissionCodes.MaterialCreate);
         design.Permissions.ShouldNotContain(PermissionCodes.LabourReportCreate);
-        design.Permissions.ShouldNotContain(PermissionCodes.SupplierOrderCreate);
     }
 
     [Fact]
@@ -135,8 +134,6 @@ public class EffectivePermissionsTests
         staff.Permissions.ShouldContain(PermissionCodes.LabourReportCreate);
         staff.Permissions.ShouldContain(PermissionCodes.SiteLogCreate);
         staff.Permissions.ShouldNotContain(PermissionCodes.SiteLogViewAll);
-        staff.Permissions.ShouldContain(PermissionCodes.SupplierOrderCreate);
-        staff.Permissions.ShouldNotContain(PermissionCodes.SupplierOrderManage);
         staff.Permissions.ShouldNotContain(PermissionCodes.MaterialCreate);
 
         var admin = EffectivePermissions.Resolve(1, RoleCodes.Admin, DomainCodes.Execution, catalog, grants(RoleCodes.Admin), []);

@@ -1519,9 +1519,6 @@ said, for a site expense, its correction and a Design project expense alike; an 
 list whether each can be removed). `GET /api/expense-categories` has no permission of its own (anyone who sees the
 business reads them), so it is on `ProtonEndpoint.RuleBased`: its service answers 404 for a business the user can't see.
 
-**Supplier orders are left out** (owner, 22 December 2026): Proton doesn't read, open or write them. Their write
-endpoints are on the coverage list as `Open`, with that reason ([execution.md](execution.md#supplier-orders)).
-
 ## The blob (client, Stage 5 Phase 2)
 
 Proton appears as a soft, furry blob on every signed-in screen of people with `proton:use`, when Proton is switched

@@ -4136,18 +4136,6 @@ namespace ID_Indetails.api.Data.Migrations
                         },
                         new
                         {
-                            Code = "supplier_order:create",
-                            Description = "Write orders to suppliers under Execution projects, and see their own",
-                            DomainCode = "execution"
-                        },
-                        new
-                        {
-                            Code = "supplier_order:manage",
-                            Description = "See, edit and delete everyone's supplier orders",
-                            DomainCode = "execution"
-                        },
-                        new
-                        {
                             Code = "client:view",
                             Description = "View clients"
                         },
@@ -7895,16 +7883,6 @@ namespace ID_Indetails.api.Data.Migrations
                         new
                         {
                             RoleCode = "super_admin",
-                            PermissionCode = "supplier_order:create"
-                        },
-                        new
-                        {
-                            RoleCode = "super_admin",
-                            PermissionCode = "supplier_order:manage"
-                        },
-                        new
-                        {
-                            RoleCode = "super_admin",
                             PermissionCode = "client:view"
                         },
                         new
@@ -8280,16 +8258,6 @@ namespace ID_Indetails.api.Data.Migrations
                         new
                         {
                             RoleCode = "admin",
-                            PermissionCode = "supplier_order:create"
-                        },
-                        new
-                        {
-                            RoleCode = "admin",
-                            PermissionCode = "supplier_order:manage"
-                        },
-                        new
-                        {
-                            RoleCode = "admin",
                             PermissionCode = "client:view"
                         },
                         new
@@ -8436,11 +8404,6 @@ namespace ID_Indetails.api.Data.Migrations
                         {
                             RoleCode = "employee",
                             PermissionCode = "site_log:create"
-                        },
-                        new
-                        {
-                            RoleCode = "employee",
-                            PermissionCode = "supplier_order:create"
                         },
                         new
                         {
@@ -11094,110 +11057,6 @@ namespace ID_Indetails.api.Data.Migrations
                     b.ToTable("supervision_withdrawals", null, t =>
                         {
                             t.HasCheckConstraint("ck_supervision_withdrawals_amount_positive", "`amount_usd` > 0");
-                        });
-                });
-
-            modelBuilder.Entity("ID_Indetails.api.Models.SupplierOrder", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasColumnName("id");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
-
-                    b.Property<string>("Content")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("json")
-                        .HasColumnName("content");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasPrecision(3)
-                        .HasColumnType("datetime(3)")
-                        .HasColumnName("created_at");
-
-                    b.Property<long>("CreatedById")
-                        .HasColumnType("bigint")
-                        .HasColumnName("created_by_id");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .HasMaxLength(3)
-                        .HasColumnType("char(3)")
-                        .HasColumnName("currency")
-                        .IsFixedLength();
-
-                    b.Property<DateTime?>("DeletedAt")
-                        .HasPrecision(3)
-                        .HasColumnType("datetime(3)")
-                        .HasColumnName("deleted_at");
-
-                    b.Property<string>("Number")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("varchar(20)")
-                        .HasColumnName("number");
-
-                    b.Property<DateOnly>("OrderDate")
-                        .HasColumnType("date")
-                        .HasColumnName("order_date");
-
-                    b.Property<long>("ProjectId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("project_id");
-
-                    b.Property<string>("SupplierName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("varchar(200)")
-                        .HasColumnName("supplier_name");
-
-                    b.Property<decimal>("Total")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)")
-                        .HasColumnName("total");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasPrecision(3)
-                        .HasColumnType("datetime(3)")
-                        .HasColumnName("updated_at");
-
-                    b.HasKey("Id")
-                        .HasName("pk_supplier_orders");
-
-                    b.HasIndex("Number")
-                        .IsUnique()
-                        .HasDatabaseName("ix_supplier_orders_number");
-
-                    b.HasIndex("CreatedById", "CreatedAt")
-                        .HasDatabaseName("ix_supplier_orders_created_by_id_created_at");
-
-                    b.HasIndex("ProjectId", "CreatedAt")
-                        .HasDatabaseName("ix_supplier_orders_project_id_created_at");
-
-                    b.ToTable("supplier_orders", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_supplier_orders_currency", "`currency` IN ('USD', 'LBP')");
-                        });
-                });
-
-            modelBuilder.Entity("ID_Indetails.api.Models.SupplierOrderSequence", b =>
-                {
-                    b.Property<int>("Year")
-                        .HasColumnType("int")
-                        .HasColumnName("year");
-
-                    b.Property<int>("LastNumber")
-                        .HasColumnType("int")
-                        .HasColumnName("last_number");
-
-                    b.HasKey("Year")
-                        .HasName("pk_supplier_order_sequences");
-
-                    b.ToTable("supplier_order_sequences", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_supplier_order_sequences_number_non_negative", "`last_number` >= 0");
                         });
                 });
 
@@ -15052,27 +14911,6 @@ namespace ID_Indetails.api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_supervision_withdrawals_projects_project_id");
-
-                    b.Navigation("Project");
-                });
-
-            modelBuilder.Entity("ID_Indetails.api.Models.SupplierOrder", b =>
-                {
-                    b.HasOne("ID_Indetails.api.Models.User", "CreatedBy")
-                        .WithMany()
-                        .HasForeignKey("CreatedById")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_supplier_orders_users_created_by_id");
-
-                    b.HasOne("ID_Indetails.api.Models.Project", "Project")
-                        .WithMany()
-                        .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_supplier_orders_projects_project_id");
-
-                    b.Navigation("CreatedBy");
 
                     b.Navigation("Project");
                 });

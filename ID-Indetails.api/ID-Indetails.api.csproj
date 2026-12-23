@@ -30,9 +30,6 @@
     <PackageReference Include="MySqlConnector" Version="2.6.2" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
-    <!-- Supplier orders' PDFs, which mix Arabic and English: MigraDoc can't join Arabic letters or run text right to left.
-         Community licence: the company is under its revenue limit (owner, 22 Dec 2026). -->
-    <PackageReference Include="QuestPDF" Version="2026.9.2" />
     <PackageReference Include="SkiaSharp" Version="4.153.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.153.1" />
     <!-- Under MailKit and PDFsharp, which still ask for 10.0.0 or older. Referenced here for the fixes to CVE-2026-84008 and
@@ -46,8 +43,6 @@
   <ItemGroup>
     <!-- the logo at the top of every email, built into the assembly so no deployment has to copy it -->
     <EmbeddedResource Include="Assets\email-logo.png" LogicalName="email-logo.png" />
-    <!-- Noto Sans Arabic (SIL Open Font License, Assets/Fonts/NotoSansArabic-OFL.txt): the Arabic of supplier orders' PDFs -->
-    <EmbeddedResource Include="Assets\Fonts\NotoSansArabic-*.ttf" LogicalName="fonts.%(Filename)%(Extension)" />
     <!-- GeoNames' places of 1,000 people or more (CC BY 4.0), trimmed: the website's country and city lists. Only when present, so
          a checkout without it still builds (the lists are then empty). See docs/website.md. -->
     <EmbeddedResource Include="Assets\geonames-cities.tsv.gz" LogicalName="geonames-cities.tsv.gz" Condition="Exists('Assets\geonames-cities.tsv.gz')" />

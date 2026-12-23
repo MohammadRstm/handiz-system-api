@@ -35,10 +35,6 @@ public static class PermissionCodes
     public const string SiteLogCreate = "site_log:create";
     public const string SiteLogViewAll = "site_log:view_all";
 
-    // Orders sent to suppliers, kept under an Execution project
-    public const string SupplierOrderCreate = "supplier_order:create";
-    public const string SupplierOrderManage = "supplier_order:manage";
-
     // Clients
     public const string ClientView = "client:view";
     public const string ClientCreate = "client:create";

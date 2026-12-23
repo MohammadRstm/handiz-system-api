@@ -30,6 +30,13 @@ With it on:
 - Google Analytics is answered by `DemoGoogleAnalyticsClient`: made-up visitors, the same for a given period, that follow
   the website's published projects and the company's name, with each project's views by region (`projectRegions`, for
   the Analytics page and Proton). `GoogleAnalytics:Enabled` stays off.
+- The app goes by the lead's name, "BAD.": `docker-compose.demo.yml` sets it for the emails and for Proton
+  (`Email:FromName`, `Email:ProductName`) and until a company is saved (`Company:DefaultName`), and the client has its
+  own (`src/shared/brand.ts`, `index.html`, `public/offline.html`, the manifest in `vite.config.ts`). Pushes, off here,
+  keep ID's name (`Business/Push/PushText.cs`). A new lead changes all of these.
+- Execution isn't shown. The client offers no way into it (`src/app/permissions/shownDomains.ts`), and Proton says it
+  isn't available and opens nothing of it (`Proton:HiddenDomains`, [proton.md](proton.md#navigation-stage-4)). The
+  domain itself, its data and its endpoints stay.
 - `GET /api/demo` answers `{ "enabled": true }`, with no sign-in, so the client shows its demo-only parts. With the
   switch off its controller isn't part of the app and the address answers like one that doesn't exist.
 - `GET /api/demo/presentation` answers the lead's self-playing presentation, a JSON script kept with its files at

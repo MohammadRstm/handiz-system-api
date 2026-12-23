@@ -49,5 +49,8 @@ and open a normal PR in ID-Indetails-api.
 
 - The demo-mode code (`Demo:Enabled`, the access code, Sign in as, Reset demo, the made-up Meta and analytics) is in
   both repositories. It is off in ID unless its `.env` turns it on, which it never does.
+- The demo's name ("BAD.") and what it hides (Execution) are the demo's own: the client's `brand.ts`, `index.html`, offline page and
+  manifest, and the names and `Proton:HiddenDomains` in `deploy/docker-compose.demo.yml` ([demo.md](demo.md)). Keep them when ID
+  changes the same lines. The setting itself is off by default.
 - BAD's public website is its own repository, `bad-website`, published to the demo server by its own Publish workflow
   from commit `1929e6b` (the version that reads this API's public website endpoints).

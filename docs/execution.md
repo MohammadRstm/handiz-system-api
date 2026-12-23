@@ -198,11 +198,11 @@ activity, and it has nothing to do with BOQs. A project can keep any number of t
 
 | Method and path | Needs | Purpose |
 |---|---|---|
-| `GET /api/supplier-orders/projects` | `supplier_order:create` or `supplier_order:manage` | Execution's projects, newest first, as `{ id, title, code, location, status, isOpen, icon, tint, photoFileId }`: the places orders are kept, with how each looks (its tile, or its photo). Only open ones take new orders or changes |
-| `GET /api/supplier-orders?projectId=&search=&page=1&pageSize=25` | as above | The caller's orders (everyone's with `supplier_order:manage`), newest made first, without their content. `search` matches the number, the supplier, or the project's title or code. On a project with two or more of them, the order changed most recently (of those changed since they were made) has `lastEdited: true`; a project's only order never has. Each order's `project` carries the same look as the projects list, for its tile |
+| `GET /api/supplier-orders/projects` | `supplier_order:create` or `supplier_order:manage` | Execution's projects, newest first, as `{ id, title, code, location, status, isOpen }`: the places orders are kept. Only open ones take new orders or changes |
+| `GET /api/supplier-orders?projectId=&search=&page=1&pageSize=25` | as above | The caller's orders (everyone's with `supplier_order:manage`), newest made first, without their content. `search` matches the number, the supplier, or the project's title or code. On each project, the order changed most recently (of those changed since they were made) has `lastEdited: true` |
 | `GET /api/supplier-orders/{id}` | as above | The whole order with its totals and the amount in words |
-| `POST /api/projects/{id}/supplier-orders` | `supplier_order:create` | `{ currency?, orderDate? }` (USD and today by default). Starts with the company's usual fields and columns, no rows, and the year's next number. `201` |
-| `PUT /api/supplier-orders/{id}` | as the list; the service decides whose | `{ currency, orderDate, content, updatedAt?, supplierName? }` saves the whole order; the supplier is optional. `updatedAt` is the order's as the editor loaded it: if someone saved since, it is `409 supplier_order_changed` and nothing is saved |
+| `POST /api/projects/{id}/supplier-orders` | `supplier_order:create` | `{ supplierName?, currency?, orderDate? }` (USD and today by default). Starts with the company's usual fields and columns, no rows, and the year's next number. `201` |
+| `PUT /api/supplier-orders/{id}` | as the list; the service decides whose | `{ supplierName, currency, orderDate, content, updatedAt? }` saves the whole order. `updatedAt` is the order's as the editor loaded it: if someone saved since, it is `409 supplier_order_changed` and nothing is saved |
 | `POST /api/supplier-orders/{id}/duplicate` | `supplier_order:create` | A new order of the caller's with the same supplier, currency, fields, columns and rows, dated today, with a new number. `201` |
 | `DELETE /api/supplier-orders/{id}` | as the save | Soft delete (`deleted_at`). `204` |
 | `GET /api/supplier-orders/rate?date=` | as the list | The company's LBP rate in force on a day (today by default): `{ date, lbpPerUsd, effectiveFrom }`, null without one. The editor uses it to show the other currency as an order is typed |
@@ -219,16 +219,13 @@ Rules (`Business/Execution/SupplierOrderRules.cs`, the shape in `Validators/Exec
   Design project keeps none (`422 not_for_this_domain`).
 - **Numbers** are `PO-YYYY-NNN`, one sequence a year for the whole company, taken from `supplier_order_sequences` under a
   row lock so a number is never handed out twice.
-- **The supplier is optional** (owner, 22 December 2026): an order is made without one, and its writer may name one when
-  saving it (`supplierName`, at most 200 characters; empty clears it). The order shows it as `supplierName` (`null` when
-  there is none), the search matches it, a duplicate keeps it, and the PDF prints it only when there is one.
-- **What is kept.** `supplier_orders` holds the fields that are listed and searched (project, number, currency, date,
-  total, who made it, when) as columns, and the rest as one JSON document, `content`:
+- **What is kept.** `supplier_orders` holds the fields that are listed and searched (project, number, supplier, currency,
+  date, total, who made it, when) as columns, and the rest as one JSON document, `content`:
   - `fields`: the header's labelled values (`{ labelAr, labelEn, value, direction }`), up to 20. New orders start with
     Address, Phone, Reference and Account No.; any can be renamed, changed or taken out.
   - `columns`: the table's columns in order (`{ id, kind, labelAr, labelEn, direction, width }`), 1 to 20. A column is
-    named in Arabic, English or both; `direction` is `rtl`, `ltr` or `auto`; `width` (0.5–12, to two
-    decimals, so a column dragged wider moves smoothly) is its share of the table's width. `kind` is `text` or `number` (free columns), or `quantity`, `unit_price`, `discount` or `amount`. Every order has
+    named in Arabic, English or both; `direction` is `rtl`, `ltr` or `auto`; `width` (1–6) is its share of the table's
+    width. `kind` is `text` or `number` (free columns), or `quantity`, `unit_price`, `discount` or `amount`. Every order has
     exactly one quantity, unit price and amount column: they can be renamed and moved, never removed. The discount
     column is optional. New orders start with the paper's columns: Product Code, Description, Filling, Box, Part,
     Quantity, Unit Price, Discount % and Amount.

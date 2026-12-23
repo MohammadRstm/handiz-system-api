@@ -91,22 +91,6 @@ public class SupplierOrderRulesTests
     }
 }
 
-public class SupplierOrderColumnWidthTests
-{
-    [Theory]
-    [InlineData(0.5, true)]
-    [InlineData(1.37, true)]
-    [InlineData(12, true)]
-    [InlineData(0.4, false)]
-    [InlineData(12.5, false)]
-    public void A_column_is_any_width_from_half_to_twelve(decimal width, bool fine)
-    {
-        var defaults = SupplierOrderRules.DefaultContent();
-        var content = defaults with { Columns = [.. defaults.Columns.Select((c, i) => i == 0 ? c with { Width = width } : c)] };
-        SupplierOrderContentCheck.Failures(content).Any(f => f.PropertyName == "content.columns[0].width").ShouldBe(!fine);
-    }
-}
-
 public class AmountInWordsTests
 {
     [Theory]

@@ -329,7 +329,7 @@ The `MeetingNotesLogPhotosTranscripts` migration (15 Dec 2026) adds what Proton 
 
 The `SupplierOrders` migration (22 Dec 2026) adds supplier orders ([execution.md](execution.md#supplier-orders)):
 `supplier_orders` (`project_id` and `created_by_id`, foreign keys to `projects` and `users`, RESTRICT; `number`
-`varchar(20)`, unique; `supplier_name` `varchar(200)`, empty when the order names none (it is optional); `currency` `char(3)`, `USD` or `LBP` by a CHECK; `order_date`;
+`varchar(20)`, unique; `supplier_name` `varchar(200)`; `currency` `char(3)`, `USD` or `LBP` by a CHECK; `order_date`;
 `total` `decimal(18,2)`; `content`, a MySQL `json` document of the header fields, columns and rows; `created_at`,
 `updated_at`, `deleted_at`), indexed on `(created_by_id, created_at)` and `(project_id, created_at)`; and
 `supplier_order_sequences` (`year`, `last_number`), one row a year. It seeds `supplier_order:create` (employees, admins,

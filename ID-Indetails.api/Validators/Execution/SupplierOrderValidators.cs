@@ -15,6 +15,7 @@ public sealed class CreateSupplierOrderRequestValidator : AbstractValidator<Crea
 {
     public CreateSupplierOrderRequestValidator()
     {
+        RuleFor(x => x.SupplierName).ClientText("The supplier", SupplierOrderRules.MaxSupplierNameLength);
         RuleFor(x => x.Currency).Must(c => c is null || SupplierOrderRules.Currencies.Contains(c)).WithMessage("Choose USD or LBP.");
         RuleFor(x => x.OrderDate).ThisCentury("The date");
     }
@@ -88,9 +89,9 @@ public static class SupplierOrderContentCheck
                 yield return failure;
             }
 
-            if (column.Width is < SupplierOrderRules.MinWidth or > SupplierOrderRules.MaxWidth)
+            if (column.Width is < 1 or > SupplierOrderRules.MaxWidth)
             {
-                yield return new($"{at}.width", $"A column's width is {SupplierOrderRules.MinWidth} to {SupplierOrderRules.MaxWidth}.");
+                yield return new($"{at}.width", $"A column's width is 1 to {SupplierOrderRules.MaxWidth}.");
             }
         }
 

@@ -27,9 +27,9 @@ public sealed record SupplierOrderContent
 public sealed record SupplierOrderField(string? LabelAr, string? LabelEn, string? Value, TextDirection Direction = TextDirection.Auto);
 
 /// <param name="Id">The client's own key for the column, which rows use for their cells.</param>
-/// <param name="Width">How wide it is against the others, from 0.5 to 12, to two decimals: a column dragged wider moves smoothly.</param>
+/// <param name="Width">How wide it is against the others, from 1 to 6.</param>
 public sealed record SupplierOrderColumn(
-    string Id, SupplierOrderColumnKind Kind, string? LabelAr, string? LabelEn, TextDirection Direction = TextDirection.Auto, decimal Width = 1);
+    string Id, SupplierOrderColumnKind Kind, string? LabelAr, string? LabelEn, TextDirection Direction = TextDirection.Auto, int Width = 1);
 
 /// <summary>
 /// One row. The quantity, unit price, discount and amount are typed; the free columns' values are in

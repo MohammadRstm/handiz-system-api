@@ -24,8 +24,7 @@ public static class SupplierOrderRules
     public const int MaxFieldValueLength = 300;
     public const int MaxCellLength = 500;
     public const int MaxNoteLength = 2000;
-    public const decimal MinWidth = 0.5m;
-    public const decimal MaxWidth = 12m;
+    public const int MaxWidth = 6;
 
     /// <summary>The largest amount anywhere on an order: totals are kept as decimal(18,2).</summary>
     public const decimal MaxAmount = 999_999_999_999m;

@@ -67,8 +67,8 @@ Every document opens with the company's letterhead (name, website and address fr
 
 - **Supplier order** (internal to the company and its supplier, no watermark; [execution.md](execution.md#supplier-orders)):
   - The letterhead, with "طلبية · SUPPLIER ORDER" and the number.
-  - The order number, date, currency and project, and beside them the supplier (when the order names one) and the header
-    fields that are filled in, each value under its Arabic and English names. With neither, that box isn't drawn.
+  - Two boxes: the supplier and the order's fields, and the order number, date, currency and project, each value under its
+    Arabic and English names.
   - The table: each column's Arabic name over its English one, then the rows. Numbers are centred; text follows its
     column's direction. The header row repeats on every page.
   - The totals (item count, sum, tax, discount, total, and the other currency at the company's rate when there is one),

@@ -98,32 +98,20 @@ public static class SupplierOrderPdf
             });
         });
 
-    /// <summary>
-    /// The supplier, when the order names one, and the header fields that are filled in, on one side; the order's
-    /// number, date, currency and project on the other. With neither, that side isn't drawn at all.
-    /// </summary>
+    /// <summary>The supplier and its fields on one side; the order's number, date, currency and project on the other.</summary>
     private static void Parties(IContainer container, SupplierOrderResponse order)
         => container.Row(row =>
         {
-            var filled = order.Content.Fields.Where(f => !string.IsNullOrWhiteSpace(f.Value)).ToList();
-            if (order.SupplierName is not null || filled.Count > 0)
+            row.RelativeItem(3).Element(Box).Column(supplier =>
             {
-                row.RelativeItem(3).Element(Box).Column(fields =>
+                supplier.Spacing(3);
+                supplier.Item().Element(c => Labelled(c, "المورّد", "Supplier", Blank(order.SupplierName), TextDirection.Auto, strong: true));
+                foreach (var field in order.Content.Fields)
                 {
-                    fields.Spacing(3);
-                    if (order.SupplierName is { } supplier)
-                    {
-                        fields.Item().Element(c => Labelled(c, "المورّد", "Supplier", supplier, TextDirection.Auto, strong: true));
-                    }
-
-                    foreach (var field in filled)
-                    {
-                        fields.Item().Element(c => Labelled(c, field.LabelAr, field.LabelEn, field.Value!, field.Direction));
-                    }
-                });
-                row.ConstantItem(10);
-            }
-
+                    supplier.Item().Element(c => Labelled(c, field.LabelAr, field.LabelEn, Blank(field.Value), field.Direction));
+                }
+            });
+            row.ConstantItem(10);
             row.RelativeItem(2).Element(Box).Column(details =>
             {
                 details.Spacing(3);
@@ -137,14 +125,13 @@ public static class SupplierOrderPdf
     private static void Table(IContainer container, SupplierOrderResponse order)
     {
         var columns = order.Content.Columns;
-        var widths = ColumnWidths(order, TableWidthPt);
         container.Table(table =>
         {
             table.ColumnsDefinition(definition =>
             {
-                foreach (var width in widths)
+                foreach (var column in columns)
                 {
-                    definition.RelativeColumn(width);
+                    definition.RelativeColumn(column.Width);
                 }
             });
             table.Header(header =>
@@ -277,7 +264,7 @@ public static class SupplierOrderPdf
     private static (string Value, bool Numeric) Cell(SupplierOrderRow row, SupplierOrderColumn column, string currency) => column.Kind switch
     {
         SupplierOrderColumnKind.Quantity => (row.Quantity is { } q ? Quantity(q) : "", true),
-        SupplierOrderColumnKind.UnitPrice => (row.UnitPrice is { } p ? Price(p) : "", true),
+        SupplierOrderColumnKind.UnitPrice => (row.UnitPrice is { } p ? Plain(p) : "", true),
         SupplierOrderColumnKind.Discount => (row.Discount is { } d ? Plain(d) : "", true),
         SupplierOrderColumnKind.Amount => (row.Amount is { } a ? Money(a, currency) : "", true),
         SupplierOrderColumnKind.Number => (row.Cells.GetValueOrDefault(column.Id) ?? "", true),
@@ -291,58 +278,7 @@ public static class SupplierOrderPdf
 
     private static string Plain(decimal value) => value.ToString("0.####", Invariant);
 
-    /// <summary>A unit price with commas between the thousands, as the amounts have, and its decimals as typed.</summary>
-    private static string Price(decimal value) => value.ToString("#,##0.####", Invariant);
-
-    /// <summary>The width between the page's margins (A4 less 1.5 cm a side), in points.</summary>
-    private const float TableWidthPt = (21f - 3f) / 2.54f * 72f;
-
-    /// <summary>
-    /// Each column's share of the table: its own width, widened where its longest word (in its names or its values)
-    /// would not fit, so no word is broken in two. The others give up the room in proportion. A word is measured as
-    /// its letters at about 0.6 of the font size, which is wide enough for Lato and Noto Sans Arabic, bold or not.
-    /// </summary>
-    public static IReadOnlyList<float> ColumnWidths(SupplierOrderResponse order, float tableWidthPt)
-    {
-        var columns = order.Content.Columns;
-        var shares = columns.Select(c => (float)Math.Max(c.Width, 0.1m)).ToArray();
-        var needed = columns.Select(c =>
-        {
-            var words = new[] { c.LabelAr, c.LabelEn }.Select(l => (Text: l, Size: 8f))
-                .Concat(order.Content.Rows.Select(r => (Text: (string?)Cell(r, c, order.Currency).Value, Size: 9f)));
-            var longest = words.SelectMany(w => (w.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Length * w.Size * 0.6f))
-                .DefaultIfEmpty(0).Max();
-            // the cell's padding and borders
-            return longest + 8f;
-        }).ToArray();
-
-        // widen what is too narrow, then share out the rest again, a few times over: each widening takes room from the others
-        for (var pass = 0; pass < 5; pass++)
-        {
-            var total = shares.Sum();
-            var narrow = Enumerable.Range(0, shares.Length).Where(i => shares[i] / total * tableWidthPt < needed[i]).ToList();
-            if (narrow.Count == 0)
-            {
-                break;
-            }
-
-            var fixedPt = narrow.Sum(i => needed[i]);
-            if (fixedPt >= tableWidthPt)
-            {
-                // the words can't all fit side by side: keep the widths asked for and let the longest wrap
-                return columns.Select(c => (float)c.Width).ToList();
-            }
-
-            var restShares = Enumerable.Range(0, shares.Length).Where(i => !narrow.Contains(i)).Sum(i => shares[i]);
-            var perPt = restShares / (tableWidthPt - fixedPt);
-            foreach (var i in narrow)
-            {
-                shares[i] = needed[i] * perPt;
-            }
-        }
-
-        return shares;
-    }
-
     private static string CurrencyName(string currency) => currency == SupplierOrderRules.Lbp ? "ليرة لبنانية · LBP" : "دولار أمريكي · USD";
+
+    private static string Blank(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value;
 }

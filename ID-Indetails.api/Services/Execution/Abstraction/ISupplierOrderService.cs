@@ -22,7 +22,7 @@ public interface ISupplierOrderService
 
     Task<SupplierOrderResponse> SaveAsync(long id, SaveSupplierOrderRequest request, CancellationToken cancellationToken = default);
 
-    /// <summary>A new order of the caller's, with the same supplier, currency, fields, columns and rows, dated today.</summary>
+    /// <summary>A new order of the caller's, with the same supplier, fields, columns and rows, dated today.</summary>
     Task<SupplierOrderResponse> DuplicateAsync(long id, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(long id, CancellationToken cancellationToken = default);

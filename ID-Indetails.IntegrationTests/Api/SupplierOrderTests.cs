@@ -15,7 +15,7 @@ public class SupplierOrderTests(ApiFactory api) : IClassFixture<ApiFactory>
 
     private async Task<SupplierOrderResponse> CreateAsync(long projectId, string token, object? body = null)
     {
-        var response = await Client.PostJsonAsync($"/api/projects/{projectId}/supplier-orders", body ?? new { }, token);
+        var response = await Client.PostJsonAsync($"/api/projects/{projectId}/supplier-orders", body ?? new { supplierName = "SIAB Electric" }, token);
         ((int)response.StatusCode).ShouldBe(201, await response.Content.ReadAsStringAsync());
         return await response.ReadAsync<SupplierOrderResponse>();
     }
@@ -23,7 +23,7 @@ public class SupplierOrderTests(ApiFactory api) : IClassFixture<ApiFactory>
     private async Task<SupplierOrderResponse> SaveAsync(SupplierOrderResponse order, SupplierOrderContent content, string token, string? currency = null)
     {
         var response = await Client.PutJsonAsync($"/api/supplier-orders/{order.Id}",
-            new { currency = currency ?? order.Currency, orderDate = order.OrderDate, content, updatedAt = order.UpdatedAt }, token);
+            new { supplierName = order.SupplierName, currency = currency ?? order.Currency, orderDate = order.OrderDate, content, updatedAt = order.UpdatedAt }, token);
         ((int)response.StatusCode).ShouldBe(200, await response.Content.ReadAsStringAsync());
         return await response.ReadAsync<SupplierOrderResponse>();
     }
@@ -59,6 +59,7 @@ public class SupplierOrderTests(ApiFactory api) : IClassFixture<ApiFactory>
         var order = await CreateAsync(site.Id, rami.AccessToken);
         order.Number.ShouldStartWith($"PO-{order.CreatedAt.Year}-");
         order.Currency.ShouldBe("USD");
+        order.SupplierName.ShouldBe("SIAB Electric");
         order.CreatedBy.Id.ShouldBe(rami.User.Id);
         order.Project.Id.ShouldBe(site.Id);
         order.Project.IsOpen.ShouldBeTrue();
@@ -99,7 +100,7 @@ public class SupplierOrderTests(ApiFactory api) : IClassFixture<ApiFactory>
         var site = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Execution);
 
         var ramis = await CreateAsync(site.Id, rami.AccessToken);
-        var laylas = await CreateAsync(site.Id, layla.AccessToken);
+        var laylas = await CreateAsync(site.Id, layla.AccessToken, new { supplierName = "Khoury Tiles" });
 
         (await ListAsync($"?projectId={site.Id}", rami.AccessToken)).Items.Select(o => o.Id).ShouldBe([ramis.Id]);
         (await ListAsync($"?projectId={site.Id}", executionAdmin.AccessToken)).Items.Select(o => o.Id).ShouldBe([laylas.Id, ramis.Id]);
@@ -120,27 +121,18 @@ public class SupplierOrderTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Orders_are_found_by_number_or_project_newest_first_with_the_last_edited_flagged_and_name_no_supplier()
+    public async Task Orders_are_found_by_number_supplier_or_project_newest_first_with_the_last_edited_flagged()
     {
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
         var (_, _, rami) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Execution);
         var tyre = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Execution);
         var sidon = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Execution);
 
-        var first = await CreateAsync(tyre.Id, rami.AccessToken);
-        var second = await CreateAsync(tyre.Id, rami.AccessToken);
-        // a new order takes no supplier; one is named, optionally, when the order is saved
+        var first = await CreateAsync(tyre.Id, rami.AccessToken, new { supplierName = "Hamzeh Aluminium" });
+        var second = await CreateAsync(tyre.Id, rami.AccessToken, new { supplierName = "Khoury Tiles" });
         var third = await CreateAsync(sidon.Id, rami.AccessToken, new { supplierName = "Khoury Tiles" });
-        third.SupplierName.ShouldBeNull();
-        (await ListAsync("?search=khoury", rami.AccessToken)).Items.ShouldBeEmpty();
-        var named = await (await Client.PutJsonAsync($"/api/supplier-orders/{third.Id}",
-            new { currency = "USD", orderDate = third.OrderDate, content = third.Content, updatedAt = third.UpdatedAt, supplierName = "  Khoury Tiles  " }, rami.AccessToken))
-            .ReadAsync<SupplierOrderResponse>();
-        named.SupplierName.ShouldBe("Khoury Tiles");
-        (await ListAsync("?search=khoury", rami.AccessToken)).Items.Select(o => o.Id).ShouldBe([third.Id]);
-        third = named;
 
-        (await ListAsync($"?search={Uri.EscapeDataString(tyre.Title)}", rami.AccessToken)).Items.Select(o => o.Id).ShouldBe([second.Id, first.Id]);
+        (await ListAsync("?search=khoury", rami.AccessToken)).Items.Select(o => o.Id).ShouldBe([third.Id, second.Id]);
         (await ListAsync($"?search={first.Number}", rami.AccessToken)).Items.Select(o => o.Id).ShouldBe([first.Id]);
         (await ListAsync($"?search={Uri.EscapeDataString(sidon.Title)}", rami.AccessToken)).Items.Select(o => o.Id).ShouldBe([third.Id]);
 
@@ -149,12 +141,6 @@ public class SupplierOrderTests(ApiFactory api) : IClassFixture<ApiFactory>
         await SaveAsync(first, first.Content, rami.AccessToken);
         var listed = (await ListAsync($"?projectId={tyre.Id}", rami.AccessToken)).Items;
         listed.Select(o => (o.Id, o.LastEdited)).ShouldBe([(second.Id, false), (first.Id, true)]);
-
-        // a project's only order is never flagged: there is nothing to tell it apart from
-        await SaveAsync(third, third.Content, rami.AccessToken);
-        (await ListAsync($"?projectId={sidon.Id}", rami.AccessToken)).Items.Single().LastEdited.ShouldBeFalse();
-        // each order carries its project's look, for its tile
-        listed[0].Project.Tint.ShouldBe(tyre.Tint);
     }
 
     [Fact]
@@ -211,7 +197,7 @@ public class SupplierOrderTests(ApiFactory api) : IClassFixture<ApiFactory>
         await _steps.ExecuteAsync(
             $"INSERT INTO exchange_rates (currency, rate_per_usd, effective_from, created_at) VALUES ('LBP', 89500, '{day:yyyy-MM-dd}', UTC_TIMESTAMP())");
 
-        var order = await CreateAsync(site.Id, rami.AccessToken, new { currency = "LBP", orderDate = day.ToString("yyyy-MM-dd") });
+        var order = await CreateAsync(site.Id, rami.AccessToken, new { supplierName = "Hamzeh", currency = "LBP", orderDate = day.ToString("yyyy-MM-dd") });
         var saved = await SaveAsync(order, order.Content with { Rows = [new SupplierOrderRow { Quantity = 10, UnitPrice = 8_950_000.4m }] }, rami.AccessToken);
         saved.Content.Rows.Single().Amount.ShouldBe(89_500_004m);
         saved.Totals.ShouldSatisfyAllConditions(

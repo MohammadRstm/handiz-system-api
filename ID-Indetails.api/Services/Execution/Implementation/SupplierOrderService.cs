@@ -55,7 +55,7 @@ public sealed class SupplierOrderService(
             new SupplierOrderSearch(onlyOf, query.ProjectId, query.Search?.Trim(), query.Page, query.PageSize), cancellationToken);
         var lastEdited = await orders.LastEditedAsync(items.Select(i => i.Order.ProjectId).Distinct().ToList(), onlyOf, cancellationToken);
         var summaries = items.Select(v => new SupplierOrderSummaryResponse(
-            v.Order.Id, v.Order.Number, v.Order.Currency, v.Order.OrderDate, v.Order.Total, ToResponse(v.Project),
+            v.Order.Id, v.Order.Number, v.Order.SupplierName, v.Order.Currency, v.Order.OrderDate, v.Order.Total, ToResponse(v.Project),
             new PersonRefResponse(v.Order.CreatedById, v.CreatedByName), v.Order.CreatedAt, v.Order.UpdatedAt,
             lastEdited.Contains(v.Order.Id), CanEdit(actor, v))).ToList();
         return new PagedResponse<SupplierOrderSummaryResponse>(summaries, query.Page, query.PageSize, total);
@@ -73,7 +73,7 @@ public sealed class SupplierOrderService(
         await OpenProjectAsync(actor, projectId, cancellationToken);
         var currency = request.Currency ?? SupplierOrderRules.Usd;
         var content = SupplierOrderRules.DefaultContent();
-        var id = await AddAsync(actor, projectId, currency, request.OrderDate ?? clock.CompanyToday, content, cancellationToken);
+        var id = await AddAsync(actor, projectId, Clean(request.SupplierName), currency, request.OrderDate ?? clock.CompanyToday, content, cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
 
@@ -89,7 +89,7 @@ public sealed class SupplierOrderService(
         }
 
         var content = Normalise(request.Content, request.Currency);
-        order.SupplierName = request.SupplierName?.Trim() ?? string.Empty;
+        order.SupplierName = Clean(request.SupplierName);
         order.Currency = request.Currency;
         order.OrderDate = request.OrderDate;
         order.Content = JsonSerializer.Serialize(content, Json);
@@ -104,8 +104,8 @@ public sealed class SupplierOrderService(
         var actor = (await ActorAsync(cancellationToken)).Require(PermissionCodes.SupplierOrderCreate);
         var view = await ReachableAsync(actor, id, cancellationToken);
         await OpenProjectAsync(actor, view.Order.ProjectId, cancellationToken);
-        var copy = await AddAsync(actor, view.Order.ProjectId, view.Order.Currency, clock.CompanyToday,
-            Read(view.Order.Content), cancellationToken, view.Order.SupplierName);
+        var copy = await AddAsync(actor, view.Order.ProjectId, view.Order.SupplierName, view.Order.Currency, clock.CompanyToday,
+            Read(view.Order.Content), cancellationToken);
         return await GetAsync(copy, cancellationToken);
     }
 
@@ -136,8 +136,7 @@ public sealed class SupplierOrderService(
 
     /// <summary>Numbers and saves a new order; the number is taken under a lock, so it is never handed out twice.</summary>
     private async Task<long> AddAsync(
-        UserAccess actor, long projectId, string currency, DateOnly date, SupplierOrderContent content, CancellationToken cancellationToken,
-        string supplier = "")
+        UserAccess actor, long projectId, string supplier, string currency, DateOnly date, SupplierOrderContent content, CancellationToken cancellationToken)
     {
         content = Normalise(content, currency);
         var now = clock.UtcNow;
@@ -195,7 +194,7 @@ public sealed class SupplierOrderService(
         var rate = await exchangeRates.GetInForceAsync(SupplierOrderRules.Lbp, order.OrderDate, cancellationToken);
         var (arabic, english) = AmountInWords.Write(totals.Total, order.Currency);
         return new SupplierOrderResponse(
-            order.Id, order.Number, order.Currency, order.OrderDate, content,
+            order.Id, order.Number, order.SupplierName, order.Currency, order.OrderDate, content,
             new SupplierOrderTotalsResponse(
                 totals.Rows, totals.ItemCount, totals.Sum, totals.Tax, totals.Discount, totals.Total,
                 SupplierOrderRules.OtherCurrency(order.Currency), SupplierOrderRules.Converted(totals.Total, order.Currency, rate?.RatePerUsd),
@@ -205,8 +204,7 @@ public sealed class SupplierOrderService(
             new PersonRefResponse(order.CreatedById, view.CreatedByName),
             order.CreatedAt,
             order.UpdatedAt,
-            CanEdit(actor, view),
-            string.IsNullOrWhiteSpace(order.SupplierName) ? null : order.SupplierName);
+            CanEdit(actor, view));
     }
 
     /// <summary>
@@ -218,7 +216,7 @@ public sealed class SupplierOrderService(
         var normal = new SupplierOrderContent
         {
             Fields = (content.Fields ?? []).Select(f => f with { LabelAr = Trim(f.LabelAr), LabelEn = Trim(f.LabelEn), Value = Trim(f.Value) }).ToList(),
-            Columns = (content.Columns ?? []).Select(c => c with { LabelAr = Trim(c.LabelAr), LabelEn = Trim(c.LabelEn), Width = Math.Round(c.Width, 2) }).ToList(),
+            Columns = (content.Columns ?? []).Select(c => c with { LabelAr = Trim(c.LabelAr), LabelEn = Trim(c.LabelEn) }).ToList(),
             Rows = (content.Rows ?? []).Select(r => r with
             {
                 Amount = SupplierOrderRules.RowAmount(r, currency),
@@ -257,7 +255,9 @@ public sealed class SupplierOrderService(
         => project.Status is ProjectStatus.Active or ProjectStatus.Hold && !project.RevenueLocked;
 
     private static SupplierOrderProjectResponse ToResponse(SupplierOrderProjectRow p)
-        => new(p.Id, p.Title, ProjectCodeRules.Full(p.ProjectCode, p.BuildingCode), p.Location, p.Status, IsOpen(p), p.Icon, p.Tint, p.PhotoFileId);
+        => new(p.Id, p.Title, ProjectCodeRules.Full(p.ProjectCode, p.BuildingCode), p.Location, p.Status, IsOpen(p));
+
+    private static string Clean(string? text) => text?.Trim() ?? string.Empty;
 
     private static string? Trim(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 

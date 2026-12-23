@@ -45,15 +45,11 @@ public sealed class SupplierOrderRepository(IdIndetailsDbContext db) : ISupplier
 
     public async Task<IReadOnlySet<long>> LastEditedAsync(IReadOnlyCollection<long> projectIds, long? createdById, CancellationToken cancellationToken = default)
     {
-        var orders = await Live()
-            .Where(o => projectIds.Contains(o.ProjectId) && (createdById == null || o.CreatedById == createdById))
-            .Select(o => new { o.Id, o.ProjectId, o.CreatedAt, o.UpdatedAt })
+        var edited = await Live()
+            .Where(o => projectIds.Contains(o.ProjectId) && o.UpdatedAt > o.CreatedAt && (createdById == null || o.CreatedById == createdById))
+            .Select(o => new { o.Id, o.ProjectId, o.UpdatedAt })
             .ToListAsync(cancellationToken);
-        return orders.GroupBy(o => o.ProjectId)
-            .Where(g => g.Count() > 1)
-            .Select(g => g.Where(o => o.UpdatedAt > o.CreatedAt).MaxBy(o => o.UpdatedAt)?.Id)
-            .OfType<long>()
-            .ToHashSet();
+        return edited.GroupBy(o => o.ProjectId).Select(g => g.MaxBy(o => o.UpdatedAt)!.Id).ToHashSet();
     }
 
     /// <summary>Ordered before the rows are made: a query can't sort by a record's constructor arguments.</summary>
@@ -61,7 +57,7 @@ public sealed class SupplierOrderRepository(IdIndetailsDbContext db) : ISupplier
         => await db.Projects.AsNoTracking()
             .Where(p => p.DomainCode == DomainCodes.Execution)
             .OrderByDescending(p => p.Id)
-            .Select(p => new SupplierOrderProjectRow(p.Id, p.Title, p.ProjectCode, p.BuildingCode, p.Location, p.Status, p.RevenueLockedAt != null, p.Icon, p.Tint, p.PhotoFileId))
+            .Select(p => new SupplierOrderProjectRow(p.Id, p.Title, p.ProjectCode, p.BuildingCode, p.Location, p.Status, p.RevenueLockedAt != null))
             .ToListAsync(cancellationToken);
 
     public async Task<int> NextSequenceAsync(int year, CancellationToken cancellationToken = default)
@@ -99,7 +95,7 @@ public sealed class SupplierOrderRepository(IdIndetailsDbContext db) : ISupplier
                     UpdatedAt = o.UpdatedAt,
                 },
                 Project = new SupplierOrderProjectRow(o.Project.Id, o.Project.Title, o.Project.ProjectCode, o.Project.BuildingCode,
-                    o.Project.Location, o.Project.Status, o.Project.RevenueLockedAt != null, o.Project.Icon, o.Project.Tint, o.Project.PhotoFileId),
+                    o.Project.Location, o.Project.Status, o.Project.RevenueLockedAt != null),
                 o.CreatedBy.FirstName,
                 o.CreatedBy.LastName,
                 o.CreatedBy.Email,

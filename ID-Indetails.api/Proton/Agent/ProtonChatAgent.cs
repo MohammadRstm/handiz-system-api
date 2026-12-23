@@ -752,9 +752,14 @@ public sealed class ProtonChatAgent(
             Today: {today.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)} (company time zone).
             Time now: {clock.ToCompanyTime(clock.UtcNow).ToString("HH:mm", CultureInfo.InvariantCulture)} (company time).
             The company works in: {options.Value.Forecast.Country}. Web search: {(options.Value.Web.Enabled ? "available" : "switched off")}.
-            Asking: {(name.Length > 0 ? name : "a user")}, {access.Role.Replace('_', ' ')}, who can see: {string.Join(", ", access.VisibleDomains)}.
+            Asking: {(name.Length > 0 ? name : "a user")}, {access.Role.Replace('_', ' ')}, who can see: {string.Join(", ", access.VisibleDomains.Except(options.Value.HiddenDomains))}.
             Conversation focus: {conversation.Focus.Describe()}.
             """;
+        if (ProtonHiddenDomains.Note(options.Value.HiddenDomains) is { } hidden)
+        {
+            note += $"\n{hidden}";
+        }
+
         if (notes.Company is { Length: > 0 } company)
         {
             note += $"\nCompany: {company}.";

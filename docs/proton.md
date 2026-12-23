@@ -408,6 +408,12 @@ Proton has no browser, DOM, script or screenshot control. Design and decisions:
 | `refresh_page` | Reloads the current page's data | — |
 | `show_spot` | Scrolls to a named part of the page the user is on and lights it up (`spot`, optionally one `row_id` in a list), without moving them (22 Dec 2026, below) | Only on that part's page, record and tab, as the page context says; the part's page endpoint, its business and its own permission, as `open_page` and `open_record` check them |
 
+**A business the app doesn't show** (`HiddenDomains`, 23 Dec 2026): the demo hides Execution in its client, so its
+Proton is told with each question that Execution isn't available there, says so when asked for it, and leaves it out of
+what it says the person can see. Whatever tool would open a page, record or form of it is refused in the toolbox, with
+the words to pass on, and the briefing and the offers leave it out. This hides, it doesn't guard: the endpoints and the
+person's permissions are as they were, and company-wide totals still count it.
+
 ### Opening everything (16 December 2026)
 
 A live test showed Proton refusing "open the campaign X" and "open the post Y". It had no target for one campaign or
@@ -1705,6 +1711,7 @@ one question per campaign, in the background, as the person who started the run:
 | `MaxQuestionsPerConversation`, `ConversationIdleMinutes` | 20, 30 | a conversation at the question limit rolls over |
 | `MonthlyBudgetUsd`, `MonthlyQuestionsPerUser` | 50, 300 | |
 | `DeferToolsAbove` | 55 | past this many tools for a person, all but the core set (`ProtonToolSearch.Core`: find, the overviews, moving around, options, the invoice and payment lists with `add_up`, `calculate`, `get_project_financial_summary` and `forecast_company_cash`) are sent with `defer_loading` and found through the provider's BM25 tool search. The list is the same on every call of a conversation, so it stays cached |
+| `HiddenDomains` | none | domain codes of the businesses the app doesn't show ([Navigation](#navigation-stage-4)); `execution` on the demo |
 | `MaxHeavyToolCallsPerQuestion` | 4 | analyses that load every project's money; the next one is refused |
 | `MemoryFile:Enabled`, `MemoryFile:RootPath` | `true`, empty | the [memory file](#the-memory-file-14-december-2026) Proton keeps for people with `proton_memory:use`; an empty path is a `proton-memory` folder inside `FileStorage:RootPath` |
 | `MaxConversationInputTokens` | 80000 | a conversation past it rolls over |

@@ -120,6 +120,12 @@ public sealed class ProtonOptions
     public ProtonOfferOptions Offers { get; init; } = new();
 
     public ProtonFollowUpOptions FollowUps { get; init; } = new();
+
+    /// <summary>
+    /// The businesses the app doesn't show here (domain codes; none by default). Proton says they aren't available here
+    /// and opens nothing of theirs. The demo hides Execution, as its client does (docs/demo.md).
+    /// </summary>
+    public string[] HiddenDomains { get; init; } = [];
 }
 
 /// <summary>

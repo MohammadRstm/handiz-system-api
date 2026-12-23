@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Expenses;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Expenses.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -169,6 +170,10 @@ public sealed class ProposeExpenseCategoryTool(IExpenseCategoryService categorie
         return list.FirstOrDefault(c => string.Equals(c.Code, wanted, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Name, wanted, StringComparison.OrdinalIgnoreCase))
             ?? throw new ProtonToolInputException($"There is no expense category called {wanted}. They are: {string.Join(", ", list.Select(c => c.Name))}.");
     }
+
+    // the business's Finance settings, which list its expense categories
+    protected override ProtonResultPlace PlaceOf(ExpenseCategoryArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InSettings(ProtonSettingsSection.Finance, args.Domain);
 
     protected override object? RequestOf(ExpenseCategoryArgs args) => (object?)args.Add ?? (object?)args.Rename ?? args.Order;
 

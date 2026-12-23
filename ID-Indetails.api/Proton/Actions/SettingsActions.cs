@@ -9,6 +9,7 @@ using ID_Indetails.api.DTO.Response.Settings;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
 using ID_Indetails.api.Services.Settings.Abstraction;
@@ -98,6 +99,10 @@ public sealed class ProposeCompanySettingsTool(ICompanySettingsService settings,
                 Reach: reach),
             null);
     }
+
+    // the company settings page, where the company's name, week start and format sit
+    protected override ProtonResultPlace PlaceOf(CompanySettingsArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.CompanySettings);
 
     protected override object RequestOf(CompanySettingsArgs args) => args.Request;
 
@@ -221,6 +226,10 @@ public sealed class ProposeDomainSettingsTool(IDomainSettingsService settings, I
                 Reach: await SettingsText.ReachAsync(employees, domain, cancellationToken)),
             null);
     }
+
+    // the settings section of the business that holds what changed
+    protected override ProtonResultPlace PlaceOf(DomainSettingsArgs args, ProtonActionDone done)
+        => CompanyPlaces.DomainSettingsAt(args);
 
     protected override object RequestOf(DomainSettingsArgs args) => args.Request;
 

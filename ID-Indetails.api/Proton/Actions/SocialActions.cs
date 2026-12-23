@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Response.Social;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Social.Abstraction;
 
@@ -277,6 +278,10 @@ public sealed class ProposeSocialPostTool(ISocialPostService posts, SocialDrafts
             null);
     }
 
+    // the posts page, where the new or changed draft shows
+    protected override ProtonResultPlace PlaceOf(SocialPostArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InList(ProtonPage.SocialPosts, ProtonSpot.PostsList, done);
+
     protected override object RequestOf(SocialPostArgs args) => SocialDrafts.Known(args.Draft, args.CampaignId);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(SocialPostArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -376,6 +381,10 @@ public sealed class ProposeSocialCampaignTool(ISocialCampaignService campaigns, 
             null);
     }
 
+    // the campaigns page, where the new campaign is
+    protected override ProtonResultPlace PlaceOf(SocialCampaignArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InList(ProtonPage.SocialCampaigns, ProtonSpot.CampaignsList, done);
+
     protected override object RequestOf(SocialCampaignArgs args) => args.Campaign;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(SocialCampaignArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -459,6 +468,10 @@ public sealed class ProposeSocialSubmitTool(ISocialPostService posts, SocialDraf
                 Area: DomainCodes.Social, Reach: "Tells everyone who publishes."),
             null);
     }
+
+    // the posts page, where the post now waits for approval
+    protected override ProtonResultPlace PlaceOf(SocialSubmitArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InList(ProtonPage.SocialPosts, ProtonSpot.PostsList, done);
 
     protected override object RequestOf(SocialSubmitArgs args) => args.Request;
 

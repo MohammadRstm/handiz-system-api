@@ -55,6 +55,14 @@ public sealed class RequirementService(
             project.ProgressPct);
     }
 
+    public async Task<RequirementOnProject> GetAsync(long requirementId, CancellationToken cancellationToken = default)
+    {
+        var projectId = await requirements.ProjectOfAsync(requirementId, cancellationToken) ?? throw new NotFoundException("Requirement not found.");
+        var requirement = (await ListAsync(projectId, cancellationToken)).Items.FirstOrDefault(r => r.Id == requirementId)
+            ?? throw new NotFoundException("Requirement not found.");
+        return new RequirementOnProject(projectId, requirement);
+    }
+
     public async Task<MyRequirementsResponse> ListMineAsync(CancellationToken cancellationToken = default)
     {
         var actor = await ActorAsync(cancellationToken);

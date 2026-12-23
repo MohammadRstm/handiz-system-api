@@ -163,10 +163,43 @@ public class SelfServiceTests(ApiFactory api) : IClassFixture<ApiFactory>
             d => d.ExpectedMinutes.ShouldBe(420),
             d => d.WorkedMinutes.ShouldBe(120),
             d => d.BreakMinutes.ShouldBe(0),
-            d => d.ShortMinutes.ShouldBe(300));
+            d => d.ShortMinutes.ShouldBe(300),
+            // the hour past the full Monday's 7
+            d => d.MadeUpMinutes.ShouldBe(60),
+            d => d.MissingMinutes.ShouldBe(240));
         june.Days[1].ShouldSatisfyAllConditions(d => d.Date.ShouldBe(new DateOnly(2026, 6, 4)), d => d.WorkedMinutes.ShouldBe(0), d => d.ShortMinutes.ShouldBe(420));
 
         await (await Client.GetAsync("/api/me/short-days?month=2099-01", me.AccessToken)).ShouldFailWithAsync(400, ErrorCodes.SalaryMonthInFuture);
+    }
+
+    [Fact]
+    public async Task Short_days_say_what_overtime_made_up_and_which_entries_did()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var project = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var me = await JuneMonthAsync(superAdmin, project.Id, 1760m);
+        // Wednesday 3 June: 2 of its 7 hours; Saturday 6 June, a day off: 5 hours
+        await AddWorkAsync(me, project.Id, new DateTime(2026, 6, 3, 6, 0, 0, DateTimeKind.Utc), minutes: 120);
+        await AddWorkAsync(me, project.Id, new DateTime(2026, 6, 6, 6, 0, 0, DateTimeKind.Utc), minutes: 300);
+
+        var june = await OkAsync<MyShortDaysResponse>(Client.GetAsync("/api/me/short-days?month=2026-06", me.AccessToken));
+
+        // Monday's hour and 4 of Saturday's make up Wednesday; Saturday's last hour goes to Thursday
+        june.Days[0].ShouldSatisfyAllConditions(
+            d => d.Date.ShouldBe(new DateOnly(2026, 6, 3)),
+            d => d.MadeUpMinutes.ShouldBe(300),
+            d => d.MissingMinutes.ShouldBe(0),
+            d => d.MadeUpBy.Select(e => (e.StartedAt.Day, e.Minutes)).ShouldBe([(1, 60), (6, 240)]),
+            d => d.MadeUpBy.ShouldAllBe(e => e.WorkEntryId > 0 && e.Description == "Drawings"));
+        june.Days[1].ShouldSatisfyAllConditions(
+            d => d.Date.ShouldBe(new DateOnly(2026, 6, 4)),
+            d => d.MadeUpMinutes.ShouldBe(60),
+            d => d.MissingMinutes.ShouldBe(360));
+        june.Days[2].MadeUpBy.ShouldBeEmpty();
+        june.ShouldSatisfyAllConditions(
+            j => j.MadeUpDays.ShouldBe(1),
+            j => j.MissingDays.ShouldBe(j.Days.Count - 1),
+            j => j.MissingMinutes.ShouldBe(j.Days.Sum(d => d.MissingMinutes)));
     }
 
     [Fact]

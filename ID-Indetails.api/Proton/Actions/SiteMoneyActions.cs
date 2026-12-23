@@ -13,6 +13,7 @@ using ID_Indetails.api.DTO.Response.SiteExpenses;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Expenses.Abstraction;
@@ -58,6 +59,10 @@ public sealed class ProposeAddExpenseTool(
     public override string Description =>
         "Propose recording a cost spent on a Design project (a contractor, software, travel…) with the amount the user gave. " +
         "The user checks the amount on the card before confirming. An Execution site's costs are site expenses, not this.";
+
+    // the project's financials, where the expense now shows
+    protected override ProtonResultPlace PlaceOf(ExpenseArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Financials);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -123,6 +128,10 @@ public sealed class ProposeDeleteExpenseTool(IExpenseService expenses) : ProtonA
     public override string Name => "propose_delete_expense";
 
     public override string Description => "Propose deleting an expense recorded on a project by mistake. It can't be undone; the user checks the amount on the card.";
+
+    // the project's financials, where the expense was
+    protected override ProtonResultPlace PlaceOf(ExpenseArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Financials);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -245,6 +254,10 @@ public sealed class ProposeAddSiteExpensesTool(
         "Propose recording the costs of an Execution site: materials bought, a contractor, equipment or fees, each with its quantity " +
         "and unit cost, or a total, in USD or LBP, optionally filed under an account label. The user checks the total cost on the card before confirming.";
 
+    // the site's expenses part
+    protected override ProtonResultPlace PlaceOf(SiteExpenseArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Financials, ProtonProjectPart.Expenses);
+
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
     public override string? OnlyInDomain => DomainCodes.Execution;
@@ -329,6 +342,10 @@ public sealed class ProposeSiteExpenseStepTool(
 
     public override string Description =>
         "Propose correcting a site expense's details, cost, currency or account label, or deleting it. Nothing changes until the user confirms the card.";
+
+    // the site's expenses part, where the expense changed or went
+    protected override ProtonResultPlace PlaceOf(SiteExpenseArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Financials, ProtonProjectPart.Expenses);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -583,6 +600,10 @@ public sealed class ProposeSubmitLabourWeekTool(IProjectService projects, ILabou
         "whose Saturday has come, the whole week as one sum with no crew. It replaces what was reported for that week. " +
         "The user checks the week's total on the card before confirming.";
 
+    // the site's ground labour part
+    protected override ProtonResultPlace PlaceOf(LabourArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Financials, ProtonProjectPart.Labour);
+
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
     public override string? OnlyInDomain => DomainCodes.Execution;
@@ -652,6 +673,10 @@ public sealed class ProposeLabourDefaultsTool(IProjectService projects, ILabourS
 
     public override string Description =>
         "Propose the usual crew size and day rate a site's new labour weeks start from, from today. Nothing changes until the user confirms the card.";
+
+    // the site's ground labour part, where the usual crew is
+    protected override ProtonResultPlace PlaceOf(LabourArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Financials, ProtonProjectPart.Labour);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

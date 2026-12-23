@@ -17,6 +17,21 @@ public enum ProtonUiCommandType
     SetPreference,
     /// <summary>Fetch the current page's data again.</summary>
     Refresh,
+    /// <summary>Open one record of a kind that has no command of its own (a post, a campaign, a meeting): <c>Kind</c>, <c>Id</c>, <c>ParentId</c>.</summary>
+    OpenRecord,
+    /// <summary>Scroll to a part of the page the person is on (<c>Spot</c>, and <c>Row</c> for one row of it), without moving them.</summary>
+    ShowSpot,
+}
+
+/// <summary>A switch a page or window opens with, when the target takes it.</summary>
+public enum ProtonOpenOption
+{
+    /// <summary>log_work: the overtime window, after the working day.</summary>
+    Overtime,
+    /// <summary>to_pocket: with the site's round-off filled in.</summary>
+    RoundOff,
+    /// <summary>financials on its billing tab: only the overdue invoices.</summary>
+    Overdue,
 }
 
 /// <summary>
@@ -108,6 +123,18 @@ public enum ProtonPage
     TalentStaff,
     /// <summary>The company area: what Higgsfield spends making media for social posts, and its monthly cap.</summary>
     HiggsfieldBudget,
+    /// <summary>The Social media area's staff.</summary>
+    SocialStaff,
+    /// <summary>The Social media area's settings page.</summary>
+    SocialSettings,
+    /// <summary>A Design employee's start page: this week, today, overtime.</summary>
+    LogHours,
+    /// <summary>The requirements assigned to a Design employee, across projects.</summary>
+    Requirements,
+    /// <summary>A BOQ author's own list of sites.</summary>
+    BoqSites,
+    /// <summary>What Proton keeps track of for the person: promises, waits, reminders, set changes.</summary>
+    ProtonFollowUps,
 }
 
 /// <summary>
@@ -196,6 +223,64 @@ public enum ProtonSurface
     SupervisionTaken,
     /// <summary>The user's own permissions, each explained.</summary>
     MyAccess,
+
+    // Added 16 December 2026 ("Proton opens everything"); described in each area's catalog (Proton/Ui/Targets).
+    // Everywhere
+    EditMyProfile,
+    NewChatGroup,
+    AllChatGroups,
+    ManageChatGroup,
+    RenameProjectFile,
+    // Design
+    RequestTimeOff,
+    DepartmentShares,
+    DepartmentsHistory,
+    PlanHours,
+    DepartmentCost,
+    ProjectContributor,
+    BoaEntry,
+    // Execution
+    NewSiteExpense,
+    LabourWeek,
+    SiteStaff,
+    NewBoqDraft,
+    NewClientBoq,
+    NewSiteVo,
+    SendBoq,
+    // the company area and billing
+    EditInvoice,
+    AddSupportStaff,
+    RecordStaffTimeOff,
+    GiveSalaryAdvance,
+    AddCompanyOneOffExpense,
+    // Website
+    NewWebsiteService,
+    NewWebsiteLocation,
+    NewWebsiteSocialLink,
+    // Social media
+    NewSocialCampaign,
+    EditSocialCampaign,
+    PlanSocialPosts,
+    BoostSocialPost,
+    SocialAdCaps,
+    SocialTaggedLinks,
+    SocialConsentLetter,
+    BringWebsitePictures,
+    AddProjectPictures,
+    MakeSocialMedia,
+    InviteSocialStaff,
+    // Talent
+    NewTalentJob,
+    EditTalentJob,
+    /// <summary>An applicant's CV in its own window; the application is its record.</summary>
+    TalentCv,
+    AddTalentApplicant,
+    InviteTalentStaff,
+    // Lead Search
+    StartLeadSearch,
+    LeadDeeperLook,
+    EditLeadProfile,
+    NewLeadSearchObjective,
 }
 
 public enum ProtonSettingsSection
@@ -345,6 +430,8 @@ public enum ProtonPageTab
     Paid,
     /// <summary>Pocket money: every move in and out.</summary>
     Transactions,
+    /// <summary>Salaries: the salary advances asked for and given.</summary>
+    Advances,
 }
 
 /// <summary>
@@ -363,6 +450,11 @@ public enum ProtonPageTab
 /// <param name="Year">The company reports and calendar: the year they open on (with <paramref name="Month"/>, that month).</param>
 /// <param name="Day">The company calendar: the day it opens on; the new social media post: the day it starts on.</param>
 /// <param name="HelpTopic">Help: the topic it lists.</param>
+/// <param name="Kind">open_record: the kind of record <paramref name="Id"/> is.</param>
+/// <param name="ParentId">open_record: the record it lives in (an invoice's project, a work entry's person); my_work and requirements: the project they show.</param>
+/// <param name="Option">A switch the page or window opens with (the overtime window, the round-off, overdue invoices only).</param>
+/// <param name="Spot">The part of the page to scroll to once it is shown (show_spot: on the page the person is on).</param>
+/// <param name="Row">With a spot that is a list: the one row to point at in it.</param>
 public sealed record ProtonUiCommand(
     ProtonUiCommandType Type,
     string Label,
@@ -383,8 +475,17 @@ public sealed record ProtonUiCommand(
     int? Year = null,
     int? Month = null,
     DateOnly? Day = null,
-    ProtonHelpTopic? HelpTopic = null)
+    ProtonHelpTopic? HelpTopic = null,
+    ProtonRefType? Kind = null,
+    long? ParentId = null,
+    ProtonOpenOption? Option = null,
+    ProtonSpot? Spot = null,
+    ProtonRow? Row = null)
 {
+    /// <summary>
+    /// How a record opens when its reader names nothing else: the first kinds by their own commands, every other kind
+    /// by open_record, which the app maps to its own route.
+    /// </summary>
     public static ProtonUiCommand Open(ProtonRef record, ProtonProjectSection? section = null, ProtonProjectPart? part = null) => record.Type switch
     {
         ProtonRefType.Project => new(ProtonUiCommandType.OpenProject, record.Name, record.Id, record.Domain,
@@ -395,15 +496,24 @@ public sealed record ProtonUiCommand(
         // a website project opens in its own form, on the Website's projects page
         ProtonRefType.WebsiteProject => new(ProtonUiCommandType.OpenSurface, record.Name, record.Id, record.Domain, Surface: ProtonSurface.EditWebsiteProject),
         // a team has no page of its own: its chat opens through open_surface
-        _ => new(ProtonUiCommandType.OpenSurface, record.Name, record.Id, record.Domain, Surface: ProtonSurface.MessageTeam),
+        ProtonRefType.Team => new(ProtonUiCommandType.OpenSurface, record.Name, record.Id, record.Domain, Surface: ProtonSurface.MessageTeam),
+        _ => new(ProtonUiCommandType.OpenRecord, record.Name, record.Id, record.Domain, Kind: record.Type, ParentId: record.ParentId),
     };
 
     public static ProtonUiCommand Refresh { get; } = new(ProtonUiCommandType.Refresh, "this page");
 
     /// <summary>Takes the person to another page (opening a surface does too: it lives on its own page).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Navigates => Type is not (ProtonUiCommandType.Refresh or ProtonUiCommandType.SetPreference or ProtonUiCommandType.FillForm);
+    public bool Navigates => Type is not (ProtonUiCommandType.Refresh or ProtonUiCommandType.SetPreference or ProtonUiCommandType.FillForm or ProtonUiCommandType.ShowSpot);
 }
+
+/// <summary>
+/// One row of a list a spot shows (22 December 2026): the record it is (its kind and id, which the app marks the row
+/// with) and what opens that record instead when the row isn't on the page (on another page of the list, filtered
+/// out). Built from a record the user's own read returned, never from the model's words.
+/// </summary>
+/// <param name="Opens">The record's own command, as open_record would send it.</param>
+public sealed record ProtonRow(ProtonRefType Kind, long Id, ProtonUiCommand Opens);
 
 /// <summary>An option the user can pick instead of typing; built from a record a tool returned, never from the model's words.</summary>
 /// <param name="Detail">What tells it apart: kind and business ("Project · Design").</param>
@@ -455,8 +565,9 @@ public static class ProtonUiRules
 
     /// <summary>
     /// What a reply asks the app to do, in the order the app runs it: one place to go (the last asked for, so a later
-    /// "open X" replaces an earlier one; a surface brings its own page, so it wins over a plain page), then one fill
-    /// (the last), then the preferences asked for (the last of each kind). A refresh only when nothing else moves the page.
+    /// "open X" replaces an earlier one; a surface brings its own page, so it wins over a plain page), or when nothing
+    /// moves the page, one part of it to scroll to (the last); then one fill (the last), then the preferences asked for
+    /// (the last of each kind). A refresh only when nothing else moves the page.
     /// </summary>
     public static IReadOnlyList<ProtonUiCommand> Pick(IEnumerable<ProtonUiCommand> commands)
     {
@@ -465,6 +576,10 @@ public static class ProtonUiRules
         if ((all.LastOrDefault(c => c.Type == ProtonUiCommandType.OpenSurface) ?? all.LastOrDefault(c => c.Navigates)) is { } go)
         {
             sequence.Add(go);
+        }
+        else if (all.LastOrDefault(c => c.Type == ProtonUiCommandType.ShowSpot) is { } spot)
+        {
+            sequence.Add(spot);
         }
 
         if (all.LastOrDefault(c => c.Type == ProtonUiCommandType.FillForm) is { } fill)

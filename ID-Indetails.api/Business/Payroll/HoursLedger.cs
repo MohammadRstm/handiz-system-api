@@ -128,7 +128,7 @@ public static class HoursLedger
     /// yesterday while it runs) whose normal work is under what they require. Each is short as the ledger counts it:
     /// once the break counts, a day with work has its break counted with it (taken, or paid by the company on a short
     /// day), so it is short of its required hours; a day with nothing logged is short its whole span. Excused days,
-    /// whole-day holidays and a whole-month excuse leave none; overtime on other days doesn't fill a day (the ledger's balance does).
+    /// whole-day holidays and a whole-month excuse leave none. Overtime doesn't fill a day here: <see cref="MadeUpDays"/> says which days it made up.
     /// </summary>
     public static IReadOnlyList<ShortDay> ShortDays(
         DateOnly month,

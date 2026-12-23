@@ -58,7 +58,8 @@ public sealed class SalaryService(
                 rows.Count(r => r.ShortMinutes > 0),
                 rows.Sum(r => r.OvertimePaidMinutes),
                 rows.Sum(r => r.ShortMinutes ?? 0),
-                rows.Any(r => r.ExpectedMinutes is not null) ? rows.Sum(r => r.ExpectedMinutes ?? 0) : null),
+                rows.Any(r => r.ExpectedMinutes is not null) ? rows.Sum(r => r.ExpectedMinutes ?? 0) : null,
+                rows.Any(r => r.ExpectedFullMonthMinutes is not null) ? rows.Sum(r => r.ExpectedFullMonthMinutes ?? 0) : null),
             withoutPay.Select(u => new PersonWithoutPayResponse(u.Id, NameOf(u), u.RoleCode, u.DomainCode)).ToList(),
             await advanceService.SummaryAsync(cancellationToken));
     }
@@ -368,6 +369,7 @@ public sealed class SalaryService(
             // any month they held that role
             TracksHours = c.Input.LedgerApplies,
             ExpectedMinutes = r.Ledger?.Expected,
+            ExpectedFullMonthMinutes = r.Ledger is null ? null : MyTime.ExpectedFullMonth(c.Input.Month, c.Input.JoinedOn, c.Input.Calendar),
             NormalMinutes = r.NormalMinutes,
             MadeUpMinutes = r.MadeUpMinutes,
             OvertimeMinutes = r.OvertimeMinutes - r.MadeUpMinutes,

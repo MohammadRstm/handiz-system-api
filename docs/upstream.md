@@ -28,6 +28,10 @@ ID-Indetails-client. Only changes made since the last merge come in.
   where they meet: keep both sides' entities. CI's "migrations apply" step checks the result.
 - **The workflows and image names** here are the Handiz system's own (`handiz-system-*` images, deploy to the demo
   only, no load tests or Dependabot). Keep them when ID changes the same files.
+- **Left out on purpose: supplier orders** (23 Dec 2026). ID's supplier orders came in with the merge and were taken
+  back out with `git revert -m 1` of ID's merges (API PRs 334, 336 and 337; client PRs 346, 347, 349 and 350), so later
+  merges don't bring them back. If ID changes them again, the merge may conflict there: keep them out, and never let
+  the `SupplierOrders` migration in.
 
 ## Sending a change to ID (Handiz → ID)
 

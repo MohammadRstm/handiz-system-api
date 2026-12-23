@@ -5,6 +5,7 @@ using ID_Indetails.api.DTO.Response.Reports;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Reports.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -82,6 +83,10 @@ public sealed class ProposeLoggingReminderTool(INotLoggingService notLogging) : 
                 Reach: $"Sends one notification to each of {fresh.Count} {(fresh.Count == 1 ? "person" : "people")}."),
             null);
     }
+
+    // the who-isn't-logging page, which shows who was reminded today
+    protected override ProtonResultPlace PlaceOf(LoggingReminderArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.NotLogging, DomainCodes.Design);
 
     protected override object? RequestOf(LoggingReminderArgs args) => null;
 

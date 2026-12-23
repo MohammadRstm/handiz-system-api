@@ -7,6 +7,7 @@ using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Memory;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 
 namespace ID_Indetails.api.Proton.Actions;
 
@@ -98,6 +99,10 @@ public sealed class ProposeCompanyFactTool(ProtonCompanyFactsService facts) : Pr
             null);
     }
 
+    // the company settings page, which lists the company's facts
+    protected override ProtonResultPlace PlaceOf(CompanyFactArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.CompanySettings);
+
     protected override object RequestOf(CompanyFactArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(CompanyFactArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -150,6 +155,10 @@ public sealed class ProposeForgetCompanyFactTool(ProtonCompanyFactsService facts
                 "Proton no longer tells it to anyone. It can be saved again.", Area: "company"),
             null);
     }
+
+    // the company settings page, which lists the company's facts
+    protected override ProtonResultPlace PlaceOf(ForgetCompanyFactArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.CompanySettings);
 
     protected override object? RequestOf(ForgetCompanyFactArgs args) => null;
 

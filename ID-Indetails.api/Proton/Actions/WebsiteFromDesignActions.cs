@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Files.Abstraction;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
@@ -148,6 +149,8 @@ public sealed class ProposeWebsiteFromDesignTool(
     }
 
     protected override object? RequestOf(WebsiteFromDesignArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(WebsiteFromDesignArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteProjects);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteFromDesignArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

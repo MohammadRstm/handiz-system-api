@@ -221,10 +221,11 @@ So a Design salary's month is its project labour (every logged hour and the shar
 - time before the day's start or after its end;
 - time within hours beyond the day's required hours, taken from the latest work of the day.
 
-**The hours ledger** (`HoursLedger.cs`) applies to Design employees only, from the day they joined, and up to today while the month is in progress:
+**The hours ledger** (`HoursLedger.cs`) applies to Design employees only, from the day they joined, and up to yesterday while the month is in progress. The work counted against it stops there too (`SalaryCalculator.SoFar`, 21 December 2026), so a running month's in-hours, made-up and overtime figures cover the same days as its expected hours and today's work counts once today has ended; before, today's work counted against expected hours that stopped at yesterday, hiding a shortfall and the overtime that made it up:
 - *Expected* is the required hours of every working day; from 1 December 2026 their whole span, the break included, with the break taken added to what was worked, the company's part of a short day's break counted as excused, and excused minutes bringing their share of the break (3 of 7 hours, 26 minutes of an hour's break; `HoursLedger.BreakShareOf`) (`HoursLedger.Result.Breaks`, `BreaksCovered`).
+- Each salary row gives `expectedMinutes` (up to yesterday while the month runs) and `expectedFullMonthMinutes`, what the whole month's working days ask for from the day they joined (`MyTime.ExpectedFullMonth`); the summary sums both.
 - *Excused* minutes and days (paid or not) reduce what is owed; a whole-month excuse clears it. Days of granted time off count as excused days ([time-off.md](time-off.md)), and so do company holidays ([above](#company-holidays)).
-- Overtime first *makes up* any shortfall, taken from the month's overtime in date order; the rest is paid as overtime.
+- Overtime first *makes up* any shortfall, taken from the month's overtime in date order; the rest is paid as overtime. Which short days it covered, the oldest first, is only shown, never priced (`MadeUpDays.cs`, [me.md](me.md), "My short days").
 - A closed month still short is *flagged*; the month in progress is *behind*.
 
 **The overtime threshold** (decision 26, from 1 November 2026): a salary's overtime is paid only for the hours counted past the month's threshold.

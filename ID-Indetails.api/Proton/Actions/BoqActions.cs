@@ -83,6 +83,9 @@ public sealed class ProposeBoqTool(IProjectService projects, IBoqService boqs) :
         "An internal draft is its author's: only they submit it to the site's pricing managers and owner (who are told, and may " +
         "then change it), withdraw it, or keep what others changed.";
 
+    // the site's BOQs, where the BOQ now is
+    protected override ProtonResultPlace PlaceOf(BoqStepArgs args, ProtonActionDone done) => BoqText.Place(done);
+
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
     public override string? OnlyInDomain => DomainCodes.Execution;
@@ -422,6 +425,9 @@ public sealed class ProposeEditBoqTool(IProjectService projects, IBoqService boq
         "get_boq shows them), its title, a variation order's reason, or the adjustment of the whole BOQ. Give only what changes. Rates and " +
         "adjustments must be amounts the user gave. The card lists every line added, changed or removed and the new total.";
 
+    // the site's BOQs, where the BOQ now is
+    protected override ProtonResultPlace PlaceOf(EditBoqArgs args, ProtonActionDone done) => BoqText.Place(done);
+
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
     public override string? OnlyInDomain => DomainCodes.Execution;
@@ -541,6 +547,9 @@ public sealed class ProposeBoqAgreementTool(IProjectService projects, IBoqServic
         "Propose agreeing a client BOQ or variation order (it locks, and the agreed ones make the site's work price), withdrawing " +
         "an agreement (it returns to draft and leaves the price), or noting that a BOQ was sent by WhatsApp or by hand. The card shows the " +
         "work price, supervision, TVA and what the client pays before and after. The user checks the BOQ's total on the card to agree or withdraw.";
+
+    // the site's BOQs, where the BOQ now is
+    protected override ProtonResultPlace PlaceOf(BoqAgreementArgs args, ProtonActionDone done) => BoqText.Place(done);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -687,6 +696,9 @@ public sealed class ProposeSendBoqTool(IBoqService boqs, IDocumentService docume
         "Propose emailing a client BOQ or variation order to an address the user gave, with its PDF attached; the send is recorded on the " +
         "BOQ. It can't be recalled, and only goes to an address the user gave in this conversation. The user checks the address on the card to confirm. " +
         "Noting a send made by WhatsApp or by hand is propose_boq_agreement.";
+
+    // the site's BOQs, where the BOQ now is
+    protected override ProtonResultPlace PlaceOf(SendBoqArgs args, ProtonActionDone done) => BoqText.Place(done);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -1015,5 +1027,9 @@ internal static class BoqText
     }
 
     public static ProtonActionDone Done(string message, long boqId, ProtonRef project)
-        => new(message, "boq", boqId, [project], ProtonUiCommand.Open(project, ProtonProjectSection.Financials, ProtonProjectPart.Boqs));
+        => new(message, "boq", boqId, [project]);
+
+    /// <summary>The site's BOQs part, where the BOQ made, changed, agreed, sent or deleted shows.</summary>
+    public static ProtonResultPlace Place(ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Financials, ProtonProjectPart.Boqs);
 }

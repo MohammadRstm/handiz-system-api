@@ -59,6 +59,12 @@ public sealed class ProtonToolContext(
 
     public ProtonTurnOrigin Turn { get; set; } = ProtonTurnOrigin.Continue;
 
+    /// <summary>
+    /// The page the app says the user is on, if it said: where show_spot scrolls. Context only, never permission: the
+    /// spot is still checked against the user's own access.
+    /// </summary>
+    public DTO.Request.Proton.ProtonPageContext? Page { get; set; }
+
     /// <summary>The user asked in their own words, typed or said aloud: not a button, which text in the data could have steered.</summary>
     public bool OwnWords => Turn is ProtonTurnOrigin.Typed or ProtonTurnOrigin.Spoken;
 

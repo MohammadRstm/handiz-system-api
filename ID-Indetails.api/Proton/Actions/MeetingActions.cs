@@ -58,6 +58,8 @@ public sealed class ProposeScheduleMeetingTool(IProjectService projects, IMeetin
 
     protected override string? OpensLabel(MeetingArgs args, ProtonRef? target) => MeetingText.OpensLabel(target);
 
+    protected override ProtonResultPlace PlaceOf(MeetingArgs args, ProtonActionDone done) => MeetingText.PlaceOf(done);
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<MeetingsController>(nameof(MeetingsController.Create));
 
     protected override async Task<(MeetingArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
@@ -136,6 +138,8 @@ public sealed class ProposeUpdateMeetingTool(IProjectService projects, IMeetingS
     public override ProtonActionRisk Risk => ProtonActionRisk.Low;
 
     protected override string? OpensLabel(MeetingArgs args, ProtonRef? target) => MeetingText.OpensLabel(target);
+
+    protected override ProtonResultPlace PlaceOf(MeetingArgs args, ProtonActionDone done) => MeetingText.PlaceOf(done);
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<MeetingsController>(nameof(MeetingsController.Update));
 
@@ -278,6 +282,8 @@ public sealed class ProposeMeetingNotesTool(IProjectService projects, IMeetingSe
     public override ProtonActionRisk Risk => ProtonActionRisk.Low;
 
     protected override string? OpensLabel(MeetingNotesArgs args, ProtonRef? target) => MeetingText.OpensLabel(target);
+
+    protected override ProtonResultPlace PlaceOf(MeetingNotesArgs args, ProtonActionDone done) => MeetingText.PlaceOf(done);
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<MeetingsController>(nameof(MeetingsController.SaveNotes));
 
@@ -437,9 +443,12 @@ public sealed class ProposeCreateGeneralMeetingTool(IEmployeeService employees, 
     {
         var meeting = await meetings.CreateGeneralAsync(args.Request, cancellationToken);
         var when = MeetingText.When(clock, new SaveMeetingRequest { StartsAt = args.Request.StartsAt, EndsAt = args.Request.EndsAt });
-        // a general meeting has no page to open
         return new ProtonActionDone($"Set the meeting for {when}.", "meeting", meeting.Id, []);
     }
+
+    // the Meetings page of the business it was set in, where the new meeting now is
+    protected override ProtonResultPlace PlaceOf(GeneralMeetingArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.Meetings, args.Request.Domain);
 }
 
 /// <summary>Shared wording and lookups of the meeting actions.</summary>
@@ -525,9 +534,14 @@ internal static class MeetingText
             : access.VisibleBusinesses.FirstOrDefault() ?? throw new ProtonToolInputException("Say which business the meeting is in: design or execution.");
     }
 
+    /// <summary>A project's meetings tab; a general meeting, on no project, shows on the Meetings page.</summary>
+    public static ProtonResultPlace PlaceOf(ProtonActionDone done) => done.Refs.Count > 0
+        ? ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Meetings)
+        : ProtonResultPlace.OnPage(ProtonPage.Meetings);
+
     public static string? OpensLabel(ProtonRef? project) => project is null ? null : $"{project.Name}: meetings";
 
-    /// <summary>A meeting change done: a project's lives on its meetings tab; a general meeting has no page to open.</summary>
+    /// <summary>A meeting change done: a project's lives on its meetings tab; a general meeting is on no project.</summary>
     public static async Task<ProtonActionDone> DoneAsync(IProjectService projects, long? projectId, string message, long meetingId, CancellationToken cancellationToken)
     {
         if (projectId is null)
@@ -536,6 +550,6 @@ internal static class MeetingText
         }
 
         var project = ProjectText.Ref(await projects.GetAsync(projectId.Value, cancellationToken));
-        return new ProtonActionDone(message, "meeting", meetingId, [project], ProtonUiCommand.Open(project, ProtonProjectSection.Meetings));
+        return new ProtonActionDone(message, "meeting", meetingId, [project]);
     }
 }

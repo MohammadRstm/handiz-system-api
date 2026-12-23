@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Website;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Projects.Abstraction;
 using ID_Indetails.api.Services.Website.Abstraction;
 
@@ -195,6 +196,8 @@ public sealed class ProposeWebsiteProjectTool(IWebsiteProjectService projects, I
         return [new ProtonChange("Linked to", isNew ? null : was ?? "none", linked.Title)];
     }
 
+    protected override ProtonResultPlace PlaceOf(WebsiteProjectArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteProjects);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteProjectArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         if (args.Step == ProtonWebsiteStep.Add)
@@ -266,6 +269,8 @@ public sealed class ProposeUnderConstructionTool(IWebsiteContentService content)
     }
 
     protected override object RequestOf(WebsiteUnderConstructionRequest args) => args;
+
+    protected override ProtonResultPlace PlaceOf(WebsiteUnderConstructionRequest args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteSite);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteUnderConstructionRequest args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -350,6 +355,8 @@ public sealed class ProposeWebsiteServiceTool(IWebsiteContentService content) : 
     }
 
     protected override object? RequestOf(WebsiteServiceArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(WebsiteServiceArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteServices);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteServiceArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -491,6 +498,8 @@ public sealed class ProposeWebsiteLocationTool(IWebsiteContentService content) :
     }
 
     protected override object? RequestOf(WebsiteLocationArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(WebsiteLocationArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteLocations);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteLocationArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

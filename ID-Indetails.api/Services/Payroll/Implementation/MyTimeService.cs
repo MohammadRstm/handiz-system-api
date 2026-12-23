@@ -94,7 +94,7 @@ public sealed class MyTimeService(
                 logged - overtime,
                 overtime,
                 hours is null ? 0 : Math.Max(0, hours.Required - (logged - overtime)),
-                input.LedgerApplies ? SalaryCalculator.LedgerOf(input, monthWork).Short : null,
+                input.LedgerApplies ? SalaryCalculator.LedgerOf(input, SalaryCalculator.SoFar(input, monthWork)).Short : null,
                 input.Calendar.HolidayOn(day),
                 input.Calendar.HolidayStartOn(day)));
     }
@@ -118,17 +118,48 @@ public sealed class MyTimeService(
         var inProgress = clock.CompanyToday < month.AddMonths(1);
         if (!PayrollInputs.LedgerApplies(me))
         {
-            return new MyShortDaysResponse(month, inProgress, false, []);
+            return new MyShortDaysResponse(month, inProgress, false, 0, 0, 0, []);
         }
 
         var input = (await inputs.ForAsync([me], [month], cancellationToken))[0].Input;
-        var days = SalaryCalculator.ShortDaysOf(input, Overtime.Of(input.Work, input.Calendar));
+        var work = SalaryCalculator.SoFar(input, Overtime.Of(input.Work, input.Calendar));
+        var days = MadeUpDays.Of(SalaryCalculator.ShortDaysOf(input, work), SalaryCalculator.LedgerOf(input, work), work);
+
+        var covering = days.SelectMany(d => d.By).Select(c => c.WorkId).Distinct().ToList();
+        var views = (await entries.ViewsByIdAsync(covering, cancellationToken)).ToDictionary(v => v.Id);
+        var looks = await payroll.ProjectLooksAsync(views.Values.Select(v => v.ProjectId).Distinct().ToList(), cancellationToken);
+
         return new MyShortDaysResponse(
             month,
             inProgress,
             true,
-            days.Select(d => new MyShortDayResponse(d.Day, d.Expected, d.Worked, d.Break, d.Short)).ToList());
+            days.Sum(d => d.Missing),
+            days.Count(d => d.Missing > 0),
+            days.Count(d => d.MadeUp > 0 && d.Missing == 0),
+            days.Select(d => new MyShortDayResponse(
+                d.Short.Day,
+                d.Short.Expected,
+                d.Short.Worked,
+                d.Short.Break,
+                d.Short.Short,
+                d.Excused,
+                d.MadeUp,
+                d.Missing,
+                // an entry deleted between the two reads is left out rather than failing the request
+                d.By.Where(c => views.ContainsKey(c.WorkId)).Select(c => MadeUpBy(views[c.WorkId], c.Minutes, looks)).ToList()))
+                .ToList());
     }
+
+    private static MadeUpByResponse MadeUpBy(WorkEntryView entry, int minutes, IReadOnlyDictionary<long, ProjectLook> looks)
+        => new(
+            entry.Id,
+            entry.ProjectTitle,
+            looks.GetValueOrDefault(entry.ProjectId)?.Icon,
+            looks.GetValueOrDefault(entry.ProjectId)?.Tint,
+            entry.Description,
+            entry.StartedAt,
+            entry.EndedAt,
+            minutes);
 
     public async Task<MyOvertimeResponse> OvertimeForPersonAsync(long userId, SalaryMonthQuery query, CancellationToken cancellationToken = default)
     {
@@ -149,7 +180,7 @@ public sealed class MyTimeService(
         var employment = inputs.EmploymentOf(person);
         var (months, total) = MyTime.MonthsPage(employment.JoinedOn, clock.CompanyToday, query.Page, employment.LeftOn);
         var ledgers = (await inputs.ForAsync([person], months, cancellationToken))
-            .Select(m => SelfService.LedgerMonth(m, SalaryCalculator.LedgerOf(m.Input, Overtime.Of(m.Input.Work, m.Input.Calendar))))
+            .Select(m => SelfService.LedgerMonth(m, SalaryCalculator.LedgerOf(m.Input, SalaryCalculator.SoFar(m.Input, Overtime.Of(m.Input.Work, m.Input.Calendar)))))
             .ToList();
 
         return new MyHoursResponse(true, query.Page, MyTime.MonthsPerPage, total, ledgers);
@@ -161,7 +192,8 @@ public sealed class MyTimeService(
         var month = SelfService.MonthOf(query.Month, clock.CompanyToday, inputs.EmploymentOf(person).JoinedOn);
         var input = (await inputs.ForAsync([person], [month], cancellationToken))[0].Input;
         var work = Overtime.Of(input.Work, input.Calendar);
-        var ledger = withLedger && input.LedgerApplies ? SalaryCalculator.LedgerOf(input, work) : null;
+        // what made up missing hours is the ledger's, up to yesterday while the month runs; today's overtime is listed all the same
+        var ledger = withLedger && input.LedgerApplies ? SalaryCalculator.LedgerOf(input, SalaryCalculator.SoFar(input, work)) : null;
         var overtime = work.Where(w => w.Overtime > 0).ToList();
         var views = (await entries.ViewsByIdAsync(overtime.Select(w => w.Id).ToList(), cancellationToken)).ToDictionary(v => v.Id);
 

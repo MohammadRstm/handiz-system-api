@@ -1,10 +1,12 @@
 using System.ComponentModel;
+using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Company;
 using ID_Indetails.api.DTO.Request.Payroll;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Clients.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
@@ -82,6 +84,10 @@ public sealed class ProposeWorkingTimeTool(IWorkingTimeService workingTime, IEmp
             null);
     }
 
+    // Design's Time settings, where the default working week sits
+    protected override ProtonResultPlace PlaceOf(WorkingTimeArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InSettings(ProtonSettingsSection.Time, DomainCodes.Design);
+
     protected override object RequestOf(WorkingTimeArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WorkingTimeArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -156,6 +162,10 @@ public sealed class ProposeScheduleTool(IEmployeeService employees, IScheduleSer
                 "Their required hours and overtime count by it from that day."),
             AccessText.Ref(person));
     }
+
+    // the schedules page, which lists everyone's week
+    protected override ProtonResultPlace PlaceOf(ScheduleArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.Schedules);
 
     protected override object RequestOf(ScheduleArgs args) => args.Request;
 
@@ -288,6 +298,10 @@ public sealed class ProposeHourExcuseTool(IEmployeeService employees, IHourExcus
     private async Task<IReadOnlyList<DTO.Response.Payroll.HourExcuseResponse>> ExcusesOfAsync(long userId, string month, CancellationToken cancellationToken)
         => (await salaries.GetAsync(userId, new SalaryMonthQuery { Month = month.Trim() }, cancellationToken)).Excuses;
 
+    // the salaries page, whose person drawer lists a month's excuses
+    protected override ProtonResultPlace PlaceOf(HourExcuseArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.Salaries);
+
     protected override object? RequestOf(HourExcuseArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(HourExcuseArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -414,6 +428,10 @@ public sealed class ProposeDeleteRecordTool(
             }
         }
     }
+
+    // the list or tab it was removed from
+    protected override ProtonResultPlace PlaceOf(DeleteRecordArgs args, ProtonActionDone done)
+        => CompanyPlaces.DeletedFrom(args);
 
     protected override object? RequestOf(DeleteRecordArgs args) => null;
 

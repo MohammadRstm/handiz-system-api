@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Portal;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
@@ -141,6 +142,9 @@ public sealed class ProposePortalHeroesTool(IPortalPublishingService publishing,
 
     protected override object? RequestOf(PortalHeroesArgs args) => (object?)args.Add ?? args.Order;
 
+    protected override ProtonResultPlace PlaceOf(PortalHeroesArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Portal, ProtonProjectPart.Presentation);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(PortalHeroesArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         if (args.Step == ProtonHeroStep.Order && !FileIds((await publishing.GetAsync(args.ProjectId, cancellationToken)).Heroes).SequenceEqual(args.Before))
@@ -216,6 +220,9 @@ public sealed class ProposePortalSummaryTool(IPortalPublishingService publishing
     }
 
     protected override object RequestOf(PortalSummaryArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(PortalSummaryArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Portal, ProtonProjectPart.Presentation);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(PortalSummaryArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -28,6 +28,10 @@ public sealed record ProjectTimeResponse(
 /// <param name="LastWeekMinutes">The whole of last week.</param>
 /// <param name="LastQuarterSameSpanMinutes">Last quarter, up to the same number of days as this quarter so far.</param>
 /// <param name="TotalOvertimeMinutes">The part of <paramref name="TotalMinutes"/> that is overtime; the rest is normal time.</param>
+/// <param name="Overtime">
+/// The overtime less what made up missing hours; null for whoever keeps no hours balance, and on someone else's work for a
+/// caller without salary:view.
+/// </param>
 /// <param name="Weekly">The last 16 weeks, oldest first.</param>
 /// <param name="Daily">Days with work in the last 365 days, oldest first.</param>
 /// <param name="ByProject">Time per project within the requested range and filters, most first.</param>
@@ -44,6 +48,7 @@ public sealed record WorkSummaryResponse(
     int LastQuarterSameSpanMinutes,
     int TotalMinutes,
     int TotalOvertimeMinutes,
+    OvertimeBalanceResponse? Overtime,
     int EntryCount,
     DateOnly? FirstEntryDay,
     int ProjectCount,
@@ -52,6 +57,14 @@ public sealed record WorkSummaryResponse(
     IReadOnlyList<WeekTotalResponse> Weekly,
     IReadOnlyList<DayTotalResponse> Daily,
     IReadOnlyList<ProjectTimeResponse> ByProject);
+
+/// <param name="ThisMonth">This month so far. Today's overtime makes up hours once today has ended, as the hours balance counts it.</param>
+public sealed record OvertimeBalanceResponse(OvertimeFiguresResponse AllTime, OvertimeFiguresResponse ThisMonth);
+
+/// <param name="LoggedMinutes">Everything logged outside the schedule.</param>
+/// <param name="MadeUpMinutes">The part that made up missing hours, so it counts as normal hours.</param>
+/// <param name="RealMinutes">The rest: real overtime. Not what is paid, which also depends on the month's overtime threshold.</param>
+public sealed record OvertimeFiguresResponse(int LoggedMinutes, int MadeUpMinutes, int RealMinutes);
 
 public sealed record ContributorResponse(long Id, string Name);
 

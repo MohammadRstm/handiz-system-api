@@ -267,7 +267,6 @@ public sealed class ProposeDesignVoTool(
         }
 
         var target = ProjectText.Ref(project);
-        var open = ProtonUiCommand.Open(target, ProtonProjectSection.Vos);
         try
         {
             switch (args.Step)
@@ -278,18 +277,18 @@ public sealed class ProposeDesignVoTool(
                         made.Status == DesignVoStatus.Applied
                             ? $"Applied {DesignVoText.Name(made)}. The price is now {DesignVoText.Usd(args.PriceBefore + made.TotalUsd)}."
                             : $"Made {DesignVoText.Name(made)}, pending until the client confirms it. The price stays {DesignVoText.Usd(args.PriceBefore)}.",
-                        "design_vo", made.Id, [target], open);
+                        "design_vo", made.Id, [target]);
                 case ProtonDesignVoStep.Confirm:
                     var confirmed = await vos.ConfirmAsync(args.VoId!.Value, cancellationToken);
                     return new ProtonActionDone($"Confirmed {DesignVoText.Name(confirmed)}. The price is now {DesignVoText.Usd(args.PriceBefore + confirmed.TotalUsd)}.",
-                        "design_vo", confirmed.Id, [target], open);
+                        "design_vo", confirmed.Id, [target]);
                 case ProtonDesignVoStep.Tva:
                     var taxed = await vos.SetTvaAsync(args.VoId!.Value, new SetDesignVoTvaRequest { ChargeTva = args.ChargeTva!.Value }, cancellationToken);
                     return new ProtonActionDone($"{DesignVoText.Name(taxed)} now carries {DesignVoText.Percent(taxed.TvaRate)} TVA.",
-                        "design_vo", taxed.Id, [target], open);
+                        "design_vo", taxed.Id, [target]);
                 default:
                     var cancelled = await vos.CancelAsync(args.VoId!.Value, cancellationToken);
-                    return new ProtonActionDone($"Cancelled {DesignVoText.Name(cancelled)}.", "design_vo", cancelled.Id, [target], open);
+                    return new ProtonActionDone($"Cancelled {DesignVoText.Name(cancelled)}.", "design_vo", cancelled.Id, [target]);
             }
         }
         catch (ProfitFloorException refused)
@@ -303,6 +302,10 @@ public sealed class ProposeDesignVoTool(
                 + $"It was kept as {kept}: someone with financial:view can force it through (propose_blocked_change) or drop it.");
         }
     }
+
+    // the project's variation orders tab, where the VO is new, confirmed, taxed or cancelled
+    protected override ProtonResultPlace PlaceOf(DesignVoStepArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Vos);
 }
 
 /// <param name="VoStatus">The VO as the card read it: if it changed since, the email would say something else than the card did.</param>
@@ -387,6 +390,10 @@ public sealed class ProposeSendDesignVoTool(IDesignVoService vos, IDocumentServi
         var project = new ProtonRef(ProtonRefType.Project, args.ProjectId, args.ProjectTitle, DomainCodes.Design);
         return new ProtonActionDone($"Emailed {DesignVoText.Name(current)} to {args.Request.To}.", "design_vo", args.VoId, [project]);
     }
+
+    // the project's variation orders tab, where the VO and its status are
+    protected override ProtonResultPlace PlaceOf(SendDesignVoArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Vos);
 }
 
 /// <summary>What the Design VO cards share: reading the project as the endpoints do and the wording of amounts.</summary>

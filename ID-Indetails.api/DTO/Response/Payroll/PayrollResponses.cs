@@ -37,7 +37,11 @@ public sealed record SalaryRowResponse
     /// <summary>False for Execution staff, admins and super admins, who don't log hours.</summary>
     public required bool TracksHours { get; init; }
 
+    /// <summary>What their working days ask for: up to yesterday while the month runs, the whole month once it has ended.</summary>
     public int? ExpectedMinutes { get; init; }
+
+    /// <summary>What the whole month's working days ask for, from the day they joined (the break included once it counts).</summary>
+    public int? ExpectedFullMonthMinutes { get; init; }
 
     public required int NormalMinutes { get; init; }
 
@@ -141,7 +145,8 @@ public sealed record SalarySummaryResponse(
     int ShortPeople,
     int OvertimePaidMinutes,
     int ShortMinutes,
-    int? ExpectedMinutes);
+    int? ExpectedMinutes,
+    int? ExpectedFullMonthMinutes = null);
 
 /// <summary>Someone employed in the month with no pay set, so they have no salary to list.</summary>
 public sealed record PersonWithoutPayResponse(long UserId, string Name, string Role, string? Domain);

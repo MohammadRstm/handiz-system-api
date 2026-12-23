@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Response.TimeOff;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Employees.Abstraction;
 using ID_Indetails.api.Services.TimeOff.Abstraction;
 
@@ -109,6 +110,9 @@ public sealed class ProposeMyTimeOffTool(ITimeOffService timeOff) : ProtonAction
             $"Asked for time off {TimeOffActionText.Days(asked.FirstDay, asked.LastDay)} ({TimeOffActionText.WorkingDays(asked.WorkingDays)}). A super admin decides it.",
             "time_off", asked.Id, []);
     }
+
+    // the employee's own time off, where the request now waits (or no longer does)
+    protected override ProtonResultPlace PlaceOf(MyTimeOffArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.MyTimeOff, DomainCodes.Design);
 }
 
 public enum ProtonTimeOffStep
@@ -349,6 +353,9 @@ public sealed class ProposeTimeOffDecisionTool(ITimeOffService timeOff, IEmploye
         return new ProtonActionDone(message, "time_off", done.Id,
             done.Person is { } p ? [new ProtonRef(ProtonRefType.Person, p.Id, p.Name, DomainCodes.Design)] : []);
     }
+
+    // the company's time-off page, where the deciders see every request and the time off recorded
+    protected override ProtonResultPlace PlaceOf(TimeOffDecisionArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.TimeOff);
 
     /// <summary>
     /// A request by its id, as the decider's own list shows it: there is no endpoint for one request, so the pending,

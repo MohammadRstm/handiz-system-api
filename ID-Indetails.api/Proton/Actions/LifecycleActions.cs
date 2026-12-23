@@ -206,6 +206,11 @@ public sealed class ProposeProjectLifecycleTool(
             }
             : "";
         return new ProtonActionDone($"{project.Title} is now {ProjectText.Status(project.Status).ToLowerInvariant()}.{settled}",
-            "project", project.Id, [ProjectText.Ref(project)], ProtonUiCommand.Open(ProjectText.Ref(project)));
+            "project", project.Id, [ProjectText.Ref(project)]);
     }
+
+    // an archived project leaves the active list, so the list shows it gone; completing or reopening shows on the project's own page
+    protected override ProtonResultPlace PlaceOf(ProjectStatusArgs args, ProtonActionDone done) => args.Action == ProjectStatusRules.Action.Archive
+        ? ProtonResultPlace.OnPage(ProtonPage.Projects, done.Refs[0].Domain, spot: ProtonSpot.ProjectsList)
+        : ProtonResultPlace.Of(done.Refs[0]);
 }

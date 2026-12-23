@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Request.Projects;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Employees.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
@@ -38,6 +39,10 @@ public sealed class ProposeSiteStaffTool(IProjectService projects, IEmployeeServ
     public override string Description =>
         "Propose changing who oversees an Execution site: people to add (each an active Execution employee) and people " +
         "to take off. A site may be left with no staff. Taken off, their past daily logs and records stay theirs.";
+
+    // the site's staff part
+    protected override ProtonResultPlace PlaceOf(SiteStaffArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Financials, ProtonProjectPart.Staff);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Low;
 

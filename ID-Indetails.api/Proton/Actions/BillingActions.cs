@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Response.Billing;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
@@ -55,7 +56,7 @@ public sealed class ProposeCreateInvoiceTool(IProjectService projects, IInvoiceS
 
     protected override bool OpensByDefault => true;
 
-    protected override string OpensLabel(InvoiceDraftArgs args, ProtonRef? target) => "the project's invoices";
+    protected override string OpensLabel(InvoiceDraftArgs args, ProtonRef? target) => "the project's client payments";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<InvoicesController>(nameof(InvoicesController.Create));
 
@@ -101,6 +102,9 @@ public sealed class ProposeCreateInvoiceTool(IProjectService projects, IInvoiceS
         return new ProtonActionDone($"Drafted an invoice of {MoneyText.Amount(invoice.Total, invoice.Currency)} for {invoice.Project.Title}.",
             "invoice", invoice.Id, [MoneyText.ProjectRef(invoice)]);
     }
+
+    // the project's client payments, where the new draft joins its other invoices
+    protected override ProtonResultPlace PlaceOf(InvoiceDraftArgs args, ProtonActionDone done) => MoneyText.PaymentsOf(done);
 }
 
 public sealed record UpdateInvoiceInput : ProtonActionInput
@@ -184,6 +188,9 @@ public sealed class ProposeUpdateInvoiceTool(IInvoiceService invoices) : ProtonA
         var invoice = await invoices.UpdateAsync(current.Id, args.Request, cancellationToken);
         return new ProtonActionDone($"Updated the draft: {MoneyText.Amount(invoice.Total, invoice.Currency)}.", "invoice", invoice.Id, [MoneyText.ProjectRef(invoice)]);
     }
+
+    // the draft itself, where its new lines, terms and notes show
+    protected override ProtonResultPlace PlaceOf(InvoiceDraftArgs args, ProtonActionDone done) => MoneyText.InvoiceOf(done);
 }
 
 /// <param name="Draft">For issue and discard: the draft as the card showed it. If it changed since, the step is refused.</param>
@@ -320,10 +327,12 @@ public sealed class ProposeInvoiceStepTool(IInvoiceService invoices) : ProtonAct
     protected override async Task<ProtonActionDone> ExecuteAsync(InvoiceStepArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         await context.RequireAsync(Steps[Enum.Parse<ProtonInvoiceStep>(args.Step, ignoreCase: true)]);
+        ProtonRef[] project = [];
         if (args.Step is "issue" or "discard")
         {
             // the user confirmed the total the card showed: the draft must still be that draft
             var current = await invoices.GetAsync(args.InvoiceId, cancellationToken);
+            project = [MoneyText.ProjectRef(current)];
             if (args.Draft is null || !MoneyText.Same(MoneyText.RequestOf(current), args.Draft))
             {
                 throw new BusinessRuleException(ErrorCodes.ProtonActionStale, "The draft changed since Proton proposed this. Ask again.");
@@ -340,12 +349,16 @@ public sealed class ProposeInvoiceStepTool(IInvoiceService invoices) : ProtonAct
                 return new ProtonActionDone($"Voided invoice {voided.Number}.", "invoice", voided.Id, [MoneyText.ProjectRef(voided)]);
             case "discard":
                 await invoices.DiscardAsync(args.InvoiceId, cancellationToken);
-                return new ProtonActionDone("Discarded the draft.", "invoice", args.InvoiceId, []);
+                return new ProtonActionDone("Discarded the draft.", "invoice", args.InvoiceId, project);
             default:
                 var unscheduled = await invoices.UnscheduleAsync(args.InvoiceId, cancellationToken);
                 return new ProtonActionDone("It won't go out on its own now.", "invoice", unscheduled.Id, [MoneyText.ProjectRef(unscheduled)]);
         }
     }
+
+    // a discarded draft is gone from the project's client payments, where its invoices were; every other step shows on the invoice itself
+    protected override ProtonResultPlace PlaceOf(InvoiceStepArgs args, ProtonActionDone done)
+        => args.Step == "discard" ? MoneyText.PaymentsOf(done) : MoneyText.InvoiceOf(done);
 }
 
 public sealed record InvoiceDeliveryInput : ProtonActionInput
@@ -405,6 +418,9 @@ public sealed class ProposeInvoiceDeliveryTool(IInvoiceService invoices) : Proto
         var invoice = await invoices.RecordDeliveryAsync(args.InvoiceId, args.Delivery!, cancellationToken);
         return new ProtonActionDone($"Noted that invoice {invoice.Number} was delivered.", "invoice", invoice.Id, [MoneyText.ProjectRef(invoice)]);
     }
+
+    // the invoice itself, whose delivery now shows
+    protected override ProtonResultPlace PlaceOf(InvoiceStepArgs args, ProtonActionDone done) => MoneyText.InvoiceOf(done);
 }
 
 public sealed record RecordPaymentArgs(long ProjectId, RecordPaymentRequest Request);
@@ -571,6 +587,9 @@ public sealed class ProposeRecordPaymentTool(IProjectService projects, IInvoiceS
         return new ProtonActionDone($"Recorded {MoneyText.Amount(payment.Amount, payment.Currency)} received.", "payment", payment.Id,
             [new ProtonRef(ProtonRefType.Project, payment.Project.Id, payment.Project.Title, payment.Domain)]);
     }
+
+    // the project's client payments, where the new payment joins the others
+    protected override ProtonResultPlace PlaceOf(RecordPaymentArgs args, ProtonActionDone done) => MoneyText.PaymentsOf(done);
 }
 
 public sealed record PaymentStepArgs(long PaymentId, long? InvoiceId, string? Reason);
@@ -651,13 +670,18 @@ public sealed class ProposePaymentStepTool(IPaymentService payments, IInvoiceSer
         if (args.InvoiceId is { } invoiceId)
         {
             var applied = await payments.ApplyAsync(args.PaymentId, new ApplyPaymentRequest { InvoiceId = invoiceId }, cancellationToken);
-            return new ProtonActionDone($"Applied it to invoice {applied.InvoiceNumber}.", "payment", applied.Id, []);
+            return new ProtonActionDone($"Applied it to invoice {applied.InvoiceNumber}.", "payment", applied.Id, [PaymentProject(applied)]);
         }
 
         await context.RequireAsync(VoidEndpoint);
         var voided = await payments.VoidAsync(args.PaymentId, new VoidRequest { Reason = args.Reason! }, cancellationToken);
-        return new ProtonActionDone("Voided the payment.", "payment", voided.Id, []);
+        return new ProtonActionDone("Voided the payment.", "payment", voided.Id, [PaymentProject(voided)]);
     }
+
+    private static ProtonRef PaymentProject(PaymentResponse payment) => new(ProtonRefType.Project, payment.Project.Id, payment.Project.Title, payment.Domain);
+
+    // the project's client payments, where the payment now shows as applied or voided
+    protected override ProtonResultPlace PlaceOf(PaymentStepArgs args, ProtonActionDone done) => MoneyText.PaymentsOf(done);
 }
 
 /// <param name="Was">The label the card showed it under: if it moved since, the card no longer says what changes.</param>
@@ -736,6 +760,9 @@ public sealed class ProposePaymentLabelTool(IPaymentService payments, IAccountLa
         return new ProtonActionDone($"Filed it under {filed.AccountLabel?.Name ?? "no label"}.", "payment", filed.Id,
             [new ProtonRef(ProtonRefType.Project, filed.Project.Id, filed.Project.Title, filed.Domain)]);
     }
+
+    // the project's client payments, where the payment shows its label
+    protected override ProtonResultPlace PlaceOf(PaymentLabelArgs args, ProtonActionDone done) => MoneyText.PaymentsOf(done);
 }
 
 /// <summary>Shared money wording: amounts as the app writes them, and what the user checks to confirm money on the card.</summary>
@@ -809,4 +836,21 @@ public static partial class MoneyText
         => string.Join("; ", lines.Select(l => $"{l.Description}: {Amount(l.Amount, currency)}"));
 
     public static ProtonRef ProjectRef(InvoiceSummaryResponse i) => new(ProtonRefType.Project, i.Project.Id, i.Project.Title, i.Domain);
+
+    /// <summary>
+    /// Where a project's client money shows: a Design client project's payments tab, a site's financials tab on its
+    /// payments part. The project is the one the change is about.
+    /// </summary>
+    public static ProtonResultPlace PaymentsOf(ProtonActionDone done)
+        => done.Refs.FirstOrDefault(r => r.Type == ProtonRefType.Project) is not { } project
+            ? new ProtonResultPlace.Nowhere("The change doesn't say which project it was on.")
+            : project.Domain == DomainCodes.Execution
+                ? ProtonResultPlace.Of(project, ProtonProjectSection.Financials, ProtonProjectPart.Payments)
+                : ProtonResultPlace.Of(project, ProtonProjectSection.Payments);
+
+    /// <summary>An invoice on its own page, where its lines, status and deliveries show (its project's payments when it is gone).</summary>
+    public static ProtonResultPlace InvoiceOf(ProtonActionDone done)
+        => done.Refs.FirstOrDefault(r => r.Type == ProtonRefType.Project) is not { } project
+            ? new ProtonResultPlace.Nowhere("The change doesn't say which project it was on.")
+            : ProtonResultPlace.OnSurface(ProtonSurface.ViewInvoice, project.Id, done.ResultId, project.Domain);
 }

@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Response.Portal;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 using Microsoft.Extensions.Options;
@@ -114,6 +115,9 @@ public sealed class ProposePortalInvitationTool(IPortalAccessService access, IPr
 
     protected override object? RequestOf(PortalInvitationArgs args) => args.Request;
 
+    protected override ProtonResultPlace PlaceOf(PortalInvitationArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Portal, ProtonProjectPart.Access);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(PortalInvitationArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         // the contact must stand as it did when the card was made: someone else may have invited or cancelled since
@@ -217,6 +221,9 @@ public sealed class ProposePortalEndAccessTool(IPortalAccessService access, IPro
     }
 
     protected override object? RequestOf(PortalEndAccessArgs args) => null;
+
+    protected override ProtonResultPlace PlaceOf(PortalEndAccessArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Portal, ProtonProjectPart.Access);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(PortalEndAccessArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

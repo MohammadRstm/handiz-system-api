@@ -12,6 +12,7 @@ using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Repositories.Auth.Abstraction;
 using ID_Indetails.api.Repositories.Projects.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
@@ -103,9 +104,15 @@ public sealed class ProposeCommentWorkEntryTool(
             throw new BusinessRuleException(ErrorCodes.ProtonActionsOff, "Sending messages is switched off for Proton now. You can share the comment in the app.");
         }
 
+        var project = (await workEntries.GetAsync(args.WorkEntryId, cancellationToken)).Entry.Project;
         var comment = await comments.AddAsync(args.WorkEntryId, args.Request, cancellationToken);
-        return new ProtonActionDone(comment.SentToGroup ? "Posted the comment and shared it to the department chat." : "Posted the comment.", "work_entry_comment", comment.Id, []);
+        return new ProtonActionDone(comment.SentToGroup ? "Posted the comment and shared it to the department chat." : "Posted the comment.", "work_entry_comment", comment.Id,
+            [new ProtonRef(ProtonRefType.Project, project.Id, project.Title, DomainCodes.Design)]);
     }
+
+    // the project's timeline tab, where its entries and their comments are
+    protected override ProtonResultPlace PlaceOf(CommentWorkEntryArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Timeline);
 
     /// <summary>The comment family is Core; sharing it is a message, held to the Messaging family's rules.</summary>
     private void CheckGroupAllowed(bool ownWords)
@@ -187,6 +194,10 @@ public sealed class ProposeLogWorkTool(
         var entry = await workEntries.CreateAsync(args.Request, cancellationToken);
         return new ProtonActionDone($"Logged {WorkText.Hours(entry.Minutes)} on {entry.Project.Title}.", "work_entry", entry.Id, []);
     }
+
+    // the person's own work page, where the day's entries are
+    protected override ProtonResultPlace PlaceOf(MyWorkArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.MyWork, DomainCodes.Design);
 
     /// <summary>
     /// On a project with departments: no department refuses, as the API would; a department the project doesn't have
@@ -301,6 +312,10 @@ public sealed class ProposeUpdateMyWorkTool(
         var entry = await workEntries.UpdateAsync(current.Id, args.Request, cancellationToken);
         return new ProtonActionDone($"Updated your entry on {entry.Project.Title}.", "work_entry", entry.Id, []);
     }
+
+    // the person's own work page, where the day's entries are
+    protected override ProtonResultPlace PlaceOf(MyWorkArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.MyWork, DomainCodes.Design);
 }
 
 public sealed record DeleteMyWorkArgs(long EntryId);
@@ -348,6 +363,10 @@ public sealed class ProposeDeleteMyWorkTool(IWorkEntryQueryService queries, IWor
         await workEntries.DeleteAsync(args.EntryId, cancellationToken);
         return new ProtonActionDone("Deleted the entry.", "work_entry", args.EntryId, []);
     }
+
+    // the person's own work page, where the day's entries are
+    protected override ProtonResultPlace PlaceOf(DeleteMyWorkArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.MyWork, DomainCodes.Design);
 }
 
 public sealed record RestoreMyWorkArgs(long EntryId);
@@ -405,6 +424,10 @@ public sealed class ProposeRestoreMyWorkTool(IWorkEntryQueryService queries, IWo
         var entry = await workEntries.RestoreAsync(args.EntryId, cancellationToken);
         return new ProtonActionDone($"Restored your entry on {entry.Project.Title}.", "work_entry", entry.Id, []);
     }
+
+    // the person's own work page, where the day's entries are
+    protected override ProtonResultPlace PlaceOf(RestoreMyWorkArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.MyWork, DomainCodes.Design);
 }
 
 public sealed record SetWorkEntryScopeArgs(long EntryId, bool OutsideScope);
@@ -468,8 +491,12 @@ public sealed class ProposeSetWorkEntryScopeTool(IWorkEntryQueryService queries,
         var entry = await workEntries.SetScopeAsync(args.EntryId, new SetWorkEntryScopeRequest { OutsideScope = args.OutsideScope }, cancellationToken);
         return new ProtonActionDone(
             args.OutsideScope ? $"Marked the entry on {entry.Project.Title} as outside the scope." : $"Counted the entry on {entry.Project.Title} as inside the scope.",
-            "work_entry", entry.Id, []);
+            "work_entry", entry.Id, [new ProtonRef(ProtonRefType.Project, entry.Project.Id, entry.Project.Title, DomainCodes.Design)]);
     }
+
+    // the project's contributors tab, where each person's hours outside the scope are split out
+    protected override ProtonResultPlace PlaceOf(SetWorkEntryScopeArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Contributors);
 }
 
 /// <summary>Shared times, lookups and wording of the own-work actions.</summary>

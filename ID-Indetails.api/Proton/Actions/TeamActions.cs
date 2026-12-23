@@ -5,6 +5,7 @@ using ID_Indetails.api.DTO.Response.Teams;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Teams.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -53,6 +54,8 @@ public sealed class ProposeCreateTeamTool(ITeamService teams) : ProtonActionTool
         var team = await teams.CreateAsync(args.Request, cancellationToken);
         return new ProtonActionDone($"Added the team {team.Name}.", "team", team.Id, []);
     }
+
+    protected override ProtonResultPlace PlaceOf(CreateTeamArgs args, ProtonActionDone done) => TeamText.PlaceOf(args.Request.DomainCode);
 }
 
 public sealed record RenameTeamArgs(long TeamId, RenameTeamRequest Request, string Before);
@@ -105,10 +108,19 @@ public sealed class ProposeRenameTeamTool(ITeamService teams) : ProtonActionTool
         var team = await teams.RenameAsync(args.TeamId, args.Request, cancellationToken);
         return new ProtonActionDone($"Renamed the team to {team.Name}.", "team", team.Id, []);
     }
+
+    protected override ProtonResultPlace PlaceOf(RenameTeamArgs args, ProtonActionDone done) => TeamText.PlaceOf(null);
 }
 
 internal static class TeamText
 {
+    /// <summary>
+    /// The departments list: the company overview's teams tab for those who see the company, else the business's settings
+    /// section (the first that opens for this user).
+    /// </summary>
+    public static ProtonResultPlace PlaceOf(string? domain) => ProtonResultPlace.Either(
+        ProtonResultPlace.OnCompanyTab(ProtonCompanyTab.Teams), ProtonResultPlace.InSettings(ProtonSettingsSection.Teams, domain));
+
     public static ProtonRef Ref(TeamResponse t) => new(ProtonRefType.Team, t.Id, t.Name, t.Domain);
 
     /// <summary>A team of the user's visible domains; any other reads as not found.</summary>
@@ -168,4 +180,6 @@ public sealed class ProposeDeleteTeamTool(ITeamService teams) : ProtonActionTool
         await teams.DeleteAsync(args.TeamId, cancellationToken);
         return new ProtonActionDone("Deleted the team.", "team", args.TeamId, []);
     }
+
+    protected override ProtonResultPlace PlaceOf(DeleteTeamArgs args, ProtonActionDone done) => TeamText.PlaceOf(null);
 }

@@ -112,10 +112,11 @@ public sealed class ProtonActionService(
         }
 
         ProtonActionDone done;
+        ProtonToolSession session;
         try
         {
             // claimed, it runs to the end: a closed browser or a dropped connection must not stop it half way
-            var session = await toolbox.OpenAsync(caller, userId,
+            session = await toolbox.OpenAsync(caller, userId,
                 new ProtonOrigin(action.ConversationId, action.Model, action.PromptVersion), CancellationToken.None);
             done = await session.ExecuteAsync(action.Id, action.Tool, call.Args.GetRawText(), CancellationToken.None);
         }
@@ -142,9 +143,9 @@ public sealed class ProtonActionService(
         Note(userId, action, $"The user confirmed \"{Title(action)}\" and it was done: {done.Message}", tell: !inWords);
         _log.LogInformation("Proton action {ActionId} ({Tool}), confirmed {How}, succeeded on {ResultType} {ResultId}.",
             actionId, action.Tool, inWords ? "in words" : "on its card", done.ResultType, done.ResultId);
-        // Navigate only when the card the user confirmed said what would open.
-        IReadOnlyList<ProtonUiCommand> opens = Preview(action)?.OpensAfter is not null && done.Opens is { } command ? [command] : [];
-        return new ProtonActionOutcomeResponse(actionId, ProtonActionStatus.Succeeded, done.Message, done.Refs, opens);
+        // the app opens where the result shows, so the person sees it there (unless they asked to stay where they are)
+        var opens = await session.OpensAsync(action.Tool, call.Args.GetRawText(), done, Preview(action));
+        return new ProtonActionOutcomeResponse(actionId, ProtonActionStatus.Succeeded, done.Message, done.Refs, opens is null ? [] : [opens]);
     }
 
     public async Task<ProtonActionOutcomeResponse> CancelAsync(
@@ -215,7 +216,8 @@ public sealed class ProtonActionService(
             var outcome = confirm
                 ? await ConfirmAsync(caller, userId, card.Id, request, CancellationToken.None, inWords: true)
                 : await CancelAsync(userId, card.Id, request, CancellationToken.None, inWords: true);
-            return new WordDecision(new ProtonDecidedAction(card, outcome.Status, outcome.Message), outcome.Refs, outcome.UiCommands.FirstOrDefault());
+            var opens = outcome.UiCommands.FirstOrDefault();
+            return new WordDecision(new ProtonDecidedAction(card, outcome.Status, outcome.Message) { Opens = opens }, outcome.Refs, opens);
         }
         catch (Exception exception) when (exception is AppException or ValidationException)
         {

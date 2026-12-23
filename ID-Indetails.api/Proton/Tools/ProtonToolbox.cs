@@ -302,10 +302,11 @@ public sealed class ProtonToolbox(
                 action_id = card.Action.Id,
                 title = card.Action.Preview.Title,
                 message = card.Message,
+                opened = decision.Opens?.Label,
                 note = scheduled
                     ? "The user confirmed this in their own words for a later time: it is scheduled, and nothing has been changed yet. Tell them when it will run, and that they can cancel it before then."
                     : tool.Confirms
-                        ? "The user confirmed this in their own words and it has been carried out. Tell them exactly what was done."
+                        ? "The user confirmed this in their own words and it has been carried out. Tell them exactly what was done." + Opened(decision.Opens)
                         : "The card is closed and nothing was changed.",
             };
             return new ProtonToolResult(tool.Name, input, ProtonToolStatus.Ok, JsonSerializer.Serialize(model, ProtonJson.Options), decision.Refs, null, Elapsed(watch))
@@ -608,23 +609,103 @@ public sealed class ProtonToolbox(
 
         await actions.FinishAsync(pending.PublicId, ProtonActionStatus.Succeeded, done.ResultType, done.ResultId, null, null, clock.UtcNow, CancellationToken.None);
         _log.LogInformation("Proton action {ActionId} ({Tool}) ran at once on {ResultType} {ResultId}.", pending.PublicId, tool.Name, done.ResultType, done.ResultId);
+        var opens = await OpensAsync(session, tool.Name, proposal.Arguments, done, proposal.Preview);
         var model = new
         {
             status = "done",
             action_id = pending.PublicId,
             message = done.Message,
+            opened = opens?.Label,
             note = "This was done at once: there is no card, and nothing for the user to confirm. Tell them exactly what was done, " +
-                   "what wasn't and why, and who was told.",
+                   "what wasn't and why, and who was told." + Opened(opens),
         };
         var result = Ok(tool.Name, input, model, output, watch);
-        return result.Status != ProtonToolStatus.Ok ? result : result with
+        if (result.Status != ProtonToolStatus.Ok)
+        {
+            return result;
+        }
+
+        return result with
         {
             Decided = new ProtonDecidedAction(
                 new ProtonPendingAction(pending.PublicId, tool.Name, tool.Risk, proposal.Preview, pending.ExpiresAt, proposal.Target),
-                ProtonActionStatus.Succeeded, done.Message, AtOnce: true),
-            // the result opens only when its card said it would
-            UiCommand = proposal.Preview.OpensAfter is not null && done.Opens is { } opens ? opens : result.UiCommand,
+                ProtonActionStatus.Succeeded, done.Message, AtOnce: true) { Opens = opens },
+            UiCommand = opens ?? result.UiCommand,
         };
+    }
+
+    /// <summary>
+    /// Where the app opens once a change is done (16 December 2026): the place its tool says the result shows, opened
+    /// through open_record, open_page or open_surface with their own checks, so only a place this user could open by
+    /// asking. Nothing when they asked to stay where they are, when the result has no place, or when the place won't
+    /// open for them. The change stands either way: nothing here can fail it.
+    /// </summary>
+    internal async Task<Ui.ProtonUiCommand?> OpensAsync(
+        ProtonToolSession session, string name, string arguments, ProtonActionDone done, ProtonPreview? preview)
+    {
+        if (preview?.StaysPut == true)
+        {
+            return null;
+        }
+
+        ProtonResultPlace? place;
+        try
+        {
+            place = session.Tools.OfType<IProtonActionTool>().FirstOrDefault(t => t.Name == name)?.PlaceOf(arguments, done);
+        }
+        catch (Exception exception)
+        {
+            _log.LogWarning(exception, "Proton action {Tool} succeeded; where its result shows couldn't be worked out.", name);
+            return null;
+        }
+
+        if (place is null)
+        {
+            return null;
+        }
+
+        foreach (var each in place is ProtonResultPlace.FirstOf first ? first.Places : [place])
+        {
+            // a part this user isn't shown, or a row that is gone, still opens its page, at the top
+            var command = await OpenAsync(session, name, each)
+                ?? (each.WithoutSpot is { } plain ? await OpenAsync(session, name, plain) : null);
+            if (command is not null)
+            {
+                return command;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Tells the model what the app opened once a change was done, so it says so and opens nothing more.</summary>
+    private static string Opened(Ui.ProtonUiCommand? opens) => opens is null
+        ? ""
+        : $" The app has opened {opens.Label} to show it: mention that in a few words, and don't open anything else for it.";
+
+    /// <summary>Opens one place as its open tool would for this user, or nothing when it won't open for them.</summary>
+    private async Task<Ui.ProtonUiCommand?> OpenAsync(ProtonToolSession session, string name, ProtonResultPlace place)
+    {
+        if (place.Opener is not { } opener || session.Tools.FirstOrDefault(t => t.Name == opener.Tool) is not { } open)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(options.Value.ToolTimeoutSeconds));
+            var input = JsonSerializer.SerializeToElement(opener.Input, opener.Input.GetType(), ProtonJson.Options);
+            var output = await RunGuardedAsync(open, input, session.Context, timeout.Token);
+            return output.UiCommand is { Navigates: true } command ? command : null;
+        }
+        catch (Exception exception)
+        {
+            // a place this user can't open (a tab, a page, a record they don't see) is no failure: nothing opens
+            var refused = exception is AppException or ProtonToolInputException or ValidationException;
+            _log.Log(refused ? LogLevel.Information : LogLevel.Warning, refused ? null : exception,
+                "Proton action {Tool} succeeded; its result's place ({Opener}) didn't open: {Reason}.", name, opener.Tool, exception.GetType().Name);
+            return null;
+        }
     }
 
     /// <summary>
@@ -689,6 +770,10 @@ public sealed class ProtonToolSession(
     /// <summary>For the confirmation flow only (<see cref="ProtonActionService"/>); no model ever reaches it.</summary>
     internal Task<ProtonActionDone> ExecuteAsync(long actionId, string name, string arguments, CancellationToken cancellationToken)
         => toolbox.ExecuteAsync(this, actionId, name, arguments, cancellationToken);
+
+    /// <summary>Where the app opens once a confirmed change is done: its result's place, if this user may open it.</summary>
+    internal Task<Ui.ProtonUiCommand?> OpensAsync(string name, string arguments, ProtonActionDone done, ProtonPreview? preview)
+        => toolbox.OpensAsync(this, name, arguments, done, preview);
 }
 
 /// <summary>

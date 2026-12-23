@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.WorkEntries.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -108,6 +109,10 @@ public sealed class ProposeReopenMonthTool(IReopenedMonthService months) : Proto
                 Reach: "Every Design staff member is told it is open."),
             null);
     }
+
+    // Design's Time settings, which list the reopened months
+    protected override ProtonResultPlace PlaceOf(ReopenMonthArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InSettings(ProtonSettingsSection.Time, DomainCodes.Design);
 
     protected override object? RequestOf(ReopenMonthArgs args) => args.Request;
 

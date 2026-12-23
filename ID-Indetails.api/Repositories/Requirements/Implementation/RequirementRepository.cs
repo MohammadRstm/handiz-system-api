@@ -62,6 +62,12 @@ public sealed class RequirementRepository(IdIndetailsDbContext db) : IRequiremen
             .Include(r => r.Assignees)
             .SingleOrDefaultAsync(r => r.Id == requirementId && r.ProjectId == projectId && r.DeletedAt == null, cancellationToken);
 
+    public Task<long?> ProjectOfAsync(long requirementId, CancellationToken cancellationToken = default)
+        => db.ProjectRequirements
+            .Where(r => r.Id == requirementId && r.DeletedAt == null)
+            .Select(r => (long?)r.ProjectId)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<RequirementRules.Person>> GetPeopleAsync(
         IReadOnlyCollection<long> userIds,
         CancellationToken cancellationToken = default)

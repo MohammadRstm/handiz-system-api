@@ -138,10 +138,63 @@ public enum ProtonRefType
     Team,
     /// <summary>A project on the company's public website (not a Design or Execution project): the Website area's own.</summary>
     WebsiteProject,
+
+    // Since 16 December 2026 every single thing the app shows on its own page or window is a kind open_record opens
+    // (the catalog: Proton/Ui/Targets). A kind inside a project carries the project in ProtonRef.ParentId.
+
+    // the Social media area
+    SocialPost,
+    SocialCampaign,
+    /// <summary>A boost of a post on Meta, as its ads page shows it.</summary>
+    SocialAd,
+    /// <summary>Someone who filled in an ad's lead form.</summary>
+    SocialLead,
+    /// <summary>Someone who wrote through the website's contact form.</summary>
+    SocialEnquiry,
+    /// <summary>A picture or video in the social media library.</summary>
+    SocialLibraryItem,
+
+    // the Website area
+    WebsiteService,
+    WebsiteLocation,
+    WebsiteSocialLink,
+
+    // the Talent and Leads areas
+    TalentJob,
+    /// <summary>One person's application to a job or the general pool (Talent staff only).</summary>
+    TalentApplication,
+    LeadSearchLead,
+    /// <summary>One run of Lead Search: a search or a deeper look, with what it cost.</summary>
+    LeadSearchRun,
+    LeadSearchObjective,
+
+    // Design and Execution
+    /// <summary>One logged work entry (its person in ParentId).</summary>
+    WorkEntry,
+    Requirement,
+    Meeting,
+    /// <summary>A Design client project's variation order.</summary>
+    DesignVo,
+    /// <summary>An Execution site's BOQ or variation order.</summary>
+    Boq,
+
+    // the company area, clients and billing
+    Invoice,
+    Payment,
+    BlockedChange,
+    /// <summary>A recurring company expense (overhead).</summary>
+    CompanyExpense,
+    /// <summary>A company expense paid once.</summary>
+    CompanyOneOffExpense,
+    TimeOffRequest,
+    Holiday,
+    /// <summary>One person's working schedule: its id is the person's.</summary>
+    Schedule,
 }
 
 /// <summary>A record an answer is about. The client turns these into links; the model never writes URLs.</summary>
-public sealed record ProtonRef(ProtonRefType Type, long Id, string Name, string? Domain = null);
+/// <param name="ParentId">For a record inside another one, that record's id: the project of an invoice or a meeting, the person of a work entry.</param>
+public sealed record ProtonRef(ProtonRefType Type, long Id, string Name, string? Domain = null, long? ParentId = null);
 
 /// <summary>The model sent input the tool can't use. The message is shown to the model so it can correct itself.</summary>
 public sealed class ProtonToolInputException(string message) : Exception(message);

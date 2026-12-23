@@ -32,7 +32,8 @@ public sealed class ReadHandedOutWorkTool(IRequirementService requirements) : Pr
         "project they see. Each with who has it, its deadline and where it stands (overdue, due_soon, open or done, with who " +
         "ticked it and when), late first; done ones only from the last days. Use it for \"what did I hand out\", \"what's " +
         "late from what I asked for\", \"did Sarah finish the facade drawings\", \"what got done this week\", and to report " +
-        "back on work the user gave out. Only the user's own: never what someone else handed out.";
+        "back on work the user gave out. Only the user's own: never what someone else handed out. To be shown the page " +
+        "(\"show me the work I handed out\"), open_page handed_out instead.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<MyWorkController>(nameof(MyWorkController.HandedOut));
 

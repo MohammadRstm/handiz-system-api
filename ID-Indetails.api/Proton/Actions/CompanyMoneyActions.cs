@@ -10,6 +10,7 @@ using ID_Indetails.api.DTO.Response.Company;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
@@ -86,6 +87,10 @@ public sealed class ProposeBillingSettingsTool(IBillingSettingsService settings)
             new ProtonPreview($"Change the {(domain == DomainCodes.Design ? "Design" : "Execution")} billing settings", changes, Area: domain),
             null);
     }
+
+    // the Finance settings of the business, where invoice numbering and terms sit
+    protected override ProtonResultPlace PlaceOf(BillingSettingsArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InSettings(ProtonSettingsSection.Finance, args.DomainCode);
 
     protected override object? RequestOf(BillingSettingsArgs args) => null;
 
@@ -169,6 +174,10 @@ public sealed class ProposeExchangeRateTool(IBillingSettingsService settings) : 
             null);
     }
 
+    // the Finance settings, where the exchange rates sit
+    protected override ProtonResultPlace PlaceOf(ExchangeRateArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InSettings(ProtonSettingsSection.Finance);
+
     protected override object RequestOf(ExchangeRateArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(ExchangeRateArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -240,6 +249,10 @@ public sealed class ProposeProjectMoneyTool(IProjectService projects) : ProtonAc
                 Confirm: ProtonConfirm.Typed, Phrase: MoneyText.Phrase(input.Revenue)),
             ProjectText.Ref(project));
     }
+
+    // the project's Financials tab, where its agreed revenue shows
+    protected override ProtonResultPlace PlaceOf(ProjectMoneyArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Financials);
 
     protected override object? RequestOf(ProjectMoneyArgs args) => args.Payment;
 
@@ -488,6 +501,10 @@ public sealed class ProposeOverheadTool(IOverheadService overhead) : ProtonActio
         }
     }
 
+    // the company expenses page, which lists expenses, one-offs and categories
+    protected override ProtonResultPlace PlaceOf(OverheadArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.CompanyExpenses);
+
     protected override object? RequestOf(OverheadArgs args) => args.Step switch
     {
         ProtonOverheadStep.AddGroup or ProtonOverheadStep.RenameGroup => new OverheadGroupRequest { Name = args.Name! },
@@ -704,6 +721,10 @@ public sealed class ProposeCompanyCashTool(ICompanyCashService cash) : ProtonAct
                 Confirm: ProtonConfirm.Typed, Phrase: MoneyText.Phrase(Math.Abs(adjustment.Amount)), Area: "company", Irreversible: true),
             null);
     }
+
+    // the Finance settings, where the cash book sits
+    protected override ProtonResultPlace PlaceOf(CompanyCashArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InSettings(ProtonSettingsSection.Finance);
 
     protected override object? RequestOf(CompanyCashArgs args) => (object?)args.Opening ?? args.Adjustment;
 

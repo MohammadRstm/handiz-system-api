@@ -2,6 +2,7 @@ using ID_Indetails.api.Authorization;
 using ID_Indetails.api.Business.Auth;
 using ID_Indetails.api.Business.Employees;
 using ID_Indetails.api.Business.Meetings;
+using ID_Indetails.api.Business.Payroll;
 using ID_Indetails.api.Business.WorkEntries;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.DTO.Request.WorkEntries;
@@ -17,6 +18,7 @@ using ID_Indetails.api.Services.Auth.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Meetings.Implementation;
 using ID_Indetails.api.Services.Payroll.Abstraction;
+using ID_Indetails.api.Services.Payroll.Implementation;
 using ID_Indetails.api.Services.Projects.Implementation;
 using ID_Indetails.api.Services.Settings.Abstraction;
 using ID_Indetails.api.Services.WorkEntries.Abstraction;
@@ -38,6 +40,7 @@ public sealed class MyWorkService(
     IOvertimeService overtime,
     IBlockedChangeRepository blockedChanges,
     IPayrollRepository payroll,
+    IPayrollInputs payrollInputs,
     IOpenMonths openMonths,
     IClock clock) : IMyWorkService
 {
@@ -54,7 +57,7 @@ public sealed class MyWorkService(
     {
         var actor = await ActorAsync(cancellationToken);
         var person = (await entries.PeopleAsync([actor.UserId], cancellationToken)).Single();
-        return await SummaryAsync(person, query, cancellationToken);
+        return await SummaryAsync(person, query, withBalance: true, cancellationToken);
     }
 
     public async Task<WorkSummaryResponse> SummaryForPersonAsync(long userId, WorkSummaryQuery query, CancellationToken cancellationToken = default)
@@ -66,7 +69,8 @@ public sealed class MyWorkService(
             throw new NotFoundException("Employee not found.");
         }
 
-        return await SummaryAsync(person, query, cancellationToken);
+        // which overtime made up missing hours is pay information, as on their overtime
+        return await SummaryAsync(person, query, withBalance: actor.Has(PermissionCodes.SalaryView), cancellationToken);
     }
 
     public async Task<IReadOnlyList<MyProjectResponse>> MyProjectsAsync(CancellationToken cancellationToken = default)
@@ -199,7 +203,41 @@ public sealed class MyWorkService(
 
     private Task<UserAccess> ActorAsync(CancellationToken cancellationToken) => permissions.GetAccessAsync(currentUser.Id, cancellationToken);
 
-    private async Task<WorkSummaryResponse> SummaryAsync(WorkPerson person, WorkSummaryQuery query, CancellationToken cancellationToken)
+    /// <summary>
+    /// Their overtime less what made up missing hours, all time and this month. Each month is worked out as its hours
+    /// balance is, so only the months with overtime are loaded. Null for whoever keeps no hours balance.
+    /// </summary>
+    private async Task<OvertimeBalanceResponse?> OvertimeBalanceAsync(
+        long userId,
+        IReadOnlyList<WorkEntryView> views,
+        IReadOnlyDictionary<long, int> overtimeById,
+        CancellationToken cancellationToken)
+    {
+        var person = (await payroll.UsersAsync([userId], cancellationToken)).Single();
+        if (!PayrollInputs.LedgerApplies(person))
+        {
+            return null;
+        }
+
+        var logged = views
+            .Where(e => overtimeById.GetValueOrDefault(e.Id) > 0)
+            .GroupBy(e => WorkStats.MonthStartOf(clock.ToCompanyDate(e.StartedAt)))
+            .ToDictionary(g => g.Key, g => g.Sum(e => overtimeById[e.Id]));
+        var madeUp = (await payrollInputs.ForAsync([person], logged.Keys.ToList(), cancellationToken))
+            .Where(m => m.Input.LedgerApplies)
+            .ToDictionary(
+                m => m.Input.Month,
+                m => SalaryCalculator.LedgerOf(m.Input, SalaryCalculator.SoFar(m.Input, Overtime.Of(m.Input.Work, m.Input.Calendar))).MadeUp);
+
+        static OvertimeFiguresResponse Figures(int all, int made) => new(all, made, all - made);
+        var thisMonth = WorkStats.MonthStartOf(clock.CompanyToday);
+        return new OvertimeBalanceResponse(
+            Figures(logged.Values.Sum(), madeUp.Values.Sum()),
+            Figures(logged.GetValueOrDefault(thisMonth), madeUp.GetValueOrDefault(thisMonth)));
+    }
+
+    /// <param name="withBalance">Whether to say how much of the overtime made up missing hours.</param>
+    private async Task<WorkSummaryResponse> SummaryAsync(WorkPerson person, WorkSummaryQuery query, bool withBalance, CancellationToken cancellationToken)
     {
         var views = await entries.ListAsync(new WorkEntrySearch(UserId: person.Id), cancellationToken);
         var overtimeById = await overtime.OvertimeOfAsync(views, cancellationToken);
@@ -245,6 +283,7 @@ public sealed class MyWorkService(
             WorkStats.Minutes(worked, lastQuarterStart, Min(lastQuarterStart.AddDays(elapsedDays), quarterStart.AddDays(-1))),
             views.Sum(e => e.Minutes),
             views.Sum(e => overtimeById.GetValueOrDefault(e.Id)),
+            withBalance ? await OvertimeBalanceAsync(person.Id, views, overtimeById, cancellationToken) : null,
             views.Count,
             worked.Count > 0 ? worked.Min(w => w.Day) : null,
             views.Select(e => e.ProjectId).Distinct().Count(),

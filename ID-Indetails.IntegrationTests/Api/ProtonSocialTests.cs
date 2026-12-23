@@ -16,7 +16,7 @@ using Shouldly;
 namespace ID_Indetails.IntegrationTests.Api;
 
 /// <summary>Proton with Meta answered by the fake and the Social family of actions switched on.</summary>
-public sealed class ProtonSocialApiFactory : ProtonApiFactory
+public class ProtonSocialApiFactory : ProtonApiFactory
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

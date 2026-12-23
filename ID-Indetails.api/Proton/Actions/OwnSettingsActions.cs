@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Request.Notifications;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Auth.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
 using ID_Indetails.api.Services.Notifications.Abstraction;
@@ -54,6 +55,10 @@ public sealed class ProposeRemoveMyPhotoTool(IAuthService auth, IEmployeeService
         var me = await employees.RemoveMyPhotoAsync(cancellationToken);
         return new ProtonActionDone("Removed your profile photo.", "person", me.Id, []);
     }
+
+    // the user's own profile, which no longer shows the photo: an employee's, else the admin's in the company area
+    protected override ProtonResultPlace PlaceOf(RemoveMyPhotoArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Either(ProtonResultPlace.OnPage(ProtonPage.MyProfile), ProtonResultPlace.OnPage(ProtonPage.CompanyProfile));
 }
 
 public sealed record MyProtonSuggestionsArgs(MyProtonSuggestionsRequest Request, bool Before);
@@ -106,6 +111,9 @@ public sealed class ProposeMyProtonSuggestionsTool(IAuthService auth, IEmployeeS
         var me = await employees.SetMyProtonSuggestionsAsync(args.Request, cancellationToken);
         return new ProtonActionDone($"Reply suggestions are {SettingsText.OnOff(args.Request.Enabled).ToLowerInvariant()} for you.", "person", me.Id, []);
     }
+
+    // the switch is on the General settings section, with the company's own
+    protected override ProtonResultPlace PlaceOf(MyProtonSuggestionsArgs args, ProtonActionDone done) => ProtonResultPlace.InSettings(ProtonSettingsSection.General);
 }
 
 public sealed record MyProtonOffersArgs(MyProtonOffersRequest Request, bool Before);
@@ -161,6 +169,9 @@ public sealed class ProposeMyProtonOffersTool(IAuthService auth, IEmployeeServic
         var me = await employees.SetMyProtonOffersAsync(args.Request, cancellationToken);
         return new ProtonActionDone($"Offers are {SettingsText.OnOff(args.Request.Enabled).ToLowerInvariant()} for you.", "person", me.Id, []);
     }
+
+    // the switch is on the General settings section, with the company's own
+    protected override ProtonResultPlace PlaceOf(MyProtonOffersArgs args, ProtonActionDone done) => ProtonResultPlace.InSettings(ProtonSettingsSection.General);
 }
 
 /// <param name="Before">Their quiet hours and muted categories as proposed (<see cref="NotificationText.Signature"/>).</param>
@@ -263,6 +274,9 @@ public sealed class ProposeNotificationSettingsTool(INotificationSettingsService
         await settings.SaveAsync(args.Request, cancellationToken);
         return new ProtonActionDone("Saved your push settings.", "notification_settings", context.Access.UserId, []);
     }
+
+    protected override ProtonResultPlace PlaceOf(NotificationSettingsArgs args, ProtonActionDone done)
+        => new ProtonResultPlace.Nowhere("Push settings (quiet hours and muted categories) are kept in the phone app: the web app has no page for them.");
 }
 
 public sealed record RemoveDeviceArgs(long DeviceId);
@@ -309,6 +323,9 @@ public sealed class ProposeRemoveDeviceTool(IDeviceService devices) : ProtonActi
         await devices.DeleteAsync(args.DeviceId, cancellationToken);
         return new ProtonActionDone("Signed that phone out.", "device", args.DeviceId, []);
     }
+
+    protected override ProtonResultPlace PlaceOf(RemoveDeviceArgs args, ProtonActionDone done)
+        => new ProtonResultPlace.Nowhere("A person's signed-in phones are listed only in the phone app: the web app has no page for them.");
 }
 
 internal static class NotificationText

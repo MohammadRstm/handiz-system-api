@@ -11,6 +11,7 @@ using ID_Indetails.api.DTO.Response.Employees;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Repositories.Auth.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
 using ID_Indetails.api.Services.Invitations.Abstraction;
@@ -218,6 +219,9 @@ public sealed class ProposeEmployeeAccessTool(
                 return new ProtonActionDone($"Removed {AccessText.Name(updated)}'s profile photo.", "person", updated.Id, [AccessText.Ref(updated)]);
         }
     }
+
+    // the person's own page, where their role, business and photo show
+    protected override ProtonResultPlace PlaceOf(PersonAccessArgs args, ProtonActionDone done) => ProtonResultPlace.Of(ProtonRefType.Person, args.UserId);
 }
 
 public sealed record PermissionChangeInput
@@ -365,6 +369,9 @@ public sealed class ProposePermissionsTool(
             (updated.PreviousRole is null ? "" : $" They are now {PeopleText.RoleWords(updated.Role).ToLowerInvariant()}."),
             "person", person.Id, [AccessText.Ref(person)]);
     }
+
+    // the person's own page, where their access shows
+    protected override ProtonResultPlace PlaceOf(PermissionsArgs args, ProtonActionDone done) => ProtonResultPlace.Of(ProtonRefType.Person, args.UserId);
 }
 
 public enum ProtonStaffInvitationStep
@@ -516,6 +523,18 @@ public sealed class ProposeInvitationTool(
             args.Step == ProtonStaffInvitationStep.Create ? $"Sent the invitation to {sent.Email}." : $"Sent a new invitation link to {sent.Email}.",
             "invitation", sent.UserId, [new ProtonRef(ProtonRefType.Person, sent.UserId, sent.Email, sent.Domain)]);
     }
+
+    // a new invitee: the people list their business keeps (Design's People page, else the company overview's People tab);
+    // a resent link: the invitee's own page
+    protected override ProtonResultPlace PlaceOf(InvitationArgs args, ProtonActionDone done) => args.Step switch
+    {
+        ProtonStaffInvitationStep.Resend => ProtonResultPlace.Of(ProtonRefType.Person, args.UserId!.Value),
+        _ when args.DomainCode == DomainCodes.Design => ProtonResultPlace.Either(ProtonResultPlace.OnPage(ProtonPage.People, DomainCodes.Design), CompanyPeople),
+        _ => ProtonResultPlace.Either(CompanyPeople, ProtonResultPlace.Of(done.Refs[0])),
+    };
+
+    // People is Design's page: elsewhere people are listed on the company overview's People tab
+    private static readonly ProtonResultPlace CompanyPeople = ProtonResultPlace.OnCompanyTab(ProtonCompanyTab.People);
 
     /// <summary>Who may invite whom, and that the inviter holds everything the role hands out: as the service checks it.</summary>
     private async Task<InvitationPolicy.Decision> CheckMayInviteAsync(ProtonToolContext context, string role, string? domain, CancellationToken cancellationToken)

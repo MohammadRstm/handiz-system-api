@@ -5,6 +5,7 @@ using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -136,4 +137,8 @@ public sealed class ProposeBlockedChangeTool(IBlockedChangeService changes) : Pr
         await changes.ForceAsync(args.ChangeId, cancellationToken: cancellationToken);
         return new ProtonActionDone($"Made the refused change on {current.ProjectTitle}.", "blocked_change", args.ChangeId, [target]);
     }
+
+    // the refused change's own window, which now shows it decided (a forced change's effect is on the project, but a dropped one has none)
+    protected override ProtonResultPlace PlaceOf(BlockedChangeArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnSurface(ProtonSurface.BlockedChange, done.Refs[0].Id, args.ChangeId, done.Refs[0].Domain);
 }

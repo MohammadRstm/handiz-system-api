@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Request.Execution;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Execution.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
@@ -41,6 +42,10 @@ public sealed class ProposePocketContributionTool(IProjectService projects, IPoc
         "Propose moving part of an Execution client site's money into the pocket money: an amount the user gave, or round_off, " +
         "which moves what is over the site's last whole thousand of profit so it is left with a round number. It lowers the " +
         "site's profit, never what the client owes, and never takes the profit to zero. The user checks the amount on the card before confirming.";
+
+    // the pocket money's moves, where the money now shows
+    protected override ProtonResultPlace PlaceOf(PocketContributionArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.Pocket, DomainCodes.Execution, ProtonPageTab.Transactions);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -149,6 +154,10 @@ public sealed class ProposePocketDecisionTool(IProjectService projects, IPocketS
         "the user gave from the pocket money to the site, at most what the pocket holds; deny turns it down. A request is " +
         "decided once and can't be undone. Paying a site raises its profit, never what the client owes. The user checks " +
         "the amount on the card before confirming.";
+
+    // a payout is a move in the pocket's transactions; a denial leaves the waiting requests, on its overview
+    protected override ProtonResultPlace PlaceOf(PocketDecisionArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.Pocket, DomainCodes.Execution, args.Approve is null ? ProtonPageTab.Overview : ProtonPageTab.Transactions);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -270,6 +279,12 @@ public sealed class ProposePocketRequestTool(IProjectService projects, IPocketSe
         "Propose asking the pocket money for money for an Execution client site that is running short. The request names " +
         "no amount: the app suggests what brings the site back to a 10% margin, and whoever approves it chooses the amount " +
         "(propose_pocket_decision). A site has at most one request waiting.";
+
+    // the pocket money's overview, where the waiting request is listed; else the site's own overview
+    protected override ProtonResultPlace PlaceOf(PocketRequestArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Either(
+            ProtonResultPlace.OnPage(ProtonPage.Pocket, DomainCodes.Execution, ProtonPageTab.Overview),
+            ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Financials, ProtonProjectPart.Overview));
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

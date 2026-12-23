@@ -55,13 +55,48 @@ public sealed record MyOvertimeDayResponse(DateOnly Date, bool DayOff, int Overt
 
 /// <summary>
 /// A working day short of its hours: what it expected (its whole span once the break counts), the normal work logged
-/// on it, the break counted with that work (0 before the break counts, and on a day with nothing logged), and what is missing.
+/// on it, the break counted with that work (0 before the break counts, and on a day with nothing logged), and how short that left it.
 /// </summary>
-public sealed record MyShortDayResponse(DateOnly Date, int ExpectedMinutes, int WorkedMinutes, int BreakMinutes, int ShortMinutes);
+/// <param name="ShortMinutes">Short on the day itself: <paramref name="ExcusedMinutes"/> + <paramref name="MadeUpMinutes"/> + <paramref name="MissingMinutes"/>.</param>
+/// <param name="ExcusedMinutes">Covered by hours excused in the month, or worked as normal hours on a day off.</param>
+/// <param name="MadeUpMinutes">Covered by the month's overtime.</param>
+/// <param name="MissingMinutes">Still missing.</param>
+/// <param name="MadeUpBy">The work entries whose overtime made the day up, earliest first.</param>
+public sealed record MyShortDayResponse(
+    DateOnly Date,
+    int ExpectedMinutes,
+    int WorkedMinutes,
+    int BreakMinutes,
+    int ShortMinutes,
+    int ExcusedMinutes,
+    int MadeUpMinutes,
+    int MissingMinutes,
+    IReadOnlyList<MadeUpByResponse> MadeUpBy);
+
+/// <param name="Minutes">The part of the entry's overtime that went to the day.</param>
+public sealed record MadeUpByResponse(
+    long WorkEntryId,
+    string ProjectTitle,
+    string? ProjectIcon,
+    string? ProjectTint,
+    string Description,
+    DateTime StartedAt,
+    DateTime EndedAt,
+    int Minutes);
 
 /// <param name="Applies">Whether the person keeps an hours balance at all (Design employees on a salary); no days when not.</param>
 /// <param name="Days">The month's working days short of their hours, oldest first; while the month runs, up to yesterday.</param>
-public sealed record MyShortDaysResponse(DateOnly Month, bool InProgress, bool Applies, IReadOnlyList<MyShortDayResponse> Days);
+/// <param name="MissingMinutes">Still missing over the month, as its hours balance has it.</param>
+/// <param name="MissingDays">Days with hours still missing.</param>
+/// <param name="MadeUpDays">Days overtime made up, with nothing missing any more.</param>
+public sealed record MyShortDaysResponse(
+    DateOnly Month,
+    bool InProgress,
+    bool Applies,
+    int MissingMinutes,
+    int MissingDays,
+    int MadeUpDays,
+    IReadOnlyList<MyShortDayResponse> Days);
 
 /// <param name="MadeUpMinutes">Overtime that made up missing hours; null as on each entry.</param>
 /// <param name="PaidMinutes">Overtime paid as overtime; null as on each entry.</param>

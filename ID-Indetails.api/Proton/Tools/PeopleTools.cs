@@ -361,7 +361,8 @@ public sealed class GetPersonOvertimeTool(IMyTimeService myTime) : ProtonTool<Pe
 
     public override string Description =>
         "One person's overtime in a month (this month by default), day by day: the minutes of overtime, whether the day " +
-        "was a day off, and how many entries. Minutes only, never what is paid. Design only.";
+        "was a day off, and how many entries. It is everything logged outside their schedule, some of which may have made " +
+        "up missing hours: which part, and what is paid, is pay information this never gives. Design only.";
 
     public override string? OnlyInDomain => DomainCodes.Design;
 

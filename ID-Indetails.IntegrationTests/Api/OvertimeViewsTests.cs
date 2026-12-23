@@ -86,6 +86,25 @@ public class OvertimeViewsTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task What_overtime_made_up_shows_to_the_person_and_to_salary_viewers_only()
+    {
+        var (superAdmin, designer, _, _) = await JuneAsync();
+        await JoinedInJanuaryAsync(designer);
+        var (_, _, designAdmin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Design);
+        var url = $"/api/employees/{designer.User.Id}/work-summary";
+
+        // June closed short, so all 4 hours of its overtime made up missing ones
+        var mine = (await OkAsync<WorkSummaryResponse>("/api/me/work-summary", designer)).Overtime;
+        mine.ShouldNotBeNull().AllTime.ShouldBe(new OvertimeFiguresResponse(240, 240, 0));
+        mine.ThisMonth.ShouldBe(new OvertimeFiguresResponse(0, 0, 0));
+        (await OkAsync<WorkSummaryResponse>(url, superAdmin)).Overtime.ShouldBe(mine);
+
+        var seen = await OkAsync<WorkSummaryResponse>(url, designAdmin);
+        seen.TotalOvertimeMinutes.ShouldBe(240);
+        seen.Overtime.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task A_person_s_summary_splits_their_overtime_and_outlasts_their_account()
     {
         var (superAdmin, designer, _, second) = await JuneAsync();

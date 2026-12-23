@@ -389,7 +389,7 @@ public static class ProtonSpots
         [ProtonSpot.HandedOutDone] = new("the done requirements", "recently finished") { Page = ProtonPage.HandedOut },
         [ProtonSpot.MyWorkActivity] = new("your activity", "six months of days worked") { Page = ProtonPage.MyWork },
         [ProtonSpot.MyWorkEntries] = new("your entries", "your logged work by day") { Page = ProtonPage.MyWork, Rows = ProtonRefType.WorkEntry },
-        [ProtonSpot.LogHoursShortDays] = new("the days you were short", "missing hours, hours owed") { Page = ProtonPage.LogHours },
+        [ProtonSpot.LogHoursShortDays] = new("your missing hours", "short days, hours owed or made up") { Page = ProtonPage.LogHours },
         [ProtonSpot.LogHoursRequirements] = new("your requirements", "assigned work, your deadlines", PermissionCodes.RequirementView) { Page = ProtonPage.LogHours, Rows = ProtonRefType.Requirement },
 
         // Execution: the pocket money, a site staff member's daily log

@@ -53,10 +53,15 @@ Rules (`Business/Requirements/MyRequirements.cs`):
 
 | Method and path | Needs | Purpose |
 |---|---|---|
-| `GET /api/me/short-days?month=YYYY-MM` | `work_entry:view_own` | The caller's working days in a month (this month by default) short of their required hours: Home's "Days you were short" |
+| `GET /api/me/short-days?month=YYYY-MM` | `work_entry:view_own` | The caller's working days in a month (this month by default) short of their required hours, and what made them up: Home's "Missing hours", and the made-up days on My work |
 
 - The days are the ones the month's ledger counts (from the day they joined, up to yesterday while the month runs), oldest first, each with what it expected, the normal work logged on it, the break counted with that work and what is missing, as the month's ledger counts it (`Business/Payroll/HoursLedger.cs`, `ShortDays`). From 1 December 2026 a day expects its whole span: a day with work has its break counted with it (taken, or paid by the company on a short day), so it is short of its required hours; a day with nothing logged is short its whole span (8h for a 9 to 5).
-- A day with all its required hours in isn't listed. Neither are excused days (time off, holidays, day excuses), and a month excused whole lists none. Overtime on another day doesn't fill a day: the month's balance (above) is where overtime makes up missing hours.
+- A day with all its required hours in isn't listed. Neither are excused days (time off, holidays, day excuses), and a month excused whole lists none. A day stays listed once it is made up.
+- **Made-up days** (decided 23 December 2026, `Business/Payroll/MadeUpDays.cs`): the overtime the ledger says made up missing hours fills the oldest short day first, however little it is short, whether it was worked before or after that day. It never crosses into another month, and it changes no pay: the ledger still decides which overtime counts. While the month runs it stops at yesterday like the rest, so a day's overtime makes up hours from the next day on.
+  - Each day gives `shortMinutes` (short on the day itself) = `excusedMinutes` + `madeUpMinutes` + `missingMinutes` (still missing), and `madeUpBy`: the entries whose overtime covered it, earliest first, each with its minutes.
+  - `excusedMinutes`: excused minutes name no day, and hours approved as normal hours on a day off belong to no short day, so what they cover fills the oldest short days, before overtime does.
+  - Example: short 2h on Monday and 8h on Tuesday, then 8h on Saturday: Monday is made up, Tuesday has 6h made up and 2h missing.
+  - The month's `missingMinutes` is the ledger's `shortMinutes`; `missingDays` counts the days still short and `madeUpDays` those overtime made up in full.
 - The month can't be in the future or before the caller joined (`400`). `applies` is false, with no days, for whoever keeps no hours balance.
 
 ## My overtime

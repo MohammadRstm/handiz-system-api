@@ -35,6 +35,15 @@ internal sealed class ProtonStreamedMessage
         }
     }
 
+    /// <summary>The web tool the provider starts with this event; null for any other event, its tool search included.</summary>
+    public static string? WebToolIn(JsonElement streamEvent)
+        => streamEvent.TryGetProperty("type", out var type) && type.ValueEquals("content_block_start")
+            && streamEvent.TryGetProperty("content_block", out var block)
+            && block.TryGetProperty("type", out var kind) && kind.ValueEquals("server_tool_use")
+            && block.TryGetProperty("name", out var name) && name.GetString() is ProtonToolNames.WebSearch or ProtonToolNames.WebFetch
+                ? name.GetString()
+                : null;
+
     public void Add(JsonElement streamEvent)
     {
         var json = JsonNode.Parse(streamEvent.GetRawText())!.AsObject();

@@ -54,5 +54,7 @@ and open a normal PR in ID-Indetails-api.
   changes the same lines. The setting itself is off by default.
 - Proton searching the web for a person, a company or a project by name when asked (23 Dec 2026, `persona.md`, "Beyond the company") is the demo's own
   for now: ID's Proton keeps every name out of its searches.
+- So are the tools shown by name and the answers typed out (23 Dec 2026): `ProtonToolNames.cs` and the status event's `tool`
+  here, `useTyping.ts` in the client.
 - BAD's public website is its own repository, `bad-website`, published to the demo server by its own Publish workflow
   from commit `1929e6b` (the version that reads this API's public website endpoints).

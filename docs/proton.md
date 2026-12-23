@@ -768,9 +768,13 @@ submits or sends anything itself.
   else's, access changed, busy), validation, and a button that wasn't offered. A refusal is an ordinary error response
   with its own status code.
 - **Then** `200 text/event-stream` with `Cache-Control: no-cache` and `X-Accel-Buffering: no`:
-  - `status` `{text}`: a fixed phrase per tool (`Proton/Agent/IProtonListener.cs`), never the tool's input or data.
+  - `status` `{text, tool}`: a fixed phrase per tool (`Proton/Agent/IProtonListener.cs`) and the tool's name on screen
+    (`ProtonToolNames.cs`: "Projects", "Web search", "Card: send invoice"), never its input or data. `tool` is null for
+    the tools that only add buttons. The provider's own web search and page reading are named too. A new tool takes a
+    name from its code name; give it one in `ProtonToolNames` when that reads badly.
   - `delta` `{trip, text}`: the answer as the model writes it. `trip` is the model call: a later call's text replaces
-    an earlier one's (text written before a tool call is often superseded).
+    an earlier one's (text written before a tool call is often superseded). When the earlier text is the answer itself,
+    and the call after it only added buttons or a chart, the later call's text starts with it.
   - `done`: the same `ProtonReplyResponse` the JSON endpoint gives.
   - `error`: the uniform `{type, code, message, errors, traceId}`, from the same mapping as the exception handler
     (`Middlewares/ApiErrorMapping.cs`).
@@ -786,10 +790,15 @@ submits or sends anything itself.
 - **Caching**: the system prompt carries an explicit cache breakpoint (it caches the tools and the prompt for
   everyone), and the request's automatic breakpoint caches the conversation so far.
 - **Proxies**: nginx passes events on at once because of `X-Accel-Buffering: no` (and `gzip` is already off on
-  `/api/`). Caddy's `encode` is left as it is until the staging stack shows whether it buffers `text/event-stream`
+  `/api/`). nginx uses that header up unless told otherwise, so with a second nginx in front (the demo server) the
+  client's own must hand it on (`proxy_pass_header` in its `deploy/nginx/default.conf.template`), or the outer one
+  holds the whole answer until it is finished. Caddy's `encode` is left as it is until the staging stack shows whether it buffers `text/event-stream`
   (decision 17c).
 - **Client**: `protonStream.ts` reads the stream with fetch (the same token, one refresh on a 401). The chat shows the
-  status line and the text as it arrives, and a Stop button while an answer is running.
+  status line, the tools used so far, and a Stop button while an answer is running. The text is typed out as it
+  arrives, each word fading in (`useTyping.ts`; all at once for someone who asked for less motion), and the chat
+  follows it only while the reader is at the bottom. The tools stay named under the answer in that tab; a chat opened
+  again from the saved ones doesn't list them.
 
 ## Conversations and follow-ups
 

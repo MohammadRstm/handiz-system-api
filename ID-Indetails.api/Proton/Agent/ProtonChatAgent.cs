@@ -470,7 +470,7 @@ public sealed class ProtonChatAgent(
                 };
                 var response = listener is null
                     ? await anthropic.Messages.Create(request, cancellationToken)
-                    : await StreamAsync(request, listener, trip, turn, cancellationToken);
+                    : await StreamAsync(request, listener, trip, answered, turn, cancellationToken);
                 turn.Count(response);
 
                 var (assistant, toolUses) = ProtonEcho.Of(response);
@@ -578,7 +578,7 @@ public sealed class ProtonChatAgent(
             {
                 if (listener is not null)
                 {
-                    await listener.StatusAsync(ProtonStatus.Of(toolUse.Name), cancellationToken);
+                    await listener.StatusAsync(ProtonStatus.Of(toolUse.Name), ProtonToolNames.Of(toolUse.Name), cancellationToken);
                 }
 
                 // One at a time: the tools share the request's database context.
@@ -624,11 +624,16 @@ public sealed class ProtonChatAgent(
     /// together for the tool loop. The stream may run as long as the whole question may. A stream cut off before its
     /// reply is whole (Stop, a dropped connection, the time limit) still counts the tokens the provider reported so far.
     /// </summary>
+    /// <param name="kept">
+    /// The answer earlier calls wrote, when this one only adds to it: this call's text replaces theirs on screen, so it
+    /// starts with it, or a finished answer would vanish while its closing line is written.
+    /// </param>
     private async Task<Message> StreamAsync(
-        MessageCreateParams request, IProtonListener listener, int trip, ProtonTurn turn, CancellationToken cancellationToken)
+        MessageCreateParams request, IProtonListener listener, int trip, string kept, ProtonTurn turn, CancellationToken cancellationToken)
     {
         var client = anthropic.WithOptions(o => o with { Timeout = TimeSpan.FromSeconds(options.Value.StreamQuestionTimeoutSeconds) });
         var message = new ProtonStreamedMessage();
+        var before = kept.Length > 0 ? $"{kept}\n\n" : "";
         try
         {
             await foreach (var streamEvent in client.Messages.CreateStreaming(request, cancellationToken))
@@ -636,7 +641,13 @@ public sealed class ProtonChatAgent(
                 message.Add(streamEvent.Json);
                 if (streamEvent.TryPickContentBlockDelta(out var block) && block.Delta.TryPickText(out var text))
                 {
-                    await listener.DeltaAsync(trip, text.Text, cancellationToken);
+                    await listener.DeltaAsync(trip, before + text.Text, cancellationToken);
+                    before = "";
+                }
+                else if (ProtonStreamedMessage.WebToolIn(streamEvent.Json) is { } web)
+                {
+                    // the provider runs these itself, inside the call, so RunToolsAsync never sees them
+                    await listener.StatusAsync(ProtonStatus.Of(web), ProtonToolNames.Of(web), cancellationToken);
                 }
             }
         }

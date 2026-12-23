@@ -71,6 +71,7 @@ public class ProtonStreamTests(ProtonApiFactory api) : IClassFixture<ProtonApiFa
 
         events.Select(e => e.Name).Distinct().ShouldBe(["status", "delta", "done"]);
         events.First(e => e.Name == "status").Data["text"]!.GetValue<string>().ShouldBe("Going through the projects…");
+        events.First(e => e.Name == "status").Data["tool"]!.GetValue<string>().ShouldBe("Projects");
         string.Concat(events.Where(e => e.Name == "delta").Select(e => e.Data["text"]!.GetValue<string>()))
             .ShouldBe($"You have one active project: {project.Title}.");
         var done = events.Last().Data.Deserialize<ProtonReplyResponse>(Json)!;
@@ -84,6 +85,47 @@ public class ProtonStreamTests(ProtonApiFactory api) : IClassFixture<ProtonApiFa
 
         // and the tool's streamed input arrived whole
         api.Anthropic.ToolResults(1).ShouldHaveSingleItem().ToJsonString().ShouldContain(project.Title);
+    }
+
+    [Fact]
+    public async Task An_answer_stays_on_screen_while_the_line_after_its_buttons_is_written()
+    {
+        var superAdmin = await SuperAdminAsync();
+        api.Anthropic.Reply(
+            FakeAnthropic.Blocks("tool_use",
+                new { type = "text", text = "Library fit-out is 12 days late." },
+                new { type = "tool_use", id = "toolu_1", name = "suggest_replies", input = new { replies = new[] { "Why is it late?", "Who is on it?" } } }),
+            FakeAnthropic.Text("Want me to open it?"));
+
+        using var response = await StreamAsync(superAdmin, new { text = "What is late?" });
+
+        var events = Parse(await response.Content.ReadAsStringAsync()).ToList();
+        string Written(int trip) => string.Concat(
+            events.Where(e => e.Name == "delta" && e.Data["trip"]!.GetValue<int>() == trip).Select(e => e.Data["text"]!.GetValue<string>()));
+        Written(1).ShouldBe("Library fit-out is 12 days late.");
+        Written(2).ShouldBe("Library fit-out is 12 days late.\n\nWant me to open it?");
+        events.Last().Data["reply"]!.GetValue<string>().ShouldBe(Written(2));
+        // the buttons are not a tool worth naming
+        events.Where(e => e.Name == "status").ShouldAllBe(e => e.Data["tool"] == null);
+    }
+
+    [Fact]
+    public async Task A_web_search_the_provider_runs_is_named_and_what_was_searched_for_never_is()
+    {
+        var superAdmin = await SuperAdminAsync();
+        api.Anthropic.Reply(FakeAnthropic.Blocks("end_turn",
+            new { type = "server_tool_use", id = "srvtoolu_0", name = "tool_search_tool_bm25", input = new { query = "projects" } },
+            new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "cement price Beirut" } },
+            new { type = "text", text = "It went up a little." }));
+
+        using var response = await StreamAsync(superAdmin, new { text = "How is the cement price going?" });
+
+        var events = Parse(await response.Content.ReadAsStringAsync()).ToList();
+        var status = events.Where(e => e.Name == "status").ShouldHaveSingleItem().Data;
+        status["text"]!.GetValue<string>().ShouldBe("Searching the web…");
+        status["tool"]!.GetValue<string>().ShouldBe("Web search");
+        status.ToJsonString().ShouldNotContain("cement");
+        events.Last().Name.ShouldBe("done");
     }
 
     [Fact]

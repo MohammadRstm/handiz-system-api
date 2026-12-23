@@ -6,7 +6,8 @@ namespace ID_Indetails.api.Proton.Agent;
 /// </summary>
 public interface IProtonListener
 {
-    Task StatusAsync(string phrase, CancellationToken cancellationToken);
+    /// <param name="tool">The tool's name on screen (<see cref="ProtonToolNames"/>); null for one that isn't shown.</param>
+    Task StatusAsync(string phrase, string? tool, CancellationToken cancellationToken);
 
     /// <param name="trip">Which model call wrote it: text from an earlier call is replaced by a later one's.</param>
     Task DeltaAsync(int trip, string text, CancellationToken cancellationToken);
@@ -53,6 +54,13 @@ public static class ProtonStatus
         ["refresh_page"] = "Refreshing the page…",
         ["show_spot"] = "Finding it on the page…",
         ["present_data"] = "Laying out the figures…",
+        ["calculate"] = "Doing the sums…",
+        ["add_up"] = "Doing the sums…",
+        ["fill_form"] = "Filling in the form…",
+        ["open_surface"] = "Opening it…",
+        ["save_to_memory"] = "Making a note of it…",
+        [ProtonToolNames.WebSearch] = "Searching the web…",
+        [ProtonToolNames.WebFetch] = "Reading a web page…",
     };
 
     public const string Default = "Looking into it…";
@@ -61,5 +69,10 @@ public static class ProtonStatus
         => Phrases.TryGetValue(tool, out var phrase) ? phrase
             : tool.StartsWith("propose_", StringComparison.Ordinal) ? "Preparing the change…"
             : tool.StartsWith("schedule_social_", StringComparison.Ordinal) ? "Scheduling the posts…"
+            : Reads(tool) && ProtonToolNames.Of(tool) is { } name ? $"Checking: {name}…"
             : Default;
+
+    private static bool Reads(string tool)
+        => tool.StartsWith("get_", StringComparison.Ordinal) || tool.StartsWith("list_", StringComparison.Ordinal)
+            || tool.StartsWith("read_", StringComparison.Ordinal);
 }

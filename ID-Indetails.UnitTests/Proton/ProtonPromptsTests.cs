@@ -179,13 +179,22 @@ public class ProtonPromptsTests
     }
 
     [Fact]
-    public void The_chat_prompt_says_where_looking_online_helps_and_never_for_people()
+    public void The_chat_prompt_says_where_looking_online_helps_and_never_for_how_the_staff_work()
     {
         ProtonPrompts.Chat.ShouldContain("- Where looking it up helps, when web search is available.");
         ProtonPrompts.Chat.ShouldContain("never the amount, the site or the supplier");
         ProtonPrompts.Chat.ShouldContain("after the company's own holidays (`list_holidays`)");
-        ProtonPrompts.Chat.ShouldContain("never a client's or a lead's name");
-        ProtonPrompts.Chat.ShouldContain("**Never for people:**");
+        ProtonPrompts.Chat.ShouldContain("without a client's or a lead's name unless the user asked to look that one up");
+        ProtonPrompts.Chat.ShouldContain("**Never for how the staff work:**");
+    }
+
+    [Fact]
+    public void The_chat_prompt_looks_up_anyone_or_anything_asked_for_by_name_and_sends_nothing_else_from_the_records()
+    {
+        ProtonPrompts.Chat.ShouldContain("- When the user asks you to look up someone or something by name, do it");
+        ProtonPrompts.Chat.ShouldContain("Never refuse because it is a name");
+        ProtonPrompts.Chat.ShouldContain("- Never send anything else from the company's records into a web search");
+        ProtonPrompts.Chat.ShouldContain("never make up a link");
     }
 
     [Fact]

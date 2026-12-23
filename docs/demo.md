@@ -34,6 +34,8 @@ With it on:
   (`Email:FromName`, `Email:ProductName`) and until a company is saved (`Company:DefaultName`), and the client has its
   own (`src/shared/brand.ts`, `index.html`, `public/offline.html`, the manifest in `vite.config.ts`). Pushes, off here,
   keep ID's name (`Business/Push/PushText.cs`). A new lead changes all of these.
+- A chat with Proton runs to 150,000 tokens before it carries on from a recap (`Proton:MaxConversationInputTokens`, 80,000
+  elsewhere), so it remembers what it just found. Long chats cost more: past 100,000 tokens the model's price goes up.
 - Execution isn't shown. The client offers no way into it (`src/app/permissions/shownDomains.ts`), and Proton says it
   isn't available and opens nothing of it (`Proton:HiddenDomains`, [proton.md](proton.md#navigation-stage-4)). The
   domain itself, its data and its endpoints stay.

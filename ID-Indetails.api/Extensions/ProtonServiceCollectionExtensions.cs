@@ -8,6 +8,7 @@ using ID_Indetails.api.Proton.Files;
 using ID_Indetails.api.Proton.Suggestions;
 using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Proton.Ui;
+using ID_Indetails.api.Proton.Ui.Targets;
 using ID_Indetails.api.Proton.Usage;
 using ID_Indetails.api.Proton.Voice;
 using ID_Indetails.api.Repositories.Proton.Abstraction;
@@ -263,6 +264,22 @@ public static class ProtonServiceCollectionExtensions
         // UI tools: they read nothing new, they ask the app to open a page or record the user may already open.
         services.AddScoped<ProtonRecords>();
         services.AddScoped<ProtonPortalTab>();
+        // what open_record, open_surface and find read in each area (Proton/Ui/Targets): one reader and one set of window rules per area
+        services.AddScoped<IProtonRecordReader, SocialRecordReader>();
+        services.AddScoped<IProtonSurfaceRules, SharedSurfaceRules>();
+        services.AddScoped<IProtonRecordReader, DesignRecordReader>();
+        services.AddScoped<IProtonSurfaceRules, DesignSurfaceRules>();
+        services.AddScoped<IProtonRecordReader, ExecutionRecordReader>();
+        services.AddScoped<IProtonSurfaceRules, ExecutionSurfaceRules>();
+        services.AddScoped<IProtonRecordReader, CompanyRecordReader>();
+        services.AddScoped<IProtonSurfaceRules, CompanySurfaceRules>();
+        services.AddScoped<IProtonRecordReader, WebsiteRecordReader>();
+        services.AddScoped<IProtonSurfaceRules, WebsiteSurfaceRules>();
+        services.AddScoped<IProtonRecordReader, TalentRecordReader>();
+        services.AddScoped<IProtonSurfaceRules, TalentSurfaceRules>();
+        services.AddScoped<IProtonRecordReader, LeadSearchRecordReader>();
+        services.AddScoped<IProtonSurfaceRules, LeadSearchSurfaceRules>();
+        services.AddScoped<IProtonSurfaceRules, SocialSurfaceRules>();
         services.AddScoped<IProtonTool, OpenRecordTool>();
         services.AddScoped<IProtonTool, OpenPageTool>();
         services.AddScoped<IProtonTool, OfferChoicesTool>();
@@ -271,6 +288,7 @@ public static class ProtonServiceCollectionExtensions
         services.AddScoped<IProtonTool, FillFormTool>();
         services.AddScoped<IProtonTool, SetPreferenceTool>();
         services.AddScoped<IProtonTool, RefreshPageTool>();
+        services.AddScoped<IProtonTool, ShowSpotTool>(); // a part of the page the user is on
         services.AddScoped<IProtonTool, PresentDataTool>();
         services.AddScoped<IProtonTool, AddUpTool>();
         services.AddScoped<IProtonTool, CalculateTool>(); // any other arithmetic

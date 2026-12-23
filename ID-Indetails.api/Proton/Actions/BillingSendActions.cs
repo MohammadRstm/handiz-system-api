@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Billing;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Clients.Abstraction;
 using ID_Indetails.api.Services.Documents.Abstraction;
@@ -171,6 +172,9 @@ public sealed class ProposeSendInvoiceTool(IInvoiceService invoices, IDocumentSe
         var scheduled = await invoices.ScheduleAsync(args.InvoiceId, args.Schedule!, cancellationToken);
         return new ProtonActionDone($"The draft goes out on {ProjectText.Date(scheduled.SendOn)}.", "invoice", scheduled.Id, [MoneyText.ProjectRef(scheduled)]);
     }
+
+    // the invoice itself, whose delivery (or the day it goes out) now shows
+    protected override ProtonResultPlace PlaceOf(SendInvoiceArgs args, ProtonActionDone done) => MoneyText.InvoiceOf(done);
 }
 
 /// <param name="Amount">The payment as the card read it: if it was voided since, nothing is sent.</param>
@@ -250,6 +254,12 @@ public sealed class ProposeSendReceiptTool(IPaymentService payments, IDocumentSe
         return new ProtonActionDone($"Emailed the receipt to {args.Request.To}.", "payment", args.PaymentId,
             [new ProtonRef(ProtonRefType.Project, current.Project.Id, current.Project.Title, current.Domain)]);
     }
+
+    // the payment's receipt, which the email was sent from
+    protected override ProtonResultPlace PlaceOf(SendReceiptArgs args, ProtonActionDone done)
+        => done.Refs.FirstOrDefault(r => r.Type == ProtonRefType.Project) is not { } project
+            ? new ProtonResultPlace.Nowhere("The change doesn't say which project it was on.")
+            : ProtonResultPlace.OnSurface(ProtonSurface.ViewReceipt, project.Id, done.ResultId, project.Domain);
 }
 
 public sealed record PlannedInvoiceInput
@@ -387,6 +397,9 @@ public sealed class ProposeInvoicePlanTool(IProjectService projects, IInvoiceSch
             $"Planned {plan.Count} invoices for {args.ProjectTitle}" + (sent > 0 ? $"; {sent} went out today." : "."),
             "project", args.ProjectId, [new ProtonRef(ProtonRefType.Project, args.ProjectId, args.ProjectTitle, plan[0].Domain)]);
     }
+
+    // the project's client payments, where the planned drafts join its invoices
+    protected override ProtonResultPlace PlaceOf(InvoicePlanArgs args, ProtonActionDone done) => MoneyText.PaymentsOf(done);
 }
 
 /// <summary>Who a money document may be emailed to.</summary>

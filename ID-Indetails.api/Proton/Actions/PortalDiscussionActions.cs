@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Response.Portal;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Repositories.Proton.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Portal.Abstraction;
@@ -118,6 +119,12 @@ public sealed class ProposeDiscussionPostTool(
     }
 
     protected override object? RequestOf(DiscussionPostArgs args) => (object?)args.Message ?? args.Comment;
+    protected override ProtonResultPlace PlaceOf(DiscussionPostArgs args, ProtonActionDone done)
+        => args.Comment?.ItemId switch
+        {
+            { } file => ProtonResultPlace.OnSurface(ProtonSurface.PortalDiscussion, args.ProjectId, file),
+            _ => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Portal, ProtonProjectPart.Discussion),
+        };
 
     protected override async Task<ProtonActionDone> ExecuteAsync(DiscussionPostArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -277,6 +284,12 @@ public sealed class ProposeDiscussionChangeTool(IPortalDiscussionService discuss
     }
 
     protected override object? RequestOf(DiscussionChangeArgs args) => args.Request;
+    protected override ProtonResultPlace PlaceOf(DiscussionChangeArgs args, ProtonActionDone done)
+        => args.ItemId switch
+        {
+            { } file => ProtonResultPlace.OnSurface(ProtonSurface.PortalDiscussion, args.ProjectId, file),
+            _ => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Portal, ProtonProjectPart.Discussion),
+        };
 
     protected override async Task<ProtonActionDone> ExecuteAsync(DiscussionChangeArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -381,6 +394,9 @@ public sealed class ProposeMarkDiscussionReadTool(IPortalDiscussionService discu
     }
 
     protected override object? RequestOf(DiscussionReadArgs args) => null;
+
+    protected override ProtonResultPlace PlaceOf(DiscussionReadArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Portal, ProtonProjectPart.Discussion);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(DiscussionReadArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Request.Website;
 using ID_Indetails.api.DTO.Response.Website;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Files.Abstraction;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
@@ -127,6 +128,13 @@ public sealed class ProposeWebsiteOrderTool(IWebsiteContentService content) : Pr
 
     protected override object RequestOf(WebsiteOrderArgs args) => args.Request;
 
+    protected override ProtonResultPlace PlaceOf(WebsiteOrderArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(args.List switch
+    {
+        ProtonWebsiteList.Services => ProtonPage.WebsiteServices,
+        ProtonWebsiteList.Offices => ProtonPage.WebsiteLocations,
+        _ => ProtonPage.WebsiteContact,
+    });
+
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteOrderArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var (items, thing) = ItemsOf(args.List, await content.GetAsync(cancellationToken));
@@ -241,6 +249,8 @@ public sealed class ProposeWebsiteSocialLinkTool(IWebsiteContentService content)
 
     protected override object? RequestOf(WebsiteSocialLinkArgs args) => args.Request;
 
+    protected override ProtonResultPlace PlaceOf(WebsiteSocialLinkArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteContact);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteSocialLinkArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         if (args.Step == ProtonWebsiteStep.Add)
@@ -300,6 +310,8 @@ public sealed class ProposeRemoveWebsiteFaviconTool(IWebsiteContentService conte
     }
 
     protected override object? RequestOf(WebsiteFaviconArgs args) => null;
+
+    protected override ProtonResultPlace PlaceOf(WebsiteFaviconArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteSite);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteFaviconArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -366,6 +378,8 @@ public sealed class ProposeWebsiteFaviconTool(
 
     /// <summary>The picture has no file until it is copied in on confirming, so its request is validated then.</summary>
     protected override object? RequestOf(WebsiteFaviconSetArgs args) => null;
+
+    protected override ProtonResultPlace PlaceOf(WebsiteFaviconSetArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteSite);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteFaviconSetArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

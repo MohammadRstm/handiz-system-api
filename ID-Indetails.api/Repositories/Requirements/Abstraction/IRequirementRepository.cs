@@ -36,6 +36,9 @@ public interface IRequirementRepository
 
     Task<ProjectRequirement?> GetForUpdateAsync(long projectId, long requirementId, CancellationToken cancellationToken = default);
 
+    /// <summary>The project a live requirement belongs to, or null when there is none.</summary>
+    Task<long?> ProjectOfAsync(long requirementId, CancellationToken cancellationToken = default);
+
     /// <summary>Who these people are, for checking assignees. Unknown ids are left out.</summary>
     Task<IReadOnlyList<RequirementRules.Person>> GetPeopleAsync(IReadOnlyCollection<long> userIds, CancellationToken cancellationToken = default);
 

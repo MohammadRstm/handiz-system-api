@@ -2,6 +2,7 @@ using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Extensions;
 using ID_Indetails.api.Hubs;
 using ID_Indetails.api.Middlewares;
+using ID_Indetails.api.Proton.Ui;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,7 +21,8 @@ builder.Services.AddDevSignIn(builder.Environment.IsDevelopment() || builder.Con
 builder.Services.AddDemo(builder.Configuration);
 builder.Services.AddHosting(builder.Configuration, builder.Environment);
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+// Proton's spots table rides on its ProtonSpot schema, for the app's tests (Proton/Ui/ProtonSpotsSchemaTransformer.cs).
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer<ProtonSpotsSchemaTransformer>());
 
 var app = builder.Build();
 

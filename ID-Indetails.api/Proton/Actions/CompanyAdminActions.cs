@@ -9,6 +9,7 @@ using ID_Indetails.api.DTO.Response.Company;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Proton.Usage;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
@@ -73,6 +74,10 @@ public sealed class ProposeCompanyProtonTool(ICompanySettingsService settings, I
                 Reach: await SettingsText.ReachAsync(employees, null, cancellationToken)),
             null);
     }
+
+    // the company settings page, where Proton's switches sit
+    protected override ProtonResultPlace PlaceOf(CompanyProtonArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.CompanySettings);
 
     protected override object RequestOf(CompanyProtonArgs args) => args.Request;
 
@@ -156,6 +161,10 @@ public sealed class ProposeCompanyContactEmailTool(ICompanySettingsService setti
             null);
     }
 
+    // the company settings page, where the company's details sit
+    protected override ProtonResultPlace PlaceOf(CompanyContactEmailArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.CompanySettings);
+
     protected override object RequestOf(CompanyContactEmailArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(CompanyContactEmailArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -198,6 +207,10 @@ public sealed class ProposeRemoveCompanyLogoTool(ICompanySettingsService setting
                 Confirm: ProtonConfirm.Typed, Phrase: CompanyAdminText.Phrase(current), Area: "company", Irreversible: true),
             null);
     }
+
+    // the company settings page, which shows the logo
+    protected override ProtonResultPlace PlaceOf(RemoveLogoArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.CompanySettings);
 
     protected override object? RequestOf(RemoveLogoArgs args) => null;
 
@@ -298,6 +311,10 @@ public sealed class ProposeCompanyBrandingTool(ICompanySettingsService settings)
             new ProtonPreview("Change the app's look", changes, "Everyone sees it at once; it can be changed back the same way.", Area: "company"),
             null);
     }
+
+    // the company settings page, which shows the look and the pictures
+    protected override ProtonResultPlace PlaceOf(BrandingArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.CompanySettings);
 
     protected override object? RequestOf(BrandingArgs args) => args.Look;
 
@@ -472,6 +489,10 @@ public sealed class ProposeAccountLabelTool(IAccountLabelService labels) : Proto
         }
     }
 
+    // Settings, on the account labels section
+    protected override ProtonResultPlace PlaceOf(AccountLabelArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InSettings(ProtonSettingsSection.Labels);
+
     protected override object? RequestOf(AccountLabelArgs args) => (object?)args.Name ?? args.Order;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(AccountLabelArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -555,6 +576,10 @@ public sealed class ProposeProtonTopUpTool(ProtonUsageService usage) : ProtonAct
             null);
     }
 
+    // Proton's budget page, where the month's budget and its top-ups show
+    protected override ProtonResultPlace PlaceOf(ProtonTopUpArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.ProtonBudget);
+
     protected override object RequestOf(ProtonTopUpArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(ProtonTopUpArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -621,6 +646,10 @@ public sealed class ProposeHiggsfieldCapTool(ISocialGenerationService generation
             null);
     }
 
+    // Higgsfield's spending page, where the cap shows
+    protected override ProtonResultPlace PlaceOf(HiggsfieldCapArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.HiggsfieldBudget);
+
     protected override object RequestOf(HiggsfieldCapArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(HiggsfieldCapArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -662,4 +691,38 @@ internal static class CompanyAdminText
             throw new ProtonToolInputException($"There is already an account label called \"{name}\" (archived ones count too).");
         }
     }
+}
+
+/// <summary>Where the company area's changes show: a business's settings section, a holiday's day, what a delete removed from.</summary>
+internal static class CompanyPlaces
+{
+    /// <summary>The section that holds what changed: the entry rules in Time, hold logging and archiving in Projects, the rest in Notifications.</summary>
+    public static ProtonResultPlace DomainSettingsAt(DomainSettingsArgs args)
+    {
+        var (after, before) = (args.Request, args.Before);
+        var section =
+            after.EditWindow != before.EditWindow || after.AllowOverlap != before.AllowOverlap || after.AllowFutureEntries != before.AllowFutureEntries
+            || after.RequireDescription != before.RequireDescription || after.TimerEnabled != before.TimerEnabled || after.LogReminder != before.LogReminder
+                ? ProtonSettingsSection.Time
+                : after.HoldLogging != before.HoldLogging || after.AutoArchive != before.AutoArchive
+                    ? ProtonSettingsSection.Projects
+                    : ProtonSettingsSection.Notifications;
+        return ProtonResultPlace.InSettings(section, args.DomainCode);
+    }
+
+    /// <summary>The calendar on the holiday's first day; a removed holiday has none, so the calendar's own month.</summary>
+    public static ProtonResultPlace HolidayAt(HolidayArgs args)
+        => args.Request is { Days.Count: > 0 } request
+            ? new ProtonResultPlace.Page(new OpenPageInput { Page = ProtonPage.CompanyCalendar, Day = request.Days.Min() })
+            : ProtonResultPlace.OnPage(ProtonPage.CompanyCalendar);
+
+    /// <summary>The list or tab a deleted record was removed from, so its absence shows.</summary>
+    public static ProtonResultPlace DeletedFrom(DeleteRecordArgs args) => (args.Kind, args.ProjectId) switch
+    {
+        (ProtonDeleteKind.Requirement, { } project) => ProtonResultPlace.Of(ProtonRefType.Project, project, ProtonProjectSection.Requirements, spot: ProtonSpot.ProjectRequirements),
+        (ProtonDeleteKind.ProjectFile, { } project) => ProtonResultPlace.Of(ProtonRefType.Project, project, ProtonProjectSection.Files),
+        (ProtonDeleteKind.Meeting, { } project) => ProtonResultPlace.Of(ProtonRefType.Project, project, ProtonProjectSection.Meetings, spot: ProtonSpot.ProjectMeetings),
+        (ProtonDeleteKind.Client, _) => ProtonResultPlace.OnPage(ProtonPage.Clients, spot: ProtonSpot.ClientsList),
+        _ => ProtonResultPlace.OnPage(ProtonPage.Meetings),
+    };
 }

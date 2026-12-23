@@ -45,4 +45,26 @@ public class ProtonWordsTests
     [InlineData(null)]
     public void Other_words_are_not_a_yes(string? text)
         => ProtonText.SaysYes(text).ShouldBeFalse(text);
+
+    /// <summary>A wish to stay put, in the company's languages: what lets a change open nothing once it is done.</summary>
+    [Theory]
+    [InlineData("keep me on this page")]
+    [InlineData("but stay here")]
+    [InlineData("Don't open it")]
+    [InlineData("reste ici")]
+    [InlineData("خليني هون")]
+    [InlineData("khallini hon")]
+    public void A_wish_to_stay_is_recognised(string text)
+        => ProtonText.AsksToStay(text).ShouldBeTrue(text);
+
+    /// <summary>Words from the same request that don't ask it: Haiku quoted "Do it now" to stay put in the click-through.</summary>
+    [Theory]
+    [InlineData("Do it now")]
+    [InlineData("order the samples")]
+    [InlineData("take me there")]
+    [InlineData("staying")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Other_words_are_not_a_wish_to_stay(string? text)
+        => ProtonText.AsksToStay(text).ShouldBeFalse(text);
 }

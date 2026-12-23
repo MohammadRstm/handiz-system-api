@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Execution;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Execution.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
@@ -58,6 +59,10 @@ public sealed class ProposeSupervisionTakenTool(
         "Propose recording supervision the company took out of an Execution client site's account (the amount the user " +
         "gave, the day, a note), at most what is left of what is due, or removing one recorded by mistake (its id from " +
         "get_site_account), which can't be undone. It is not a cost: the site's profit doesn't change, only the cash in its account.";
+
+    // the site's supervision part, where what was taken is listed
+    protected override ProtonResultPlace PlaceOf(SupervisionTakenArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Financials, ProtonProjectPart.Supervision);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 

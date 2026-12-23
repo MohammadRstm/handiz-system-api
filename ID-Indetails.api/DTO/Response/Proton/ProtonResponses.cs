@@ -176,7 +176,7 @@ public sealed record ProtonDayUsageResponse(DateOnly Day, int Questions, decimal
 public sealed record ProtonConversationUsageResponse(Guid ConversationId, long UserId, string Name, int Questions, int ToolCalls, decimal CostUsd);
 
 /// <summary>What became of a confirmed or cancelled action. A failure is an error response instead, with the service's own code.</summary>
-/// <param name="UiCommands">What the app opens now: the result, after a successful change whose card said it would.</param>
+/// <param name="UiCommands">What the app opens now: where the result shows, after a successful change (none when the user asked to stay put).</param>
 public sealed record ProtonActionOutcomeResponse(
     Guid ActionId,
     ID_Indetails.api.Enums.ProtonActionStatus Status,

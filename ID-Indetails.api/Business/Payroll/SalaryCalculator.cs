@@ -126,7 +126,7 @@ public static class SalaryCalculator
         }
 
         // a fixed salary doesn't depend on hours: logged time earns no overtime or paid breaks
-        IReadOnlyList<Overtime.Split> work = input.FixedSalary ? [] : Overtime.Of(input.Work, input.Calendar);
+        IReadOnlyList<Overtime.Split> work = input.FixedSalary ? [] : SoFar(input, Overtime.Of(input.Work, input.Calendar));
         var ledger = input.LedgerApplies ? LedgerOf(input, work) : null;
         int MadeUp(Overtime.Split w) => ledger?.MadeUpByWork.GetValueOrDefault(w.Id) ?? 0;
         decimal HourlyOn(DateOnly day) => HourlyRateOn(input, terms, day);
@@ -307,6 +307,15 @@ public static class SalaryCalculator
     }
 
     /// <summary>The month's hours ledger, from its work split into normal and overtime minutes.</summary>
+    /// <summary>
+    /// The work that counts toward a month: while it runs, the days up to yesterday, the same days its expected hours
+    /// cover, so today's work counts once today has ended; a month that has ended, all of it.
+    /// </summary>
+    public static IReadOnlyList<Overtime.Split> SoFar(Input input, IEnumerable<Overtime.Split> work)
+        => input.Today >= input.Month && input.Today < input.Month.AddMonths(1)
+            ? work.Where(w => w.Day < input.Today).ToList()
+            : work.ToList();
+
     public static HoursLedger.Result LedgerOf(Input input, IReadOnlyList<Overtime.Split> work)
         => HoursLedger.Build(input.Month, input.Today, input.JoinedOn, input.Calendar, work, new HoursLedger.Excuses(
             input.Excuses.Any(e => e.Kind == ExcuseKind.WholeMonth),

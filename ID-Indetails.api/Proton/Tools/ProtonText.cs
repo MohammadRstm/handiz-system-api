@@ -45,6 +45,33 @@ public static class ProtonText
         return words.Split(' ').Any(YesWords.Contains) || YesPhrases.Any(p => $" {words} ".Contains($" {p} ", StringComparison.Ordinal));
     }
 
+    private static readonly HashSet<string> StayWords = new(StringComparer.Ordinal)
+    {
+        // English
+        "stay", "here", "keep", "remain",
+        // French
+        "reste", "rester", "restez", "ici",
+        // Arabic, in Latin letters and its own
+        "khallini", "khalline", "khallina", "hon", "hone", "hown",
+        "خليني", "خلينا", "ابقى", "ابقي", "هون", "هنا", "هنيك",
+    };
+
+    private static readonly string[] StayPhrases =
+    [
+        "don t open", "dont open", "do not open", "don t take me", "dont take me", "do not take me", "don t move", "dont move",
+        "n ouvre pas", "ne m emmene pas",
+    ];
+
+    /// <summary>
+    /// Whether words ask to stay where the user is, in the languages the company speaks: a floor under the model's
+    /// reading, so "do it now" quoted from the request can't pass for it.
+    /// </summary>
+    public static bool AsksToStay(string? text)
+    {
+        var words = Loose(text);
+        return words.Split(' ').Any(StayWords.Contains) || StayPhrases.Any(p => $" {words} ".Contains($" {p} ", StringComparison.Ordinal));
+    }
+
     public static decimal Hours(int minutes) => Math.Round(minutes / 60m, 1);
 
     public static decimal Hours(decimal hours) => Math.Round(hours, 1);

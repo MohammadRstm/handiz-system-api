@@ -131,6 +131,9 @@ public sealed class ProposeUpdateEmployeeTool(IEmployeeService employees, ITeamS
         var updated = await employees.UpdateAsync(args.UserId, args.Request, cancellationToken);
         return new ProtonActionDone($"Updated {AccessText.Name(updated)}'s details.", "person", updated.Id, [AccessText.Ref(updated)]);
     }
+
+    // the person's own page, where their name, phone, position and department show
+    protected override ProtonResultPlace PlaceOf(UpdateEmployeeArgs args, ProtonActionDone done) => ProtonResultPlace.Of(ProtonRefType.Person, args.UserId);
 }
 
 /// <summary>What an access change does to someone, and the request it sends.</summary>
@@ -205,6 +208,9 @@ public sealed class ProposeDeactivateEmployeeTool(IEmployeeService employees) : 
         var person = await employees.DeactivateAsync(args.UserId, new DeactivateEmployeeRequest { LastWorkingDay = args.LastWorkingDay }, cancellationToken);
         return new ProtonActionDone($"Deactivated {AccessText.Name(person)}.", "person", person.Id, [AccessText.Ref(person)]);
     }
+
+    // the person's own page, which shows them deactivated (the list hides them)
+    protected override ProtonResultPlace PlaceOf(AccessArgs args, ProtonActionDone done) => ProtonResultPlace.Of(ProtonRefType.Person, args.UserId);
 }
 
 public sealed record ReactivateInput : ProtonActionInput
@@ -271,6 +277,9 @@ public sealed class ProposeReactivateEmployeeTool(IEmployeeService employees) : 
         var person = await employees.ReactivateAsync(args.UserId, new ReactivateEmployeeRequest { PayGap = args.PayGap }, cancellationToken);
         return new ProtonActionDone($"Reactivated {AccessText.Name(person)}.", "person", person.Id, [AccessText.Ref(person)]);
     }
+
+    // the person's own page, which shows them active again
+    protected override ProtonResultPlace PlaceOf(AccessArgs args, ProtonActionDone done) => ProtonResultPlace.Of(ProtonRefType.Person, args.UserId);
 }
 
 public sealed record SessionsInput : ProtonActionInput
@@ -333,6 +342,9 @@ public sealed class ProposeSessionsTool(IEmployeeService employees) : ProtonActi
             args.Change == ProtonAccessChange.EndSessions ? $"Signed {AccessText.Name(person)} out everywhere." : $"{AccessText.Name(person)} can sign in again.",
             "person", person.Id, [AccessText.Ref(person)]);
     }
+
+    // the person's own page, which says whether their sign-in is blocked
+    protected override ProtonResultPlace PlaceOf(AccessArgs args, ProtonActionDone done) => ProtonResultPlace.Of(ProtonRefType.Person, args.UserId);
 }
 
 internal static class AccessText

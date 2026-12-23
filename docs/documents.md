@@ -17,6 +17,7 @@ Invoices, payment receipts, client BOQs and variation orders, project reports, a
 | `GET /api/projects/{id}/report?kind=&from=&to=&sections=` | `financial:view` and `work_entry:view_all` | A Design project's report (below) |
 | `GET /api/company/salaries/pdf?month=&domain=&role=&search=` | `salary:view` | A month of salaries as a landscape PDF (`salaries-2026-11.pdf`, `salaries-2026-11-design.pdf` with a business): the same filters and people as the CSV export (10 a minute per user) |
 | `GET /api/company/schedules/pdf?domain=&search=` | `schedule:manage` | Everyone's week as a landscape PDF (`schedules-2026-11-11.pdf`, dated today in company time) (10 a minute per user) |
+| `GET /api/supplier-orders/{id}/pdf` | `supplier_order:create` (own) or `supplier_order:manage` | A supplier order in Arabic and English (`po-2026-001.pdf`). See below |
 | `GET /api/company/schedules/export?domain=&search=` | `schedule:manage` | The same people as CSV, a row each (`schedules-2026-11-11.csv`) (10 a minute per user) |
 
 - **Downloading a PDF records nothing.** To mark an invoice or BOQ as sent by hand, record a `download` or `whatsapp` delivery (`POST …/deliveries`), as before.
@@ -64,9 +65,26 @@ Every document opens with the company's letterhead (name, website and address fr
   - The CSV has one row per person in the same order: Name, Business, Department, Position, Schedule (Own or Default), a column per weekday from the week start (`09:00-17:00` or `Off`, always 24-hour), Hours a week (decimal) and Next change (`yyyy-MM-dd`). Names starting with `=`, `+`, `-` or `@` are saved safe from spreadsheets running them as formulas.
   - The figures come from `ScheduleService.ListAsync`, the same as the page.
 
+- **Supplier order** (internal to the company and its supplier, no watermark; [execution.md](execution.md#supplier-orders)):
+  - The letterhead, with "طلبية · SUPPLIER ORDER" and the number.
+  - The order number, date, currency and project, and beside them the supplier (when the order names one) and the header
+    fields that are filled in, each value under its Arabic and English names. With neither, that box isn't drawn.
+  - The table: each column's Arabic name over its English one, then the rows. Numbers are centred; text follows its
+    column's direction. The header row repeats on every page.
+  - The totals (item count, sum, tax, discount, total, and the other currency at the company's rate when there is one),
+    the amount in Arabic and English words, and the note.
+  - The footer: the number, the day it was printed and "Page X of Y".
+  - It is the only document made with QuestPDF (below), because it mixes Arabic and English.
+
 ## Fonts
 
 Every font resolves to Segoe WP, which ships inside the PDFsharp package (`Services/Documents/Implementation/DocumentFonts.cs`). A PDF therefore looks the same on any server, with no fonts to install. To use the company's own font later, give that class the font files instead.
+
+Supplier orders are made with **QuestPDF** (`Services/Documents/Implementation/SupplierOrderPdf.cs`), under its Community
+licence (the company is under its revenue limit, owner, 22 December 2026), because MigraDoc can't join Arabic letters or
+run text right to left. Latin text is in Lato, which QuestPDF carries, and Arabic in Noto Sans Arabic (SIL Open Font
+License), built into the assembly from `Assets/Fonts`. Each piece of text runs right to left, left to right or by its
+first letter, as its column or field says.
 
 ## Code
 

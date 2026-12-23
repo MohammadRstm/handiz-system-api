@@ -170,6 +170,12 @@ public sealed class ProposeSendMessageTool(
 
     protected override object RequestOf(SendMessageArgs args) => args.Request;
 
+    // the chat it was sent to: the team's, the custom group's, or the direct chat with the person
+    protected override ProtonResultPlace PlaceOf(SendMessageArgs args, ProtonActionDone done)
+        => args.TeamId is { } team ? ProtonResultPlace.OnSurface(ProtonSurface.MessageTeam, team)
+            : args.GroupId is { } group ? ProtonResultPlace.OnSurface(ProtonSurface.MessageGroup, itemId: group)
+            : ProtonResultPlace.OnSurface(ProtonSurface.MessagePerson, args.PersonId);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(SendMessageArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         await CheckDailyCapAsync(context, cancellationToken, counting: 1);

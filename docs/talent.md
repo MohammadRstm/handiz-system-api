@@ -205,11 +205,18 @@ category ([notifications.md](notifications.md)).
 ## Proton
 
 - **`get_job_openings`** reads the jobs (title, place, status, whether they take applications, closing day, who is
-  hiring) and how many applied to each, and to the general pool. It never says who applied or reads a CV.
+  hiring) and how many applied to each, and to the general pool. It doesn't list who applied or read a CV.
 - **`get_job_opening`** reads one job in full: its place, workplace and contract, its whole description, its
   requirements in order, the portfolio rule, closing day, status, who is hiring and how many applied. Never who applied,
   and never the pay range.
 - **`open_page`** opens `talent_jobs` and `talent_applicants` for people who see the Talent area.
+- **Opening who applied** (16 December 2026, the owner's decision: their details are already online). For people who
+  see the Talent area (`talent:view` or `talent:manage`), `find` finds an applicant by the name the user says and names
+  them, `open_record` `talent_application` opens their application on the Applicants page, and `open_surface`
+  `talent_cv` opens their CV itself in its window (a Word file shows its download button; nothing downloads on its own).
+  Each is read through the application's own GET for the user, so someone without the Talent area finds no one. Proton
+  still never reads what a CV says, ranks or judges anyone, moves an application on, rejects or emails an applicant,
+  or searches online for a person.
 - **Job openings are cards** (15 December 2026), for holders of `talent:manage`: `propose_job` writes a job (a draft),
   changes it, opens it onto the careers page or closes it, in the `Website` family, since the careers page is the public
   website's; `propose_delete_job` deletes one nobody applied to, in `Deletes`. The card shows the description and

@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Request.Support;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Repositories.Proton.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Messaging.Abstraction;
@@ -82,6 +83,9 @@ public sealed class ProposeMarkChatReadTool(IMessagingService messaging) : Proto
     }
 
     protected override object? RequestOf(MarkChatReadArgs args) => null;
+
+    // the Messages page, where the chat no longer shows as unread
+    protected override ProtonResultPlace PlaceOf(MarkChatReadArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.Messages);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(MarkChatReadArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -182,6 +186,9 @@ public sealed class ProposeMarkNotificationsReadTool(INotificationService notifi
 
     protected override object? RequestOf(MarkNotificationsReadArgs args) => null;
 
+    // the notifications page, where they no longer show as unread
+    protected override ProtonResultPlace PlaceOf(MarkNotificationsReadArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.Notifications);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(MarkNotificationsReadArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         if (args.All)
@@ -264,6 +271,9 @@ public sealed class ProposeSendAnnouncementTool(
     }
 
     protected override object RequestOf(AnnouncementArgs args) => args.Request;
+
+    // the Announcements chat, where it was posted
+    protected override ProtonResultPlace PlaceOf(AnnouncementArgs args, ProtonActionDone done) => ProtonResultPlace.OnSurface(ProtonSurface.Announcements);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(AnnouncementArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -350,6 +360,9 @@ public sealed class ProposeReportBugTool(IBugReportService bugReports) : ProtonA
     }
 
     protected override object RequestOf(ReportBugArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(ReportBugArgs args, ProtonActionDone done)
+        => new ProtonResultPlace.Nowhere("A bug report goes to the developer and is listed on no page the app can open.");
 
     protected override async Task<ProtonActionDone> ExecuteAsync(ReportBugArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

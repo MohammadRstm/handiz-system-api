@@ -84,8 +84,11 @@ public sealed class ProposeChangeProjectStatusTool(IProjectService projects, IPr
     {
         var project = await statuses.ChangeAsync(args.ProjectId, args.Action, cancellationToken);
         return new ProtonActionDone($"{project.Title} is now {ProjectText.Status(project.Status).ToLowerInvariant()}.",
-            "project", project.Id, [ProjectText.Ref(project)], ProtonUiCommand.Open(ProjectText.Ref(project)));
+            "project", project.Id, [ProjectText.Ref(project)]);
     }
+
+    // the project's own page, where its status shows
+    protected override ProtonResultPlace PlaceOf(ProjectStatusArgs args, ProtonActionDone done) => ProtonResultPlace.Of(done.Refs[0]);
 }
 
 /// <param name="WasPct">The progress when proposed: if it moved since, the card no longer says what changes.</param>
@@ -169,8 +172,11 @@ public sealed class ProposeProjectProgressTool(IProjectService projects, IProjec
 
         var project = await statuses.SetProgressAsync(args.ProjectId, args.Request, cancellationToken);
         return new ProtonActionDone($"{project.Title} is at {project.ProgressPct}%{(project.ProgressSetAt is null ? ", following its requirements" : "")}.",
-            "project", project.Id, [ProjectText.Ref(project)], ProtonUiCommand.Open(ProjectText.Ref(project)));
+            "project", project.Id, [ProjectText.Ref(project)]);
     }
+
+    // the project's own page, where its progress shows
+    protected override ProtonResultPlace PlaceOf(ProjectProgressArgs args, ProtonActionDone done) => ProtonResultPlace.Of(done.Refs[0]);
 }
 
 /// <param name="Before">The details when proposed: if someone changed them since, the update is refused, not applied over theirs.</param>
@@ -290,8 +296,11 @@ public sealed class ProposeUpdateProjectTool(IProjectService projects, IEmployee
         }
 
         var project = await projects.UpdateAsync(args.ProjectId, args.Request, cancellationToken);
-        return new ProtonActionDone($"Updated {project.Title}.", "project", project.Id, [ProjectText.Ref(project)], ProtonUiCommand.Open(ProjectText.Ref(project)));
+        return new ProtonActionDone($"Updated {project.Title}.", "project", project.Id, [ProjectText.Ref(project)]);
     }
+
+    // the project's own page, where its details show
+    protected override ProtonResultPlace PlaceOf(UpdateProjectArgs args, ProtonActionDone done) => ProtonResultPlace.Of(done.Refs[0]);
 
     private static void Add(List<ProtonChange> changes, string label, string? before, string? after)
     {
@@ -362,7 +371,7 @@ public sealed class ProposeCreateProjectTool(
 
     protected override bool OpensByDefault => true;
 
-    protected override string OpensLabel(CreateProjectArgs args, ProtonRef? target) => "the new project";
+    protected override string OpensLabel(CreateProjectArgs args, ProtonRef? target) => "the projects list";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<ProjectsController>(nameof(ProjectsController.Create));
 
@@ -506,8 +515,12 @@ public sealed class ProposeCreateProjectTool(
     protected override async Task<ProtonActionDone> ExecuteAsync(CreateProjectArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var project = await projects.CreateAsync(args.Request, cancellationToken);
-        return new ProtonActionDone($"Created the project {project.Title}.", "project", project.Id, [ProjectText.Ref(project)], ProtonUiCommand.Open(ProjectText.Ref(project)));
+        return new ProtonActionDone($"Created the project {project.Title}.", "project", project.Id, [ProjectText.Ref(project)]);
     }
+
+    // the projects list of its business (a Design project or an Execution site), where the new project now is
+    protected override ProtonResultPlace PlaceOf(CreateProjectArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InList(ProtonPage.Projects, ProtonSpot.ProjectsList, done, done.Refs.FirstOrDefault()?.Domain);
 }
 
 internal static class ProjectText

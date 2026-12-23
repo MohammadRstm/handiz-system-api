@@ -160,7 +160,7 @@ public sealed class PayrollInputs(
         {
             // a fixed salary earns no overtime: time logged in a month they were an admin counts as normal hours
             var work = Overtime.Of(input.Work, input.Calendar).Select(w => input.FixedSalary ? w with { Overtime = 0 } : w).ToList();
-            var ledger = input.LedgerApplies ? SalaryCalculator.LedgerOf(input, work) : null;
+            var ledger = input.LedgerApplies ? SalaryCalculator.LedgerOf(input, SalaryCalculator.SoFar(input, work)) : null;
             // past an overtime threshold the premium is paid for the month as a whole, a company cost, not by project
             var noPremium = SalaryCalculator.HasThreshold(input);
             foreach (var w in work)

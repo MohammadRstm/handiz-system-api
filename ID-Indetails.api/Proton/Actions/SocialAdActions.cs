@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Social;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Social.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -129,6 +130,10 @@ public sealed class ProposeSocialBoostTool(ISocialPostService posts, ISocialAdsS
             null);
     }
 
+    // the ads page, where the boost runs
+    protected override ProtonResultPlace PlaceOf(SocialBoostArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.SocialAds);
+
     protected override object RequestOf(SocialBoostArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(SocialBoostArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -225,6 +230,10 @@ public sealed class ProposeSocialAdStepTool(ISocialAdsService ads) : ProtonActio
             : ad.TotalBudget is { } total ? $"{MoneyText.Phrase(total)} {ad.Currency} in all{until}"
             : null;
     }
+
+    // the ads page, where the ad's status shows
+    protected override ProtonResultPlace PlaceOf(SocialAdStepArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.SocialAds);
 
     protected override object? RequestOf(SocialAdStepArgs args) => null;
 

@@ -7,6 +7,8 @@ using ID_Indetails.api.DTO.Response.Meetings;
 using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.DTO.Response.Teams;
 using ID_Indetails.api.DTO.Response.WorkEntries;
+using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
@@ -64,12 +66,16 @@ public class ProtonEverydayActionsTests(ProtonApiFactory api) : IClassFixture<Pr
         var card = proposed.PendingAction!;
         card.Preview.Note.ShouldBe("A client with this name already exists.");
         card.Preview.Area.ShouldBe(DomainCodes.Design);
-        card.Preview.OpensAfter.ShouldBe("the new client");
+        card.Preview.OpensAfter.ShouldBe("the clients list");
         (await GetAsync<ID_Indetails.api.DTO.Response.Common.PagedResponse<ClientSummaryResponse>>(superAdmin, $"/api/clients?search={name}")).Items.ShouldHaveSingleItem();
 
         var created = await ConfirmAsync(superAdmin, proposed);
-        created.UiCommands.ShouldHaveSingleItem().Id.ShouldBe(created.Refs.Single().Id);
+        var list = created.UiCommands.ShouldHaveSingleItem();
+        (list.Type, list.Page, list.Domain).ShouldBe((ProtonUiCommandType.OpenPage, ProtonPage.Clients, DomainCodes.Design));
         var clientId = created.Refs.Single().Id;
+        // scrolled down to the list, pointing at the new client's row (22 Dec 2026)
+        list.Spot.ShouldBe(ProtonSpot.ClientsList);
+        (list.Row!.Kind, list.Row.Id, list.Row.Opens.Type).ShouldBe((ProtonRefType.Client, clientId, ProtonUiCommandType.OpenClient));
         var client = await GetAsync<ClientResponse>(superAdmin, $"/api/clients/{clientId}");
         client.Label.ShouldBe("Client");
         client.Contacts.ShouldHaveSingleItem().Value.ShouldBe(email);

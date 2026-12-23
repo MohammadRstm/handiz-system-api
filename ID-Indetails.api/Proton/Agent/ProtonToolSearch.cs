@@ -14,6 +14,8 @@ public static class ProtonToolSearch
         "compare_work", "compare_money", "get_money_by_month", "summarize_changes", "review_project", "get_project_financials", "get_time_summary",
         "get_person_work", "list_work_entries",
         "open_record", "open_page", "open_surface", "offer_choices", "suggest_replies", "present_data", "add_up", "calculate", "refresh_page",
+        // the part of the page the user is on: offered with the open tools, whose spots it describes
+        "show_spot",
         // the user's yes or no to a waiting card, in their own words: acted on first, so never behind a search
         "confirm_action", "cancel_action",
         // Proton's own notes about the user, saved by its own judgment: it can't search for a tool it doesn't know it needs

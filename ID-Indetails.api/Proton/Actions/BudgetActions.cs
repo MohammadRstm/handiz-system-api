@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -156,6 +157,10 @@ public sealed class ProposeProjectBudgetTool(IProjectService projects, IProjectB
         return new ProtonActionDone($"Set version {set.Current!.Version} of {args.ProjectTitle}'s cost budget.", "project", args.ProjectId,
             [new ProtonRef(ProtonRefType.Project, args.ProjectId, args.ProjectTitle, set.Domain)]);
     }
+
+    // the budget's versions, with the new one and its reason
+    protected override ProtonResultPlace PlaceOf(ProjectBudgetArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnSurface(ProtonSurface.BudgetHistory, args.ProjectId, domain: done.Refs[0].Domain);
 
     private static string Usd(decimal amount) => MoneyText.Amount(amount, "USD");
 

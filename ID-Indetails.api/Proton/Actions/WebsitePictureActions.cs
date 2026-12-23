@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Request.Website;
 using ID_Indetails.api.DTO.Response.Website;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Files.Abstraction;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
@@ -92,6 +93,8 @@ public sealed class ProposeWebsiteConveyorTool(IWebsiteProjectService projects) 
     }
 
     protected override object RequestOf(WebsiteConveyorArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(WebsiteConveyorArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteProjects);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsiteConveyorArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -258,6 +261,8 @@ public sealed class ProposeWebsitePictureTool(
         ProtonPictureStep.Order => args.Order,
         _ => null,
     };
+
+    protected override ProtonResultPlace PlaceOf(WebsitePictureArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.WebsiteProjects);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(WebsitePictureArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

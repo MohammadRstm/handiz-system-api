@@ -48,6 +48,20 @@ public class BreakCountsTests
         => SalaryCalculator.Calculate(new SalaryCalculator.Input(December, Today, new(2026, 1, 1), true, [Monthly], Calendar, work, []))!;
 
     [Fact]
+    public void A_running_month_counts_work_up_to_yesterday_like_its_expected_hours()
+    {
+        // Wednesday 9 December: Tuesday's 5 of 7 required hours are short; today's full day doesn't cover them yet
+        var wednesday = new DateOnly(2026, 12, 9);
+        var work = new List<Work> { new(1, Tuesday, 540, 300), new(2, Tuesday, 1020, 120), new(3, wednesday, 540, 480) };
+        var pay = SalaryCalculator.Calculate(new SalaryCalculator.Input(December, wednesday, new(2026, 1, 1), true, [Monthly], Calendar, work, []))!;
+
+        pay.NormalMinutes.ShouldBe(300);
+        pay.OvertimeMinutes.ShouldBe(120);
+        // short up to yesterday, so Tuesday's overtime makes up missing hours
+        pay.Ledger!.MadeUp.ShouldBe(120);
+    }
+
+    [Fact]
     public void Short_days_count_as_the_ledger_does_from_December()
     {
         // Monday 7th: 5 of the 7 required hours; Tuesday 8th: 7 hours (not short); every other day nothing

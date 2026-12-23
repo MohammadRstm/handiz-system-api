@@ -8,6 +8,7 @@ using ID_Indetails.api.DTO.Response.Talent;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Geocoding.Abstraction;
 using ID_Indetails.api.Services.Talent.Abstraction;
 
@@ -203,6 +204,10 @@ public sealed class ProposeJobTool(ITalentJobService jobs, IPlaceDirectory place
     /// <summary>The form's request without a pay range: what is validated on the card and again on confirming.</summary>
     protected override object? RequestOf(JobArgs args) => args.Text is { } text ? JobWords.RequestOf(text, null) : null;
 
+    // the job's own page on the jobs list, where its words and its place on the careers page show
+    protected override ProtonResultPlace PlaceOf(JobArgs args, ProtonActionDone done)
+        => new ProtonResultPlace.Page(new OpenPageInput { Page = ProtonPage.TalentJobs, JobId = done.ResultId });
+
     protected override async Task<ProtonActionDone> ExecuteAsync(JobArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         if (args.Step == ProtonJobStep.Create)
@@ -299,6 +304,9 @@ public sealed class ProposeDeleteJobTool(ITalentJobService jobs) : ProtonActionT
     }
 
     protected override object? RequestOf(DeleteJobArgs args) => null;
+
+    // the jobs list it was removed from
+    protected override ProtonResultPlace PlaceOf(DeleteJobArgs args, ProtonActionDone done) => ProtonResultPlace.OnPage(ProtonPage.TalentJobs);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(DeleteJobArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

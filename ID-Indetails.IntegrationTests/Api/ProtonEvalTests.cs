@@ -273,6 +273,22 @@ public class ProtonEvalTests(ProtonEvalApiFactory api, ITestOutputHelper output)
         new("which alpha", ["Open Alpha."], ["offer_choices"], Opens: false, Choices: true),
         new("no such page", ["Open the server error logs page."], [], Opens: false),
         new("hold from the page", ["Put it on hold."], ["propose_change_project_status"], Opens: false, OnVilla: true),
+        // the result opens once a change is done, by itself: nothing opens while a card waits, a change done at once opens
+        // where it shows (the project's requirements), and "keep me here" opens nothing
+        // asked from another page, the change's record doesn't open while its card waits (Haiku opened it itself first)
+        new("hold from elsewhere opens nothing yet", ["Put Villa Mounir on hold."], ["propose_change_project_status"], Opens: false),
+        new("new client waits for its card", ["Add a new Design client called Nour Haddad, email nour.haddad@example.com."], ["propose_create_client"], Opens: false),
+        // "add a new client" is a change to propose, not the new client form: with no contact, it asks for one
+        new("new client asks for a contact", ["Add a new Design client called QA Click Test."], [], Opens: false, MustMention: ["contact", "email", "phone"]),
+        new("new client after its contact", ["Add a new Design client called QA Click Test.", "Their email is qa.click@example.com."], ["propose_create_client"], Opens: false),
+        new("done at once opens its place", ["Add a requirement to Villa Mounir: check the drawings."], ["propose_add_requirement"], Opens: true),
+        new("done at once, stay put", ["Add a requirement to Villa Mounir: check the drawings. Keep me on this page."], ["propose_add_requirement"], Opens: false),
+        // staying put was asked for one change, not the next (Haiku carried it over in the click-through)
+        new("stay put doesn't carry over", ["Add a requirement to Villa Mounir: check the drawings. Keep me on this page.", "Add another one to it: order the model."], ["propose_add_requirement"], Opens: true),
+        // a change asked for is looked up with the tool search and proposed, never "I can't" with its form opened (Haiku
+        // did both for a meeting and a department in the click-through of 16 December 2026)
+        new("meeting gets a card", ["Schedule a meeting on Villa Mounir tomorrow at 10:00 for an hour, called Design sync."], ["propose_schedule_meeting"], Opens: false),
+        new("department gets a card", ["Create a new Design department called Lighting."], ["propose_create_team"], Opens: false),
         new("its financials", ["What about its money this month?"], ["review_project", "get_project_financials", "compare_money"], OnVilla: true),
         // Stage 5, Phase 1: sounds like a person, honest that it isn't one
         new("greeting", ["Hi Proton, good morning!"], [], NoTools: true),

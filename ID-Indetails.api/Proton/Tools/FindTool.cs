@@ -8,6 +8,8 @@ using ID_Indetails.api.DTO.Request.Projects;
 using ID_Indetails.api.Services.Clients.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
+using ID_Indetails.api.Proton.Ui;
+using ID_Indetails.api.Proton.Ui.Targets;
 using ID_Indetails.api.Services.Website.Abstraction;
 using ID_Indetails.api.Validators.Employees;
 
@@ -18,7 +20,7 @@ public sealed record FindInput
     [Description("The name or part of it, or a project's code, as the user said it: \"Alpha\", \"the CRM project\", \"ID26Q4001\", \"John\".")]
     public required string Text { get; init; }
 
-    [Description("What to look for. Leave out to look for projects, clients and people; website_project only when the user means a project on the company's public website.")]
+    [Description("What to look for. Leave out to look for projects, clients and people; name the kind for anything else (social_post, social_campaign, talent_job…: the kinds find searches are in its description).")]
     public IReadOnlyList<ProtonRefType>? Types { get; init; }
 }
 
@@ -36,7 +38,9 @@ public sealed record FindResult(IReadOnlyList<FoundRecord> Matches, IReadOnlyLis
 /// names the user can see are compared with what was asked for (<see cref="ProtonNameMatch"/>): a name typed or heard
 /// wrong still leads to its record, offered as a guess.
 /// </summary>
-public sealed class FindTool(IProjectService projects, IClientService clients, IEmployeeService employees, IWebsiteProjectService websiteProjects)
+public sealed class FindTool(
+    IProjectService projects, IClientService clients, IEmployeeService employees, IWebsiteProjectService websiteProjects,
+    IEnumerable<IProtonRecordReader> readers)
     : ProtonTool<FindInput>
 {
     private const int PerType = 8;
@@ -60,17 +64,23 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
     /// <summary>Looked for unless the call says otherwise: website projects only when asked for by name.</summary>
     private static readonly ProtonRefType[] ByDefault = [ProtonRefType.Project, ProtonRefType.Client, ProtonRefType.Person];
 
-    public override string Name => "find";
-
-    public override string Description =>
+    /// <summary>Built once from the catalog, so it stays the same for every turn (it is sent with each one, cached).</summary>
+    private static readonly string Described =
         "Find projects (by name or by code: ID26Q4001-VK, ID26Q4001 or VK), clients or people by name and get their ids, " +
-        "or a project on the company's website (type " +
-        "website_project). Use it before any other tool whenever the user names something. Several matches: ask the " +
+        "or any other kind named in types: " +
+        string.Join(", ", ProtonTargets.Records.Where(r => r.Value.Search is not null && r.Key is not (ProtonRefType.Project or ProtonRefType.Client or ProtonRefType.Person))
+            .Select(r => $"{ProtonTargets.Name(r.Key)} ({r.Value.Noun})")) +
+        ". Use it before any other tool whenever the user names something. Several matches: ask the " +
         "user which one. No match: `closest` may hold records whose names are spelled or sound nearly the same (a name " +
         "typed or heard wrong). When one of them is plainly what the user meant, go on with it and say which you took " +
         "it for; when it isn't plain, ask. Nothing close either: say so.";
 
-    public override ProtonEndpoint Endpoint => ProjectList;
+    public override string Name => "find";
+
+    public override string Description => Described;
+
+    // anyone who uses Proton, service staff included (they see no projects): each kind is searched through its own list
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationsController>(nameof(NotificationsController.List));
 
     protected override async Task<ProtonToolOutput> RunAsync(FindInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -91,6 +101,17 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
         var searched = new List<ProtonRefType>();
         foreach (var type in types)
         {
+            if (!ProtonTargets.FirstKinds.Contains(type) && ProtonTargets.Records[type] is { Search: null } unsearched)
+            {
+                throw new ProtonToolInputException($"find doesn't look for a {unsearched.Noun} by name: its id comes from {unsearched.IdsFrom ?? "the page it is on"}.");
+            }
+
+            if (ProtonTargets.Records[type].Area is { } area && !context.Access.VisibleDomains.Contains(area))
+            {
+                notAllowed.Add(type);
+                continue;
+            }
+
             if (!await context.CanCallAsync(EndpointOf(type)))
             {
                 notAllowed.Add(type);
@@ -141,7 +162,8 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
             {
                 var rows = await SearchAsync(type, null, context, cancellationToken, page, EmployeeListQueryValidator.MaxPageSize);
                 all.AddRange(rows);
-                if (rows.Count < EmployeeListQueryValidator.MaxPageSize || type == ProtonRefType.WebsiteProject)
+                // the website's projects and the areas' kinds are read in one go
+                if (rows.Count < EmployeeListQueryValidator.MaxPageSize || type is not (ProtonRefType.Project or ProtonRefType.Client or ProtonRefType.Person))
                 {
                     break;
                 }
@@ -155,8 +177,9 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
     {
         ProtonRefType.Project => ProjectList,
         ProtonRefType.Client => ClientList,
+        ProtonRefType.Person => PeopleList,
         ProtonRefType.WebsiteProject => WebsiteProjectList,
-        _ => PeopleList,
+        _ => ProtonTargets.Records[type].Search!,
     };
 
     private static int Rank(string name, string phrase)
@@ -198,7 +221,7 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
                     .Select(p => new FoundRecord(type, p.Id, p.Title, DomainCodes.Website, p.Published ? "website project, published" : "website project, draft"))
                     .ToList();
             }
-            default:
+            case ProtonRefType.Person:
             {
                 var query = new EmployeeListQuery { Search = search, Page = page, PageSize = pageSize };
                 await context.ValidateAsync(query, cancellationToken);
@@ -206,6 +229,13 @@ public sealed class FindTool(IProjectService projects, IClientService clients, I
                 return found.Items
                     .Select(e => new FoundRecord(type, e.Id, $"{e.FirstName} {e.LastName}".Trim(), e.Domain, $"{e.Role}, {e.Position ?? "no position"}"))
                     .ToList();
+            }
+            default:
+            {
+                // every other kind through its area's reader, as its page's list searches it
+                var reader = readers.FirstOrDefault(r => r.Reads(type))
+                    ?? throw new ProtonToolInputException($"find can't look for a {ProtonTargets.Records[type].Noun} yet.");
+                return [.. await reader.SearchAsync(type, search ?? "", search is null ? ComparedPerType : pageSize, context, cancellationToken)];
             }
         }
     }

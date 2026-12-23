@@ -94,7 +94,7 @@ public sealed class MyTimeService(
                 logged - overtime,
                 overtime,
                 hours is null ? 0 : Math.Max(0, hours.Required - (logged - overtime)),
-                input.LedgerApplies ? SalaryCalculator.LedgerOf(input, monthWork).Short : null,
+                input.LedgerApplies ? SalaryCalculator.LedgerOf(input, SalaryCalculator.SoFar(input, monthWork)).Short : null,
                 input.Calendar.HolidayOn(day),
                 input.Calendar.HolidayStartOn(day)));
     }
@@ -149,7 +149,7 @@ public sealed class MyTimeService(
         var employment = inputs.EmploymentOf(person);
         var (months, total) = MyTime.MonthsPage(employment.JoinedOn, clock.CompanyToday, query.Page, employment.LeftOn);
         var ledgers = (await inputs.ForAsync([person], months, cancellationToken))
-            .Select(m => SelfService.LedgerMonth(m, SalaryCalculator.LedgerOf(m.Input, Overtime.Of(m.Input.Work, m.Input.Calendar))))
+            .Select(m => SelfService.LedgerMonth(m, SalaryCalculator.LedgerOf(m.Input, SalaryCalculator.SoFar(m.Input, Overtime.Of(m.Input.Work, m.Input.Calendar)))))
             .ToList();
 
         return new MyHoursResponse(true, query.Page, MyTime.MonthsPerPage, total, ledgers);
@@ -161,7 +161,8 @@ public sealed class MyTimeService(
         var month = SelfService.MonthOf(query.Month, clock.CompanyToday, inputs.EmploymentOf(person).JoinedOn);
         var input = (await inputs.ForAsync([person], [month], cancellationToken))[0].Input;
         var work = Overtime.Of(input.Work, input.Calendar);
-        var ledger = withLedger && input.LedgerApplies ? SalaryCalculator.LedgerOf(input, work) : null;
+        // what made up missing hours is the ledger's, up to yesterday while the month runs; today's overtime is listed all the same
+        var ledger = withLedger && input.LedgerApplies ? SalaryCalculator.LedgerOf(input, SalaryCalculator.SoFar(input, work)) : null;
         var overtime = work.Where(w => w.Overtime > 0).ToList();
         var views = (await entries.ViewsByIdAsync(overtime.Select(w => w.Id).ToList(), cancellationToken)).ToDictionary(v => v.Id);
 

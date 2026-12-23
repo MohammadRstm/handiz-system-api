@@ -294,7 +294,7 @@ public class ProtonNavigationReachTests(ProtonApiFactory api) : IClassFixture<Pr
         Status((await CallAsync(designAdmin, "open_surface", new { surface = "new_social_post" })).Result).ShouldBe("forbidden");
     }
 
-    /// <summary>A job opening by its id: its title comes from the job, an id that isn't one opens nothing.</summary>
+    /// <summary>A job opening, or the people who applied to it, by its id: its title comes from the job, an id that isn't one opens nothing.</summary>
     [Fact]
     public async Task A_job_opening_opens_by_its_id_for_those_who_see_the_talent_area()
     {
@@ -312,7 +312,8 @@ public class ProtonNavigationReachTests(ProtonApiFactory api) : IClassFixture<Pr
         (await CallAsync(superAdmin, "open_page", new { page = "talent_jobs", job_id = job.Id })).Opened.ShouldBe(new ProtonUiCommand(
             ProtonUiCommandType.OpenPage, title, job.Id, Page: ProtonPage.TalentJobs));
         Status((await CallAsync(superAdmin, "open_page", new { page = "talent_jobs", job_id = 9_999_999 })).Result).ShouldBe("not_found");
-        Status((await CallAsync(superAdmin, "open_page", new { page = "talent_applicants", job_id = job.Id })).Result).ShouldBe("invalid");
+        (await CallAsync(superAdmin, "open_page", new { page = "talent_applicants", job_id = job.Id })).Opened.ShouldBe(new ProtonUiCommand(
+            ProtonUiCommandType.OpenPage, $"the people who applied to {title}", job.Id, Page: ProtonPage.TalentApplicants));
         Status((await CallAsync(designAdmin, "open_page", new { page = "talent_jobs", job_id = job.Id })).Result).ShouldBe("forbidden");
     }
 

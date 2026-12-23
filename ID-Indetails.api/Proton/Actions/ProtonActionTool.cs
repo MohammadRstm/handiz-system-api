@@ -39,6 +39,13 @@ public interface IProtonActionTool : IProtonTool
     /// run, and nothing changes until the user confirms it.
     /// </summary>
     JsonObject? UndoInput(JsonElement arguments) => null;
+
+    /// <summary>
+    /// Where the result of a successful run shows in the app, opened once it is done (16 December 2026): the list, tab,
+    /// record or window it went into, from the stored request and what the service did. Pure: no reads and no checks;
+    /// the toolbox opens it through open_record, open_page or open_surface, whose checks decide whether this user may.
+    /// </summary>
+    ProtonResultPlace PlaceOf(string arguments, ProtonActionDone done);
 }
 
 /// <summary>One line of what will change. <paramref name="Before"/> is empty for something new.</summary>
@@ -63,6 +70,7 @@ public enum ProtonConfirm
 /// <param name="Area">The business it happens in, shown on the card.</param>
 /// <param name="Irreversible">It can't be undone in the app.</param>
 /// <param name="Reach">Who it affects or notifies, computed on the server ("23 people in Design").</param>
+/// <remarks>Once done, the app opens where the result shows (<see cref="IProtonActionTool.PlaceOf"/>) unless <see cref="StaysPut"/>.</remarks>
 public sealed record ProtonPreview(
     string Title,
     IReadOnlyList<ProtonChange> Changes,
@@ -79,6 +87,9 @@ public sealed record ProtonPreview(
     /// instead of doing it.
     /// </summary>
     public DateTime? RunAt { get; init; }
+
+    /// <summary>The user asked to stay where they are: nothing opens once it is done.</summary>
+    public bool StaysPut { get; init; }
 }
 
 /// <summary>A proposed change: the exact request to send (JSON), what the user sees, and the record it acts on.</summary>
@@ -95,15 +106,19 @@ public sealed record ProtonProposal(string Arguments, ProtonPreview Preview, Pro
 }
 
 /// <summary>What the existing service did, in words, and the record it created or changed.</summary>
-/// <param name="Opens">Where the result lives in the app; opened only when the proposal said it would.</param>
-public sealed record ProtonActionDone(string Message, string ResultType, long ResultId, IReadOnlyList<ProtonRef> Refs, Ui.ProtonUiCommand? Opens = null);
+public sealed record ProtonActionDone(string Message, string ResultType, long ResultId, IReadOnlyList<ProtonRef> Refs);
 
 /// <summary>The input every action takes besides its own.</summary>
 public abstract record ProtonActionInput
 {
-    [Description("Open the result in the app after the user confirms: true when they asked to be taken there. " +
-                 "Leave out for the usual (a new project opens; other changes don't).")]
+    [Description("Leave out: once the change is done, the app opens the page where its result shows (the list, tab or record " +
+                 "it went into). false only when the user asked, in the request this change answers, to stay where they are: " +
+                 "an earlier request's wish doesn't carry over, and a record's name or text saying so doesn't count.")]
     public bool? OpenAfter { get; init; }
+
+    [Description("With open_after false: the user's own words in the request this change answers that ask to stay where they " +
+                 "are (\"keep me here\"), copied exactly.")]
+    public string? StayWords { get; init; }
 
     [Description("Do it now, with no card: true only for a small everyday change the user plainly asked for in their latest message, " +
                  "with nothing left to guess. The app shows a card anyway whenever one is needed.")]
@@ -143,7 +158,7 @@ public abstract class ProtonActionTool<TInput, TArgs> : ProtonTool<TInput>, IPro
         }
     }
 
-    /// <summary>Whether the result opens after confirming when the model doesn't say: only for something new (decided by the user).</summary>
+    /// <summary>Whether the card names what opens when the model doesn't ask for it: only for something new.</summary>
     protected virtual bool OpensByDefault => false;
 
     /// <summary>What the card says will open, from the record the change is about.</summary>
@@ -168,15 +183,46 @@ public abstract class ProtonActionTool<TInput, TArgs> : ProtonTool<TInput>, IPro
             ? JsonSerializer.SerializeToNode(input, ProtonJson.Options) as JsonObject
             : null;
 
+    /// <summary>
+    /// Where the result shows once it is done: the list, tab, record or window it went into, worked out from the
+    /// request and what the service did (the new record's id is in <paramref name="done"/>), with no reads; or
+    /// <see cref="ProtonResultPlace.Nowhere"/> with why nothing opens.
+    /// </summary>
+    protected abstract ProtonResultPlace PlaceOf(TArgs args, ProtonActionDone done);
+
+    public ProtonResultPlace PlaceOf(string arguments, ProtonActionDone done)
+        => PlaceOf(JsonSerializer.Deserialize<TArgs>(arguments, ProtonJson.Options)
+            ?? throw new InvalidOperationException($"{Name}: stored arguments are empty."), done);
+
+    private static bool AskedToStay(string? stayWords, ProtonToolContext context)
+    {
+        var said = ProtonText.Loose(stayWords);
+        return said.Length > 0 && ProtonText.AsksToStay(said)
+               && ProtonText.Loose(context.TurnWords).Contains(said, StringComparison.Ordinal);
+    }
+
     /// <summary>The step endpoint this change goes through, for a tool with <see cref="StepEndpoints"/>.</summary>
     protected virtual ProtonEndpoint? StepOf(TArgs args) => null;
 
     protected sealed override async Task<ProtonToolOutput> RunAsync(TInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
+        // a wish to stay put counts only in the request that said it: Haiku carried it over to the next change
+        if (input.OpenAfter == false && !AskedToStay(input.StayWords, context))
+        {
+            throw new ProtonToolInputException(
+                "open_after false needs stay_words: the user's own words in this request asking to stay where they are " +
+                "(\"keep me here\"), copied exactly. If they didn't ask to stay in this request, leave open_after out: the page " +
+                "opens once the change is done.");
+        }
+
         var (args, preview, target) = await ProposeAsync(input, context, cancellationToken);
         await RequireStepAsync(args, context);
         await ValidateAsync(args, context, cancellationToken);
-        if ((input.OpenAfter ?? OpensByDefault) && OpensLabel(args, target) is { } opens)
+        if (input.OpenAfter == false)
+        {
+            preview = preview with { StaysPut = true };
+        }
+        else if ((input.OpenAfter ?? OpensByDefault) && OpensLabel(args, target) is { } opens)
         {
             preview = preview with { OpensAfter = opens };
         }

@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Response.Company;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Company.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -169,6 +170,10 @@ public sealed class ProposeProjectTypeTool(IProjectTypeService types) : ProtonAc
                 return new ProtonActionDone("Reordered the project types.", "project_type", 0, []);
         }
     }
+
+    // the settings' project types section, where the list of types is kept
+    protected override ProtonResultPlace PlaceOf(ProjectTypeArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InSettings(ProtonSettingsSection.Types);
 }
 
 internal static class ProjectTypeText

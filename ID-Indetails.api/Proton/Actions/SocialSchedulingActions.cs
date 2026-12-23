@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Request.Social;
 using ID_Indetails.api.DTO.Response.Social;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Social.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -107,6 +108,10 @@ public sealed class ScheduleSocialPostsTool(ISocialPostService posts, ISocialNot
                 Area: DomainCodes.Social, Reach: SocialScheduling.Reach),
             null);
     }
+
+    // the calendar, where the scheduled posts now sit
+    protected override ProtonResultPlace PlaceOf(ScheduleSocialPostsWithNoticeRequest args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.SocialCalendar);
 
     protected override object RequestOf(ScheduleSocialPostsWithNoticeRequest args) => args;
 
@@ -220,6 +225,10 @@ public sealed class ScheduleSocialCampaignTool(ISocialCampaignService campaigns,
                 lines, SocialScheduling.Note, Area: DomainCodes.Social, Reach: SocialScheduling.Reach),
             null);
     }
+
+    // the campaigns page, where the campaign and its scheduled posts are
+    protected override ProtonResultPlace PlaceOf(SocialScheduledCampaignArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InList(ProtonPage.SocialCampaigns, ProtonSpot.CampaignsList, done);
 
     protected override object? RequestOf(SocialScheduledCampaignArgs args) => args.Campaign;
 

@@ -7,6 +7,9 @@ public interface IRequirementService
 {
     Task<RequirementListResponse> ListAsync(long projectId, CancellationToken cancellationToken = default);
 
+    /// <summary>One requirement and its project, as the project's list shows it to the caller: not found where that list isn't theirs.</summary>
+    Task<RequirementOnProject> GetAsync(long requirementId, CancellationToken cancellationToken = default);
+
     /// <summary>The caller's own open requirements across every project they can see.</summary>
     Task<MyRequirementsResponse> ListMineAsync(CancellationToken cancellationToken = default);
 
@@ -22,3 +25,6 @@ public interface IRequirementService
 
     Task DeleteAsync(long projectId, long requirementId, CancellationToken cancellationToken = default);
 }
+
+/// <summary>A requirement with the project it is on.</summary>
+public sealed record RequirementOnProject(long ProjectId, RequirementResponse Requirement);

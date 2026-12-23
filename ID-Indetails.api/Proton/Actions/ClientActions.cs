@@ -59,15 +59,16 @@ public sealed class ProposeCreateClientTool(IClientService clients) : ProtonActi
     public override string Name => "propose_create_client";
 
     public override string Description =>
-        "Propose adding a client with the contacts the user gave. Warns when the name is already used; a contact another " +
-        "client has is refused. " +
+        "Propose adding a client with the contacts the user gave (\"add a new client\", \"create a client\"). A client " +
+        "needs at least one contact, a phone or an email the user gave: when there is none, ask for one first. Warns " +
+        "when the name is already used; a contact another client has is refused. " +
         "Nothing changes until the user confirms the card.";
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Low;
 
     protected override bool OpensByDefault => true;
 
-    protected override string OpensLabel(CreateClientArgs args, ProtonRef? target) => "the new client";
+    protected override string OpensLabel(CreateClientArgs args, ProtonRef? target) => "the clients list";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<ClientsController>(nameof(ClientsController.Create));
 
@@ -126,8 +127,12 @@ public sealed class ProposeCreateClientTool(IClientService clients) : ProtonActi
     {
         var client = await clients.CreateAsync(args.Request, cancellationToken);
         var created = ClientText.Ref(client);
-        return new ProtonActionDone($"Added the client {client.DisplayName}.", "client", client.Id, [created], ProtonUiCommand.Open(created));
+        return new ProtonActionDone($"Added the client {client.DisplayName}.", "client", client.Id, [created]);
     }
+
+    // the clients list of its business, where the new client now is
+    protected override ProtonResultPlace PlaceOf(CreateClientArgs args, ProtonActionDone done)
+        => ProtonResultPlace.InList(ProtonPage.Clients, ProtonSpot.ClientsList, done, done.Refs.FirstOrDefault()?.Domain);
 }
 
 /// <param name="Before">The client as it was when proposed: if it changed since, the update is refused, not applied over it.</param>
@@ -249,8 +254,11 @@ public sealed class ProposeUpdateClientTool(IClientService clients) : ProtonActi
 
         var updated = await clients.UpdateAsync(args.ClientId, args.Request, cancellationToken);
         var target = ClientText.Ref(updated);
-        return new ProtonActionDone($"Updated the client {updated.DisplayName}.", "client", updated.Id, [target], ProtonUiCommand.Open(target));
+        return new ProtonActionDone($"Updated the client {updated.DisplayName}.", "client", updated.Id, [target]);
     }
+
+    // the client's own page, where its details and contacts show
+    protected override ProtonResultPlace PlaceOf(UpdateClientArgs args, ProtonActionDone done) => ProtonResultPlace.Of(ProtonRefType.Client, args.ClientId);
 }
 
 public sealed record SetClientArchivedArgs(long ClientId, bool Archived);
@@ -303,6 +311,9 @@ public sealed class ProposeSetClientArchivedTool(IClientService clients) : Proto
         return new ProtonActionDone(
             client.IsArchived ? $"Archived {client.DisplayName}." : $"Restored {client.DisplayName}.", "client", client.Id, [ClientText.Ref(client)]);
     }
+
+    // the client's own page, which says whether it is archived (the list hides archived clients)
+    protected override ProtonResultPlace PlaceOf(SetClientArchivedArgs args, ProtonActionDone done) => ProtonResultPlace.Of(ProtonRefType.Client, args.ClientId);
 }
 
 /// <summary>Shared wording and mapping of the client actions.</summary>

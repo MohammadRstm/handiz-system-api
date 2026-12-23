@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Response.Portal;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
@@ -58,6 +59,9 @@ public sealed class ProposeRenameFileTool(IPortalContentService files, IProjectS
     }
 
     protected override object RequestOf(RenameFileArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(RenameFileArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Files);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(RenameFileArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -114,6 +118,9 @@ public sealed class ProposeRestoreFileTool(IPortalContentService files, IProject
 
     protected override object? RequestOf(FileArgs args) => null;
 
+    protected override ProtonResultPlace PlaceOf(FileArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Files);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(FileArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         await files.RestoreAsync(args.ProjectId, args.ItemId, cancellationToken);
@@ -167,6 +174,9 @@ public sealed class ProposeCommentOnFileTool(IPortalContentService files, IProje
     }
 
     protected override object RequestOf(CommentFileArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(CommentFileArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnSurface(ProtonSurface.FileComments, args.ProjectId, args.ItemId);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(CommentFileArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -245,6 +255,9 @@ public sealed class ProposePortalStepTool(IPortalPublishingService publishing, I
     }
 
     protected override object RequestOf(PortalStepArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(PortalStepArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Portal, ProtonProjectPart.Presentation);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(PortalStepArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -12,4 +12,8 @@ public sealed record ProtonPendingAction(Guid Id, string Tool, ProtonActionRisk 
 /// </summary>
 /// <param name="Message">What was done, or why it wasn't, as the service said.</param>
 /// <param name="AtOnce">It ran with no card shown before: the app shows it now, already done.</param>
-public sealed record ProtonDecidedAction(ProtonPendingAction Action, ProtonActionStatus Status, string Message, bool AtOnce = false);
+public sealed record ProtonDecidedAction(ProtonPendingAction Action, ProtonActionStatus Status, string Message, bool AtOnce = false)
+{
+    /// <summary>Where the app opened once it was done: the place its result shows. Null when nothing opened.</summary>
+    public Ui.ProtonUiCommand? Opens { get; init; }
+}

@@ -5,6 +5,7 @@ using ID_Indetails.api.DTO.Request.Social;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Social.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -147,6 +148,12 @@ public sealed class ProposeSocialCampaignChangeTool(ISocialCampaignService campa
             null);
     }
 
+    // a changed campaign shows on the campaigns page; a post moved into or out of one, on the posts page
+    protected override ProtonResultPlace PlaceOf(SocialCampaignChangeArgs args, ProtonActionDone done)
+        => args.Step == ProtonSocialCampaignStep.Update
+            ? ProtonResultPlace.InList(ProtonPage.SocialCampaigns, ProtonSpot.CampaignsList, done)
+            : ProtonResultPlace.InList(ProtonPage.SocialPosts, ProtonSpot.PostsList, done);
+
     protected override object? RequestOf(SocialCampaignChangeArgs args) => (object?)args.Campaign ?? args.PostCampaign;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(SocialCampaignChangeArgs args, ProtonToolContext context, CancellationToken cancellationToken)
@@ -230,6 +237,10 @@ public sealed class ProposeSocialLibraryItemTool(ISocialAssetService assets) : P
             new ProtonPreview($"Change the library item {before.Name}", changes, "The picture or video itself stays as it is.", Area: DomainCodes.Social),
             null);
     }
+
+    // the library, where the item shows
+    protected override ProtonResultPlace PlaceOf(SocialLibraryItemArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.SocialLibrary);
 
     protected override object RequestOf(SocialLibraryItemArgs args) => args.Request;
 
@@ -359,6 +370,15 @@ public sealed class ProposeDeleteSocialItemTool(ISocialCampaignService campaigns
 
         return (item.Name, null, [new ProtonChange("Library item", item.Name, "deleted, with its files")], "Its files are deleted from storage and can't be brought back.");
     }
+
+    // the list it was removed from
+    protected override ProtonResultPlace PlaceOf(SocialDeleteArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(args.Kind switch
+        {
+            ProtonSocialItem.Campaign => ProtonPage.SocialCampaigns,
+            ProtonSocialItem.Post => ProtonPage.SocialPosts,
+            _ => ProtonPage.SocialLibrary,
+        });
 
     protected override object? RequestOf(SocialDeleteArgs args) => null;
 

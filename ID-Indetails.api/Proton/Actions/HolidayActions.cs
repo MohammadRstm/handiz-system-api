@@ -143,6 +143,10 @@ public sealed class ProposeHolidayTool(IHolidayService holidays) : ProtonActionT
             null);
     }
 
+    // the company calendar, on the holiday's first day (the month when it was removed)
+    protected override ProtonResultPlace PlaceOf(HolidayArgs args, ProtonActionDone done)
+        => CompanyPlaces.HolidayAt(args);
+
     protected override object? RequestOf(HolidayArgs args) => args.Request;
 
     protected override async Task<ProtonActionDone> ExecuteAsync(HolidayArgs args, ProtonToolContext context, CancellationToken cancellationToken)

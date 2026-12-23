@@ -39,6 +39,7 @@ public sealed class ProjectDeletionRepository(IdIndetailsDbContext db) : IProjec
         await Add(db.SiteExpenses.Where(e => e.ProjectId == projectId && e.DeletedAt == null), "site expense");
         await Add(db.LabourWeeks.Where(w => w.ProjectId == projectId), "week of labour", "weeks of labour");
         await Add(db.SiteLogs.Where(l => l.ProjectId == projectId), "site log");
+        await Add(db.SupplierOrders.Where(o => o.ProjectId == projectId && o.DeletedAt == null), "supplier order");
         await Add(db.ProjectMeetings.Where(m => m.ProjectId == projectId && m.DeletedAt == null), "meeting");
         await Add(db.BoaEntries.Where(b => b.ProjectId == projectId), "BOA row");
         await Add(db.Invoices.Where(i => i.ProjectId == projectId && i.IssuedAt == null), "draft invoice");
@@ -107,6 +108,7 @@ public sealed class ProjectDeletionRepository(IdIndetailsDbContext db) : IProjec
         await db.SiteExpenses.Where(e => e.ProjectId == projectId).ExecuteDeleteAsync(cancellationToken);
         await db.ProjectExpenses.Where(e => e.ProjectId == projectId).ExecuteDeleteAsync(cancellationToken);
         await db.SiteLogs.Where(l => l.ProjectId == projectId).ExecuteDeleteAsync(cancellationToken);
+        await db.SupplierOrders.Where(o => o.ProjectId == projectId).ExecuteDeleteAsync(cancellationToken);
         await db.ProjectRequirements.Where(r => r.ProjectId == projectId).ExecuteDeleteAsync(cancellationToken);
         await db.ProjectMeetings.Where(m => m.ProjectId == projectId).ExecuteDeleteAsync(cancellationToken);
         await db.BoaEntries.Where(b => b.ProjectId == projectId).ExecuteDeleteAsync(cancellationToken);

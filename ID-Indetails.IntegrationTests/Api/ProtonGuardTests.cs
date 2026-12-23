@@ -190,5 +190,7 @@ public static class ProbeTools
 
         protected override Task<ProtonActionDone> ExecuteAsync(GatedArgs args, ProtonToolContext context, CancellationToken cancellationToken)
             => throw new InvalidOperationException("The probe is never confirmed.");
+
+        protected override ProtonResultPlace PlaceOf(GatedArgs args, ProtonActionDone done) => new ProtonResultPlace.Nowhere("The probe is never confirmed.");
     }
 }

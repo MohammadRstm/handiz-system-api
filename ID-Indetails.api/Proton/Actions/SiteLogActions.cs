@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Execution;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Execution.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -43,6 +44,12 @@ public sealed class ProposeSiteLogTool(ISiteLogService siteLogs) : ProtonActionT
         "Propose writing today's daily log for an Execution site the user oversees, or correcting one of their own logs " +
         "written today (log_id). The text is the user's own words. Only a site's staff write its logs, on an open site, " +
         "and a log can be changed only until midnight of the day it was written.";
+
+    // the staff member's own daily log, else everyone's daily logs for an admin
+    protected override ProtonResultPlace PlaceOf(SiteLogArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Either(
+            ProtonResultPlace.OnPage(ProtonPage.DailyLog, DomainCodes.Execution),
+            ProtonResultPlace.OnPage(ProtonPage.SiteLogs, DomainCodes.Execution));
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Low;
 

@@ -141,6 +141,7 @@ public sealed class ProtonChatAgent(
             IEnumerable<string> said = tools.Context.OwnWords ? [.. conversation.Said, text] : conversation.Said;
             tools.Context.UserWords = string.Join("\n", said);
             tools.Context.TurnWords = tools.Context.OwnWords ? text : string.Empty;
+            tools.Context.Page = request.Page;
             var page = request.Page is { } at ? await PageNoteAsync(at, tools.Context, cancellationToken) : null;
             var company = (await companySettings.BrandingAsync(cancellationToken)).Name;
             var notes = new ProtonNotes(page, company, tools.Context.Turn == ProtonTurnOrigin.Suggestion, await memories.NoteAsync(userId, cancellationToken),
@@ -411,7 +412,7 @@ public sealed class ProtonChatAgent(
     }
 
     private static string Describe(ProtonRef record)
-        => $"{record.Type.ToString().ToLowerInvariant()} #{record.Id} \"{record.Name}\"" + (record.Domain is { } d ? $" ({d})" : "");
+        => $"{Ui.Targets.ProtonTargets.Name(record.Type)} #{record.Id} \"{record.Name}\"" + (record.Domain is { } d ? $" ({d})" : "");
 
     private static string Words<T>(T value) where T : struct, Enum
         => string.Concat(value.ToString().Select((c, i) => i > 0 && char.IsUpper(c) ? $" {char.ToLowerInvariant(c)}" : char.ToLowerInvariant(c).ToString()));

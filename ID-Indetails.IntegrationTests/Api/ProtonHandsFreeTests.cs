@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.DTO.Response.Requirements;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Proton.Voice;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -158,7 +159,13 @@ public class ProtonHandsFreeTests(ProtonHandsFreeApiFactory api) : IClassFixture
         var first = await AskAsync(superAdmin, new { text = "Add a requirement to check the hours" });
         (await RequirementsAsync(superAdmin, project.Id)).ShouldBeEmpty();
         var yes = await AskAsync(superAdmin, new { conversationId = first.ConversationId, text = "Yes please!" });
-        yes.Decided.ShouldHaveSingleItem().Status.ShouldBe(ProtonActionStatus.Succeeded);
+        var said = yes.Decided.ShouldHaveSingleItem();
+        said.Status.ShouldBe(ProtonActionStatus.Succeeded);
+        // a yes in words opens where the result shows, as the card's button would, and the model is told so
+        var requirements = new ProtonUiCommand(ProtonUiCommandType.OpenProject, project.Title, project.Id, DomainCodes.Design, ProtonProjectSection.Requirements);
+        said.Opens.ShouldBe(requirements);
+        yes.UiCommands.ShouldBe([requirements]);
+        Result(3)["opened"]!.GetValue<string>().ShouldBe(requirements.Label);
         (await RequirementsAsync(superAdmin, project.Id)).ShouldHaveSingleItem().Text.ShouldBe("Check the hours");
 
         var second = await AskAsync(superAdmin, new { conversationId = first.ConversationId, text = "And one to call the client" });
@@ -293,6 +300,9 @@ public class ProtonHandsFreeTests(ProtonHandsFreeApiFactory api) : IClassFixture
         done.PendingActions.ShouldBeEmpty();
         var made = done.Decided.ShouldHaveSingleItem();
         (made.Status, made.AtOnce).ShouldBe((ProtonActionStatus.Succeeded, true));
+        // done at once, it opens where it shows too
+        made.Opens.ShouldBe(new ProtonUiCommand(ProtonUiCommandType.OpenProject, project.Title, project.Id, DomainCodes.Design, ProtonProjectSection.Requirements));
+        done.UiCommands.ShouldBe([made.Opens!]);
         made.Action.Preview.Changes.ShouldContain(c => c.After == "Check the hours");
         (await RequirementsAsync(superAdmin, project.Id)).ShouldHaveSingleItem().Text.ShouldBe("Check the hours");
         (await StatusAsync(made.Action.Id)).ShouldBe(ProtonActionStatus.Succeeded);

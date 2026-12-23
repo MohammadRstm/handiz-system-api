@@ -278,6 +278,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IBoqRepository, BoqRepository>();
         services.AddScoped<ISiteRecordsRepository, SiteRecordsRepository>();
         services.AddScoped<ISiteTeamRepository, SiteTeamRepository>();
+        services.AddScoped<ISupplierOrderRepository, SupplierOrderRepository>();
         services.AddScoped<IPocketRepository, PocketRepository>();
         services.AddScoped<ISupervisionWithdrawalRepository, SupervisionWithdrawalRepository>();
         services.AddScoped<IAccountFiguresRepository, AccountFiguresRepository>();
@@ -566,6 +567,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IDocumentService, DocumentService>();
         services.AddScoped<ISiteRecordsService, SiteRecordsService>();
         services.AddScoped<ISiteLogService, SiteLogService>();
+        services.AddScoped<ISupplierOrderService, SupplierOrderService>();
         // nothing about its requests is logged by the client factory: each carries the key in its Authorization header
         services.AddHttpClient(OpenAiVoiceTranscriber.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60)).RemoveAllLoggers();
         services.AddTransient<IVoiceTranscriber, OpenAiVoiceTranscriber>();

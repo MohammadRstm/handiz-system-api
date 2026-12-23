@@ -45,6 +45,8 @@ public static class PermissionCatalog
         new(P.LabourReportManage, "Edit anyone's labour reports and labour defaults", DomainCodes.Execution, Sensitivity: Money),
         new(P.SiteLogCreate, "Write the daily logs of the sites one oversees", DomainCodes.Execution),
         new(P.SiteLogViewAll, "Read every site's daily logs", DomainCodes.Execution),
+        new(P.SupplierOrderCreate, "Write orders to suppliers under Execution projects, and see their own", DomainCodes.Execution),
+        new(P.SupplierOrderManage, "See, edit and delete everyone's supplier orders", DomainCodes.Execution),
 
         new(P.ClientView, "View clients"),
         new(P.ClientCreate, "Add clients"),
@@ -198,6 +200,7 @@ public static class PermissionCatalog
         P.TimeOffRequest,
         P.LabourReportCreate,
         P.SiteLogCreate,
+        P.SupplierOrderCreate,
         P.ProtonUse,
     ];
 

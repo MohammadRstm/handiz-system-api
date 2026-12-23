@@ -119,6 +119,10 @@ public sealed class ProposeProjectDepartmentsTool(
         await projectDepartments.SetAsync(args.ProjectId, args.Request, cancellationToken);
         return new ProtonActionDone($"Changed the departments of {project.Title}.", "project", project.Id, [ProjectText.Ref(project)]);
     }
+
+    // the project's financials tab, where its departments panel is
+    protected override ProtonResultPlace PlaceOf(ProjectDepartmentsArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Financials);
 }
 
 /// <param name="Before">The shares when proposed: if they changed since, the change is refused.</param>
@@ -214,6 +218,10 @@ public sealed class ProposeDepartmentSharesTool(IProjectService projects, IProje
         await projectDepartments.SetSharesAsync(args.ProjectId, args.Request, cancellationToken);
         return new ProtonActionDone($"Changed the split of {project.Title}.", "project", project.Id, [ProjectText.Ref(project)]);
     }
+
+    // the project's financials tab, where its departments panel shows the split
+    protected override ProtonResultPlace PlaceOf(DepartmentSharesArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Financials);
 
     private static string Percent(decimal share) => $"{(share * 100m).ToString("0.##", CultureInfo.InvariantCulture)}%";
 }

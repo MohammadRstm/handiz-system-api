@@ -45,6 +45,8 @@ public sealed class ProposeAddRequirementTool(IProjectService projects, IEmploye
 
     protected override string? OpensLabel(RequirementArgs args, ProtonRef? target) => RequirementText.OpensLabel(target);
 
+    protected override ProtonResultPlace PlaceOf(RequirementArgs args, ProtonActionDone done) => RequirementText.PlaceOf(done);
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<RequirementsController>(nameof(RequirementsController.Create));
 
     protected override async Task<(RequirementArgs, ProtonPreview, ProtonRef?)> ProposeAsync(
@@ -105,6 +107,8 @@ public sealed class ProposeUpdateRequirementTool(IProjectService projects, IEmpl
     public override ProtonActionRisk Risk => ProtonActionRisk.Low;
 
     protected override string? OpensLabel(RequirementArgs args, ProtonRef? target) => RequirementText.OpensLabel(target);
+
+    protected override ProtonResultPlace PlaceOf(RequirementArgs args, ProtonActionDone done) => RequirementText.PlaceOf(done);
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<RequirementsController>(nameof(RequirementsController.Update));
 
@@ -196,6 +200,8 @@ public sealed class ProposeSetRequirementDoneTool(IProjectService projects, IReq
 
     protected override string? OpensLabel(RequirementDoneArgs args, ProtonRef? target) => RequirementText.OpensLabel(target);
 
+    protected override ProtonResultPlace PlaceOf(RequirementDoneArgs args, ProtonActionDone done) => RequirementText.PlaceOf(done);
+
     // Done and Undone share their policies.
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfWrite<RequirementsController>(nameof(RequirementsController.Done));
 
@@ -243,8 +249,11 @@ internal static class RequirementText
         IProjectService projects, long projectId, string message, long requirementId, CancellationToken cancellationToken)
     {
         var project = await ProjectAsync(projects, projectId, cancellationToken);
-        return new ProtonActionDone(message, "requirement", requirementId, [project], ProtonUiCommand.Open(project, ProtonProjectSection.Requirements));
+        return new ProtonActionDone(message, "requirement", requirementId, [project]);
     }
+
+    /// <summary>Its project's requirements tab, where the requirement is.</summary>
+    public static ProtonResultPlace PlaceOf(ProtonActionDone done) => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Requirements);
 
     public static string? OpensLabel(ProtonRef? project) => project is null ? null : $"{project.Name}: requirements";
 

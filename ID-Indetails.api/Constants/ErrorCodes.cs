@@ -199,6 +199,9 @@ public static class ErrorCodes
     /// <summary>409. Someone saved the BOQ after the caller loaded it: saving the older copy would undo their changes.</summary>
     public const string BoqChanged = "boq_changed";
 
+    /// <summary>409. Someone saved the supplier order after the caller loaded it: saving the older copy would undo their changes.</summary>
+    public const string SupplierOrderChanged = "supplier_order_changed";
+
     /// <summary>422. Another client BOQ of the project is already agreed.</summary>
     public const string BoqAlreadyAgreed = "boq_already_agreed";
 

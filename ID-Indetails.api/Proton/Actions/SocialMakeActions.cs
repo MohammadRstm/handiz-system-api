@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Request.Social;
 using ID_Indetails.api.DTO.Response.Social;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Social.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -126,6 +127,10 @@ public sealed class ProposeSocialMediaMakeTool(ISocialAssetService assets, ISoci
                 Confirm: ProtonConfirm.Typed, Phrase: price, Area: DomainCodes.Social),
             null);
     }
+
+    // the library, where the made media lands
+    protected override ProtonResultPlace PlaceOf(SocialMakeArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.SocialLibrary);
 
     protected override object RequestOf(SocialMakeArgs args) => args.Request;
 
@@ -296,6 +301,10 @@ public sealed class MakeSocialMediaTool(ISocialAssetService assets, ISocialGener
                 "Made for a Plan with Proton run, within the money it was given for media.", Area: DomainCodes.Social),
             null);
     }
+
+    // the library, where the made media lands
+    protected override ProtonResultPlace PlaceOf(MakeSocialMediaArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnPage(ProtonPage.SocialLibrary);
 
     protected override object RequestOf(MakeSocialMediaArgs args) => args.Request;
 

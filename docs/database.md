@@ -39,7 +39,7 @@ The database is the second line of defence. The API must still filter every quer
 | Clients | `clients`, `client_contacts` |
 | Projects | `projects`, `project_payment_changes`, `project_requirements`, `requirement_assignees`, `project_meetings` (with general meetings, about no project), `meeting_attendees`, `project_expenses` (Design's), `blocked_changes`, `project_budgets` and `project_budget_lines` (cost budgets, in versions) |
 | Design work | `work_entries`, `work_entry_comments`, `boa_entries` (a Design project's BOA rows for the client) |
-| Execution site costs and pricing | `project_staff`, `site_logs`, `site_log_photos`, `pocket_entries`, `pocket_requests`, `site_expenses`, `supervision_withdrawals`, `labour_weeks`, `labour_week_days`, `project_labour_defaults`, `boqs`, `boq_lines`, `boq_deliveries`, `boq_sequences` |
+| Execution site costs and pricing | `project_staff`, `site_logs`, `site_log_photos`, `supplier_orders`, `supplier_order_sequences`, `pocket_entries`, `pocket_requests`, `site_expenses`, `supervision_withdrawals`, `labour_weeks`, `labour_week_days`, `project_labour_defaults`, `boqs`, `boq_lines`, `boq_deliveries`, `boq_sequences` |
 | Billing (cash ledger) | `invoices`, `invoice_lines`, `invoice_deliveries`, `invoice_sequences`, `payments`, `billing_settings`, `exchange_rates` |
 | Working time, hours ledger and time off | `working_time_policies`, `user_schedules`, `user_schedule_days`, `hour_excuses`, `hour_excuse_days`, `time_off_requests`, `company_holidays`, `company_holiday_days` |
 | Salary advances | `salary_advances`, `salary_advance_repayments` |
@@ -326,6 +326,15 @@ The `ProtonOffers` migration (15 Dec 2026) adds `proton_offers` and `users.proto
 The `ProtonFollowUps` migration (15 Dec 2026) adds `proton_commitments` and `proton_actions.run_at` (nullable `datetime(3)`), and `scheduled` to the statuses `ck_proton_actions_status` allows ([proton.md](proton.md#following-up-15-december-2026)). `proton_commitments` is what a person asked Proton to keep track of: `user_id` (RESTRICT), `kind` (`promise`, `waiting_on`, `reminder`; checked), `text` (`varchar(300)`), `due_at`, and optional links `project_id` and `client_id` (SET NULL: a deleted record leaves the note) and `person_id` (RESTRICT), `status` (`open`, `done`, `dropped`; checked), `created_at`, `closed_at` and `last_raised_at` (when its owner was last told). Indexed on (`user_id`, `status`, `due_at`) for a person's list and (`status`, `due_at`) for the minute's check. Its Down turns any change still `scheduled` into `cancelled` before restoring the old check.
 
 The `MeetingNotesLogPhotosTranscripts` migration (15 Dec 2026) adds what Proton needs to know the work ([proton.md](proton.md#knowing-the-work-15-december-2026)): `project_meetings.notes` (nullable `longtext`), `notes_updated_at` (nullable `datetime(3)`) and `notes_updated_by_id` (a foreign key to `users`, RESTRICT, indexed); `site_logs.voice_transcript` (nullable `longtext`) and `voice_transcribed_at` (nullable `datetime(3)`); `company_settings.voice_transcripts` (`tinyint(1)`, default `false`); and the table `site_log_photos` (`site_log_id`, `file_id`, `position`), keyed by the log and the file, which goes with its log (CASCADE) and keeps its file (RESTRICT), indexed on `file_id` for the file cleanup. No existing row changes. The model now has 159 tables.
+
+The `SupplierOrders` migration (22 Dec 2026) adds supplier orders ([execution.md](execution.md#supplier-orders)):
+`supplier_orders` (`project_id` and `created_by_id`, foreign keys to `projects` and `users`, RESTRICT; `number`
+`varchar(20)`, unique; `supplier_name` `varchar(200)`, empty when the order names none (it is optional); `currency` `char(3)`, `USD` or `LBP` by a CHECK; `order_date`;
+`total` `decimal(18,2)`; `content`, a MySQL `json` document of the header fields, columns and rows; `created_at`,
+`updated_at`, `deleted_at`), indexed on `(created_by_id, created_at)` and `(project_id, created_at)`; and
+`supplier_order_sequences` (`year`, `last_number`), one row a year. It seeds `supplier_order:create` (employees, admins,
+super admins) and `supplier_order:manage` (admins, super admins), both of Execution. No existing row changes; `Down`
+deletes people's grants of the two permissions before the permissions. The model now has 161 tables.
 
 `company_settings`, `domain_settings` and `billing_settings` are not seeded. They need the real company name, invoice prefixes and bank details.
 

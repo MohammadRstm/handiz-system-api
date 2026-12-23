@@ -5,6 +5,7 @@ using ID_Indetails.api.DTO.Request.LeadSearch;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.LeadSearch.Abstraction;
 
 namespace ID_Indetails.api.Proton.Actions;
@@ -84,6 +85,10 @@ public sealed class ProposeLeadDecisionTool(ILeadService leads) : ProtonActionTo
     }
 
     protected override object RequestOf(LeadDecisionArgs args) => args.Request;
+
+    // the lead's own page, where its decision and note show
+    protected override ProtonResultPlace PlaceOf(LeadDecisionArgs args, ProtonActionDone done)
+        => new ProtonResultPlace.Page(new OpenPageInput { Page = ProtonPage.LeadSearchLeads, LeadId = args.LeadId });
 
     protected override async Task<ProtonActionDone> ExecuteAsync(LeadDecisionArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

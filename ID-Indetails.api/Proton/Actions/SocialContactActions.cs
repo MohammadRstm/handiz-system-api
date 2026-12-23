@@ -5,6 +5,7 @@ using ID_Indetails.api.DTO.Request.Social;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Clients.Abstraction;
 using ID_Indetails.api.Services.Social.Abstraction;
 
@@ -121,6 +122,12 @@ public sealed class ProposeSocialContactStatusTool(ISocialLeadsService leads, IS
                 Area: DomainCodes.Social),
             client);
     }
+
+    // the list the lead or the enquiry is in
+    protected override ProtonResultPlace PlaceOf(SocialContactArgs args, ProtonActionDone done)
+        => args.Kind == ProtonSocialContact.Lead
+            ? ProtonResultPlace.OnPage(ProtonPage.SocialLeads)
+            : ProtonResultPlace.OnPage(ProtonPage.SocialEnquiries);
 
     protected override object RequestOf(SocialContactArgs args) => args.Kind == ProtonSocialContact.Lead
         ? new UpdateSocialLeadRequest { Status = args.Status, Note = args.Note, ClientId = args.ClientId }

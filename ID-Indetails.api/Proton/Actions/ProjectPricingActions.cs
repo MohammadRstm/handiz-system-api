@@ -45,6 +45,10 @@ public sealed class ProposeSitePricingTool(IProjectService projects, IBoqService
         "agreed BOQs (propose_boq_agreement). Rates must be percentages the user gave. The card shows supervision, TVA and what the " +
         "client pays before and after. The user checks the site's name on the card to confirm.";
 
+    // the site's BOQs part, which shows the rates and what the client pays
+    protected override ProtonResultPlace PlaceOf(SitePricingArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0], ProtonProjectSection.Financials, ProtonProjectPart.Boqs);
+
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
     public override string? OnlyInDomain => DomainCodes.Execution;
@@ -119,8 +123,7 @@ public sealed class ProposeSitePricingTool(IProjectService projects, IBoqService
         }
 
         var project = await projects.UpdatePricingAsync(args.ProjectId, args.Request, cancellationToken);
-        return new ProtonActionDone($"Changed the pricing of {project.Title}.", "project", project.Id, [ProjectText.Ref(project)],
-            ProtonUiCommand.Open(ProjectText.Ref(project), ProtonProjectSection.Financials, ProtonProjectPart.Boqs));
+        return new ProtonActionDone($"Changed the pricing of {project.Title}.", "project", project.Id, [ProjectText.Ref(project)]);
     }
 }
 
@@ -153,6 +156,10 @@ public sealed class ProposeProjectBillingTool(IProjectService projects, IClientS
         "Propose making a Design project client work or internal, or changing the client it is for. Internal work has no client and no " +
         "payment (its agreed revenue becomes 0); a project that has invoices or payments can't change client. An Execution site is always " +
         "client work. The user checks the project's name on the card to confirm.";
+
+    // the project's own page, which shows its billing and client
+    protected override ProtonResultPlace PlaceOf(ProjectBillingArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(done.Refs[0]);
 
     public override ProtonActionRisk Risk => ProtonActionRisk.Medium;
 
@@ -239,7 +246,7 @@ public sealed class ProposeProjectBillingTool(IProjectService projects, IClientS
         }
 
         var project = await projects.UpdateBillingAsync(args.ProjectId, args.Request, cancellationToken);
-        return new ProtonActionDone($"Changed how {project.Title} is billed.", "project", project.Id, [ProjectText.Ref(project)], ProtonUiCommand.Open(ProjectText.Ref(project)));
+        return new ProtonActionDone($"Changed how {project.Title} is billed.", "project", project.Id, [ProjectText.Ref(project)]);
     }
 
     private static string Billing(BillingType type) => type == BillingType.Internal ? "Internal work" : "Client work";

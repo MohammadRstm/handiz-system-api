@@ -2,18 +2,23 @@ using System.Net;
 using System.Text.Json.Nodes;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.DTO.Response.Auth;
+using ID_Indetails.api.DTO.Response.Clients;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.DTO.Response.Website;
+using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Proton.Ui;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OpenApi;
 using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
 
 /// <summary>
 /// Proton moving the user around the app, with a scripted model: it opens only what the user may open, never an address,
-/// navigates after a confirmed action only when the card said so, and checks every pick and page context it is given.
+/// opens where a confirmed action's result shows (unless the user stays put), and checks every pick and page context it is given.
 /// </summary>
 public class ProtonNavigationTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactory>
 {
@@ -278,30 +283,54 @@ public class ProtonNavigationTests(ProtonApiFactory api) : IClassFixture<ProtonA
     }
 
     [Fact]
-    public async Task A_new_project_opens_after_confirming_other_changes_only_when_asked_and_never_after_a_failure()
+    public async Task A_confirmed_change_opens_where_its_result_shows_unless_the_user_stays_put_and_never_after_a_failure()
     {
         var (superAdmin, _) = await PeopleAsync();
         var project = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
 
-        // Create: opens the new project by default, and the card says so before the user confirms.
+        // Create: the new project shows in its business's projects list, and the card says so before the user confirms.
         api.Anthropic.Reply(
             FakeAnthropic.ToolUse("propose_create_project",
                 new { title = "Website Redesign", client_id = project.Client!.Id, department_ids = new[] { await _steps.DesignDepartmentAsync() } }),
             FakeAnthropic.Text("Shall I create it?"));
         var created = await AskAsync(superAdmin, new { text = "Create Website Redesign for that client" });
-        created.PendingAction!.Preview.OpensAfter.ShouldBe("the new project");
+        created.PendingAction!.Preview.OpensAfter.ShouldBe("the projects list");
         var outcome = await ConfirmAsync(superAdmin, created);
         var newId = outcome.Refs.ShouldHaveSingleItem().Id;
-        outcome.UiCommands.ShouldBe([new ProtonUiCommand(ProtonUiCommandType.OpenProject, "Website Redesign", newId, DomainCodes.Design)]);
+        var list = outcome.UiCommands.ShouldHaveSingleItem();
+        (list.Type, list.Page, list.Domain).ShouldBe((ProtonUiCommandType.OpenPage, ProtonPage.Projects, DomainCodes.Design));
 
-        // A change the user didn't ask to be taken to: nothing opens.
+        // A change nobody asked to be taken to opens where it shows all the same: the project, now on hold.
         api.Anthropic.Reset();
         api.Anthropic.Reply(
             FakeAnthropic.ToolUse("propose_change_project_status", new { project_id = project.Id, change = "hold" }),
             FakeAnthropic.Text("Confirm to put it on hold."));
         var hold = await AskAsync(superAdmin, new { text = "Put it on hold" });
         hold.PendingAction!.Preview.OpensAfter.ShouldBeNull();
-        (await ConfirmAsync(superAdmin, hold)).UiCommands.ShouldBeEmpty();
+        (await ConfirmAsync(superAdmin, hold)).UiCommands
+            .ShouldBe([new ProtonUiCommand(ProtonUiCommandType.OpenProject, project.Title, project.Id, DomainCodes.Design)]);
+
+        // "…but keep me here": nothing opens, and the card carries it.
+        api.Anthropic.Reset();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("propose_change_project_status",
+                new { project_id = project.Id, change = "resume", open_after = false, stay_words = "keep me here" }),
+            FakeAnthropic.Text("Confirm to resume it."));
+        var resume = await AskAsync(superAdmin, new { text = "Resume it but keep me here" });
+        resume.PendingAction!.Preview.StaysPut.ShouldBeTrue();
+        (await ConfirmAsync(superAdmin, resume)).UiCommands.ShouldBeEmpty();
+
+        // The wish was for that change only: carried over to the next request, it is refused, and the next card opens.
+        api.Anthropic.Reset();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("propose_change_project_status",
+                new { project_id = project.Id, change = "hold", open_after = false, stay_words = "keep me here" }),
+            FakeAnthropic.ToolUse("propose_change_project_status", new { project_id = project.Id, change = "hold" }),
+            FakeAnthropic.Text("Confirm to put it on hold."));
+        var again = await AskAsync(superAdmin, new { text = "Now put it on hold again" });
+        again.PendingAction!.Preview.StaysPut.ShouldBeFalse();
+        (await ConfirmAsync(superAdmin, again)).UiCommands
+            .ShouldBe([new ProtonUiCommand(ProtonUiCommandType.OpenProject, project.Title, project.Id, DomainCodes.Design)]);
 
         // "…and take me to it": a requirement opens its project's requirements tab.
         api.Anthropic.Reset();
@@ -323,6 +352,29 @@ public class ProtonNavigationTests(ProtonApiFactory api) : IClassFixture<ProtonA
         var failed = await Client.PostJsonAsync($"/api/proton/actions/{late.PendingAction!.Id}/confirm", new { conversationId = late.ConversationId }, superAdmin.AccessToken);
         ((int)failed.StatusCode).ShouldBeGreaterThanOrEqualTo(400);
         (await failed.Content.ReadAsStringAsync()).ShouldNotContain("uiCommands");
+    }
+
+    [Fact]
+    public async Task A_place_the_user_may_not_open_opens_nothing_and_the_change_still_stands()
+    {
+        var (superAdmin, designAdmin) = await PeopleAsync();
+        // the clients list needs client:view: without it the new client is still made, and nothing opens. The access
+        // changes before the card, as a change after it cancels the card.
+        await (await Client.PutJsonAsync($"/api/users/{designAdmin.User.Id}/permissions",
+            new { changes = new[] { new { code = PermissionCodes.ClientView, action = "revoke", reason = "No client list" } } }, superAdmin.AccessToken))
+            .Content.ReadAsStringAsync();
+        var name = $"Unseen client {Guid.NewGuid():N}"[..28];
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("propose_create_client",
+                new { name, domain = "design", contacts = new[] { new { kind = "email", value = AuthTestSteps.NewEmail("unseen") } } }),
+            FakeAnthropic.Text("Shall I add it?"));
+        var proposed = await AskAsync(designAdmin, new { text = $"Add {name} as a client" });
+        proposed.PendingAction.ShouldNotBeNull(Result(1).ToJsonString());
+
+        var outcome = await ConfirmAsync(designAdmin, proposed);
+        outcome.Status.ShouldBe(ProtonActionStatus.Succeeded);
+        outcome.UiCommands.ShouldBeEmpty();
+        (await (await Client.GetAsync($"/api/clients/{outcome.Refs.Single().Id}", superAdmin.AccessToken)).ReadAsync<ClientResponse>()).Name.ShouldBe(name);
     }
 
     [Fact]
@@ -553,6 +605,172 @@ public class ProtonNavigationTests(ProtonApiFactory api) : IClassFixture<ProtonA
         await CallAsync(superAdmin, "open_page", new { page = "projects" },
             new { area = "design", page = "projects", entityType = "project", entityId = project.Id, section = "portal", part = "discussion" });
         api.Anthropic.Requests[0]["messages"]!.AsArray().Last()!.ToJsonString().ShouldContain("portal tab, discussion");
+    }
+
+    private static string Message(JsonNode result) => result["message"]!.GetValue<string>();
+
+    /// <summary>
+    /// A page opened on one of its parts (22 Dec 2026): the spot and its tab go with the command, a list points at one
+    /// row the user may see, and a spot of another page, a row of another business or a part hidden from the user is
+    /// refused, naming the page's own spots.
+    /// </summary>
+    [Fact]
+    public async Task A_page_opens_on_a_part_the_user_sees()
+    {
+        var (superAdmin, designAdmin) = await PeopleAsync();
+        var client = await Projects.CreateClientAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var otherBusiness = await Projects.CreateClientAsync(superAdmin.AccessToken, DomainCodes.Execution);
+
+        var (list, listed) = await CallAsync(designAdmin, "open_page", new { page = "clients", spot = "clients_list" });
+        (list!.Type, list.Page, list.Spot, list.Label).ShouldBe((ProtonUiCommandType.OpenPage, ProtonPage.Clients, ProtonSpot.ClientsList, "the list of clients"));
+        list.Row.ShouldBeNull();
+        listed.ToJsonString().ShouldContain("scrolls to the list of clients");
+
+        var (row, _) = await CallAsync(designAdmin, "open_page", new { page = "clients", spot = "clients_list", row_id = client.Id });
+        (row!.Row!.Kind, row.Row.Id, row.Row.Opens.Type, row.Row.Opens.Id).ShouldBe((ProtonRefType.Client, client.Id, ProtonUiCommandType.OpenClient, client.Id));
+        row.Domain.ShouldBe(DomainCodes.Design);
+
+        // a row of a business the user doesn't see, a row with no list, a spot of another page
+        Status((await CallAsync(designAdmin, "open_page", new { page = "clients", spot = "clients_list", row_id = otherBusiness.Id })).Result).ShouldBe("not_found");
+        Status((await CallAsync(designAdmin, "open_page", new { page = "clients", spot = "clients_figures", row_id = client.Id })).Result).ShouldBe("invalid");
+        Status((await CallAsync(designAdmin, "open_page", new { page = "clients", row_id = client.Id })).Result).ShouldBe("invalid");
+        var (_, elsewhere) = await CallAsync(designAdmin, "open_page", new { page = "clients", spot = "projects_list" });
+        Status(elsewhere).ShouldBe("invalid");
+        Message(elsewhere).ShouldContain("clients_list (row_id)");
+
+        // a part shown only with the money: the design admin has the dashboard, without what is owed
+        (await CallAsync(designAdmin, "open_page", new { page = "dashboard", spot = "dashboard_hours" })).Opened!.Spot.ShouldBe(ProtonSpot.DashboardHours);
+        var (hidden, refused) = await CallAsync(designAdmin, "open_page", new { page = "dashboard", spot = "dashboard_money_owed" });
+        hidden.ShouldBeNull();
+        Message(refused).ShouldContain("isn't shown to this user");
+        (await CallAsync(superAdmin, "open_page", new { page = "dashboard", domain = "design", spot = "dashboard_money_owed" })).Opened!.Spot
+            .ShouldBe(ProtonSpot.DashboardMoneyOwed);
+
+        // a spot on a tab opens its tab; another tab with it is refused
+        var (billing, _) = await CallAsync(superAdmin, "open_page", new { page = "financials", domain = "design", spot = "financials_invoices" });
+        (billing!.Tab, billing.Spot).ShouldBe((ProtonPageTab.Billing, ProtonSpot.FinancialsInvoices));
+        Status((await CallAsync(superAdmin, "open_page", new { page = "financials", domain = "design", tab = "overview", spot = "financials_invoices" })).Result)
+            .ShouldBe("invalid");
+    }
+
+    /// <summary>
+    /// A record opened on one of its parts: a project's spot opens its tab, a site's its financials part, a list on it
+    /// points at one of its own rows only, and a site's part is refused on a Design project and for those without the
+    /// money it shows.
+    /// </summary>
+    [Fact]
+    public async Task A_record_opens_on_its_tab_and_part_for_a_spot()
+    {
+        var (superAdmin, designAdmin) = await PeopleAsync();
+        var project = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var other = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var site = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Execution);
+        var requirement = await RequirementAsync(superAdmin, project.Id);
+        var elsewhere = await RequirementAsync(superAdmin, other.Id);
+
+        var (requirements, _) = await CallAsync(designAdmin, "open_record", new { type = "project", id = project.Id, spot = "project_requirements", row_id = requirement });
+        (requirements!.Type, requirements.Section, requirements.Spot).ShouldBe((ProtonUiCommandType.OpenProject, ProtonProjectSection.Requirements, ProtonSpot.ProjectRequirements));
+        requirements.Label.ShouldBe($"the requirements of {project.Title}");
+        (requirements.Row!.Kind, requirements.Row.Id).ShouldBe((ProtonRefType.Requirement, requirement));
+        // another project's requirement isn't in this one's list
+        Message((await CallAsync(designAdmin, "open_record", new { type = "project", id = project.Id, spot = "project_requirements", row_id = elsewhere })).Result)
+            .ShouldContain($"isn't in {project.Title}'s list");
+
+        var (spending, _) = await CallAsync(superAdmin, "open_record", new { type = "project", id = site.Id, spot = "site_spending" });
+        (spending!.Section, spending.Part, spending.Spot).ShouldBe((ProtonProjectSection.Financials, ProtonProjectPart.Accounts, ProtonSpot.SiteSpending));
+
+        // a site's part on a Design project, a spot of another tab or part, a spot no project has
+        Message((await CallAsync(superAdmin, "open_record", new { type = "project", id = project.Id, spot = "site_spending" })).Result).ShouldContain("only on execution pages");
+        Status((await CallAsync(superAdmin, "open_record", new { type = "project", id = project.Id, section = "meetings", spot = "project_requirements" })).Result).ShouldBe("invalid");
+        Status((await CallAsync(superAdmin, "open_record", new { type = "project", id = site.Id, part = "labour", spot = "site_spending" })).Result).ShouldBe("invalid");
+        Message((await CallAsync(superAdmin, "open_record", new { type = "client", id = project.Client!.Id, spot = "project_requirements" })).Result)
+            .ShouldContain("client_billing");
+
+        // the site's money is shown only with financial:view
+        var (_, _, siteAdmin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Execution);
+        (await CallAsync(siteAdmin, "open_record", new { type = "project", id = site.Id, spot = "site_labour_weeks" })).Opened!.Spot.ShouldBe(ProtonSpot.SiteLabourWeeks);
+        Message((await CallAsync(siteAdmin, "open_record", new { type = "project", id = site.Id, spot = "site_money" })).Result).ShouldContain("isn't shown to this user");
+    }
+
+    /// <summary>
+    /// show_spot scrolls on the page the user is on and moves them nowhere: a part of another page, tab or record kind
+    /// is refused with the tool that opens it, and a list's row must be one of that record's.
+    /// </summary>
+    [Fact]
+    public async Task Show_spot_scrolls_only_on_the_page_the_user_is_on()
+    {
+        var (superAdmin, designAdmin) = await PeopleAsync();
+        var project = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var other = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var requirement = await RequirementAsync(superAdmin, project.Id);
+        var elsewhere = await RequirementAsync(superAdmin, other.Id);
+        var onClients = new { area = "design", page = "clients" };
+        var onRequirements = new { area = "design", page = "projects", entityType = "project", entityId = project.Id, section = "requirements" };
+
+        var (shown, result) = await CallAsync(designAdmin, "show_spot", new { spot = "clients_list" }, onClients);
+        shown.ShouldBe(new ProtonUiCommand(ProtonUiCommandType.ShowSpot, "the list of clients", Spot: ProtonSpot.ClientsList));
+        shown!.Navigates.ShouldBeFalse();
+        Status(result).ShouldBe("ok");
+
+        // another page, another tab, a record's part off its page
+        Message((await CallAsync(designAdmin, "show_spot", new { spot = "projects_list" }, onClients)).Result).ShouldContain("open it with open_page");
+        Message((await CallAsync(designAdmin, "show_spot", new { spot = "project_meetings" }, onRequirements)).Result).ShouldContain("section meetings");
+        Message((await CallAsync(designAdmin, "show_spot", new { spot = "project_requirements" }, onClients)).Result).ShouldContain("open_record");
+
+        var (row, _) = await CallAsync(designAdmin, "show_spot", new { spot = "project_requirements", row_id = requirement }, onRequirements);
+        (row!.Type, row.Spot, row.Row!.Id).ShouldBe((ProtonUiCommandType.ShowSpot, ProtonSpot.ProjectRequirements, requirement));
+        Status((await CallAsync(designAdmin, "show_spot", new { spot = "project_requirements", row_id = elsewhere }, onRequirements)).Result).ShouldBe("invalid");
+
+        // a part hidden from the user stays hidden on their own page
+        var onDashboard = new { area = "design", page = "dashboard" };
+        Message((await CallAsync(designAdmin, "show_spot", new { spot = "dashboard_money_owed" }, onDashboard)).Result).ShouldContain("isn't shown to this user");
+        (await CallAsync(superAdmin, "show_spot", new { spot = "dashboard_money_owed" }, onDashboard)).Opened!.Spot.ShouldBe(ProtonSpot.DashboardMoneyOwed);
+
+        // an opened page wins over a scroll in the same answer
+        api.Anthropic.Reset();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("show_spot", new { spot = "clients_list" }),
+            FakeAnthropic.ToolUse("open_page", new { page = "projects" }),
+            FakeAnthropic.Text("Opening the projects."));
+        var both = await AskAsync(designAdmin, new { text = "Show me the list, then the projects", page = onClients });
+        both.UiCommands.ShouldHaveSingleItem().Page.ShouldBe(ProtonPage.Projects);
+    }
+
+    /// <summary>
+    /// The API document carries the spots table on its ProtonSpot schema (x-proton-spots), which the app's tests open
+    /// each spot's place with: every spot, with the command its tool sends for it and the kind of its rows.
+    /// </summary>
+    [Fact]
+    public async Task The_api_document_lists_every_spot_with_the_command_that_opens_it()
+    {
+        var document = await api.Services.GetRequiredKeyedService<IOpenApiDocumentProvider>("v1").GetOpenApiDocumentAsync();
+        var extension = document.Components!.Schemas!["ProtonSpot"].Extensions![ProtonSpotsSchemaTransformer.Extension].ShouldBeOfType<JsonNodeExtension>();
+        var table = extension.Node.AsObject();
+
+        table.Select(s => s.Key).ShouldBe(ProtonSpots.All.Keys.Select(ProtonSpots.Name), ignoreOrder: true);
+        table.ShouldAllBe(s => s.Value!["open"]!["spot"]!.GetValue<string>() == s.Key);
+        table["clients_list"]!["rows"]!.GetValue<string>().ShouldBe("client");
+        table["clients_figures"]!.AsObject().ContainsKey("rows").ShouldBeFalse();
+
+        // the command is the one open_page sends for the spot, word for word
+        var (superAdmin, _) = await PeopleAsync();
+        var (sent, _) = await CallAsync(superAdmin, "open_page", new { page = "financials", domain = "design", spot = "financials_invoices" });
+        var invoices = table["financials_invoices"]!["open"]!;
+        (invoices["type"]!.GetValue<string>(), invoices["page"]!.GetValue<string>(), invoices["tab"]!.GetValue<string>(), invoices["domain"]!.GetValue<string>())
+            .ShouldBe(("open_page", "financials", "billing", "design"));
+        (sent!.Page, sent.Tab, sent.Domain, sent.Label).ShouldBe((ProtonPage.Financials, ProtonPageTab.Billing, "design", invoices["label"]!.GetValue<string>()));
+
+        // and a record's: a site's part opens its financials tab on that part
+        var spending = table["site_spending"]!["open"]!;
+        (spending["type"]!.GetValue<string>(), spending["section"]!.GetValue<string>(), spending["part"]!.GetValue<string>(), spending["domain"]!.GetValue<string>(), spending["id"]!.GetValue<long>())
+            .ShouldBe(("open_project", "financials", "accounts", "execution", 1));
+    }
+
+    private async Task<long> RequirementAsync(AuthResponse who, long projectId)
+    {
+        var response = await Client.PostJsonAsync($"/api/projects/{projectId}/requirements", new { text = "Plans " + Guid.NewGuid().ToString("N")[..6] }, who.AccessToken);
+        ((int)response.StatusCode).ShouldBe(201, await response.Content.ReadAsStringAsync());
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!["id"]!.GetValue<long>();
     }
 
     private async Task<ProtonActionOutcomeResponse> ConfirmAsync(AuthResponse who, ProtonReplyResponse reply)

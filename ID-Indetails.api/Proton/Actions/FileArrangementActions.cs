@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Portal;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
@@ -82,6 +83,14 @@ public sealed class ProposeReorderFilesTool(IPortalContentService files, IProjec
     }
 
     protected override object RequestOf(ReorderFilesArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(ReorderFilesArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Files, args.Section switch
+        {
+            PortalSection.Model => ProtonProjectPart.Model,
+            PortalSection.Drawing => ProtonProjectPart.Drawing,
+            _ => ProtonProjectPart.Presentation,
+        });
 
     protected override async Task<ProtonActionDone> ExecuteAsync(ReorderFilesArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -164,6 +173,9 @@ public sealed class ProposeFileForClientTool(IPortalContentService files, IProje
     }
 
     protected override object RequestOf(ChooseForClientArgs args) => args.Request;
+
+    protected override ProtonResultPlace PlaceOf(ChooseForClientArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Of(ProtonRefType.Project, args.ProjectId, ProtonProjectSection.Files);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(ChooseForClientArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -249,6 +261,9 @@ public sealed class ProposeEditFileCommentTool(IProjectFileCommentService commen
 
     protected override object RequestOf(EditFileCommentArgs args) => args.Request;
 
+    protected override ProtonResultPlace PlaceOf(EditFileCommentArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnSurface(ProtonSurface.FileComments, args.ProjectId, args.ItemId);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(EditFileCommentArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var comment = await FileCommentText.FindAsync(comments, args.ProjectId, args.ItemId, args.CommentId, cancellationToken);
@@ -317,6 +332,9 @@ public sealed class ProposeSetCommentFixedTool(IProjectFileCommentService commen
 
     protected override object RequestOf(FixCommentArgs args) => args.Request;
 
+    protected override ProtonResultPlace PlaceOf(FixCommentArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnSurface(ProtonSurface.FileComments, args.ProjectId, args.ItemId);
+
     protected override async Task<ProtonActionDone> ExecuteAsync(FixCommentArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var comment = await comments.SetFixedAsync(args.ProjectId, args.CommentId, args.Request, cancellationToken);
@@ -360,6 +378,9 @@ public sealed class ProposeDeleteFileCommentTool(IProjectFileCommentService comm
     }
 
     protected override object? RequestOf(DeleteFileCommentArgs args) => null;
+
+    protected override ProtonResultPlace PlaceOf(DeleteFileCommentArgs args, ProtonActionDone done)
+        => ProtonResultPlace.OnSurface(ProtonSurface.FileComments, args.ProjectId, args.ItemId);
 
     protected override async Task<ProtonActionDone> ExecuteAsync(DeleteFileCommentArgs args, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Request.Employees;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Auth.Abstraction;
 using ID_Indetails.api.Services.BoardLayouts.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
@@ -88,6 +89,10 @@ public sealed class ProposeUpdateMyProfileTool(IAuthService auth, IEmployeeServi
         var me = await employees.UpdateMyProfileAsync(args.Request, cancellationToken);
         return new ProtonActionDone("Updated your profile.", "person", me.Id, []);
     }
+
+    // the user's own profile: an employee's, else the admin's in the company area
+    protected override ProtonResultPlace PlaceOf(UpdateMyProfileArgs args, ProtonActionDone done)
+        => ProtonResultPlace.Either(ProtonResultPlace.OnPage(ProtonPage.MyProfile), ProtonResultPlace.OnPage(ProtonPage.CompanyProfile));
 
     private async Task<UpdateMyProfileRequest> CurrentAsync(ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -199,4 +204,12 @@ public sealed class ProposeArrangeBoardTool(IBoardLayoutService layouts) : Proto
         await layouts.SaveAsync(args.Key, args.Request, cancellationToken);
         return new ProtonActionDone("Saved the new order of your cards.", "board_layout", 0, []);
     }
+
+    // the dashboard whose cards moved: a business's overview, or the company overview
+    protected override ProtonResultPlace PlaceOf(ArrangeBoardArgs args, ProtonActionDone done) => args.Key switch
+    {
+        BoardKeys.DesignOverview => ProtonResultPlace.OnPage(ProtonPage.Dashboard, DomainCodes.Design),
+        BoardKeys.ExecutionOverview => ProtonResultPlace.OnPage(ProtonPage.Dashboard, DomainCodes.Execution),
+        _ => ProtonResultPlace.OnPage(ProtonPage.CompanyOverview),
+    };
 }

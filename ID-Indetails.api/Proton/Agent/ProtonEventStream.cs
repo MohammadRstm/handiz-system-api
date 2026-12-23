@@ -69,7 +69,8 @@ internal sealed class ProtonEventStream(HttpResponse response, JsonSerializerOpt
         _ping = new Timer(_ => _ = PingAsync(), null, PingEvery, PingEvery);
     }
 
-    public Task StatusAsync(string phrase, CancellationToken cancellationToken) => SendAsync("status", new { text = phrase }, cancellationToken);
+    public Task StatusAsync(string phrase, string? tool, CancellationToken cancellationToken)
+        => SendAsync("status", new { text = phrase, tool }, cancellationToken);
 
     public Task DeltaAsync(int trip, string text, CancellationToken cancellationToken) => SendAsync("delta", new { trip, text }, cancellationToken);
 

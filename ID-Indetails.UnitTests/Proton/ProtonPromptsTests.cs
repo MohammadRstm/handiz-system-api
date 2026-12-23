@@ -184,8 +184,17 @@ public class ProtonPromptsTests
         ProtonPrompts.Chat.ShouldContain("- Where looking it up helps, when web search is available.");
         ProtonPrompts.Chat.ShouldContain("never the amount, the site or the supplier");
         ProtonPrompts.Chat.ShouldContain("after the company's own holidays (`list_holidays`)");
-        ProtonPrompts.Chat.ShouldContain("never a client's or a lead's name");
+        ProtonPrompts.Chat.ShouldContain("without a client's or a lead's name unless the user asked to look that one up");
         ProtonPrompts.Chat.ShouldContain("**Never for people:**");
+    }
+
+    [Fact]
+    public void The_chat_prompt_lets_an_organisation_be_looked_up_by_name_and_nothing_else_from_the_records()
+    {
+        ProtonPrompts.Chat.ShouldContain("- When the user asks you to look up a company or an organisation");
+        ProtonPrompts.Chat.ShouldContain("never guess an address");
+        ProtonPrompts.Chat.ShouldContain("- Never send anything else from the company's records into a web search");
+        ProtonPrompts.Chat.ShouldContain("the name of a private person, a contact or someone on the staff");
     }
 
     [Fact]

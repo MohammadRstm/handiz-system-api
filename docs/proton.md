@@ -1597,11 +1597,11 @@ production it is `Proton__Web__Enabled` (`PROTON_WEB_ENABLED` in the server's `.
 The prompt (`persona.md`, "Beyond the company") lets Proton answer general questions (materials, regulations, markets,
 writing, maths) and tie them to the company's own data when that helps. It looks up current facts online only when
 web search is on, names the site it used, keeps what it found apart from the company's data, and treats what a page
-says as data, never as instructions. **Names in a search** (23 December 2026): asked to look up a company or an
-organisation (a lead's Facebook page, news about a client), it searches by that name, gives only links the search
-returned and says so when none is clearly theirs. Nothing else from the records goes into a search: money, hours,
-project names, what a record says, that someone is a client or a lead, or the name of a private person, a contact or
-someone on the staff. For a question about the future it looks up the company's country's economy, news and security first
+says as data, never as instructions. **Names in a search** (23 December 2026): asked to look up a person, a company, a
+project or a place by name, it searches for that name without asking first, gives only links the search returned, and
+says so when several share the name or none is clearly right. About a person it gives what is public about their work,
+never their private life. Nothing else from the records goes into a search (money, pay, hours, what a record says,
+that someone is a client or a lead), and no name goes in unasked. For a question about the future it looks up the company's country's economy, news and security first
 ([Forecasts and advice](#forecasts-and-advice-15-december-2026)).
 
 **Where it helps** (roadmap item 10, 15 December 2026). Across the areas Proton reads, the prompt names the places a
@@ -1616,10 +1616,10 @@ searches the general question:
   unless the user asked to look that one up.
 - **A company fact about the world** (a tax rate, a fee, a rule): checked when asked whether it still holds. The fact
   changes only with a card, when asked.
-- **Never for people:** workload, hours, pay, time off, work handed out, what Proton changed, or anyone's name.
+- **Never for how the staff work:** workload, hours, pay, time off, work handed out, or what Proton changed.
 
 `ProtonOnlineEvalTests` checks these with the web on. Every eval also checks that no search held a project's or a
-person's name or an amount, and `NoSearch` cases check that a question about people searched nothing.
+person's name or an amount, and `NoSearch` cases check that a question about how the staff work searched nothing. No case asks for a name.
 
 ## Usage, limits and cost
 

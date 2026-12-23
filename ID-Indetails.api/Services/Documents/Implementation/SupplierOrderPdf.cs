@@ -298,16 +298,9 @@ public static class SupplierOrderPdf
     private const float TableWidthPt = (21f - 3f) / 2.54f * 72f;
 
     /// <summary>
-    /// About how wide a word is set in bold at <paramref name="size"/> points: a Latin letter or digit at 0.6 of the size,
-    /// an Arabic one at 0.85 (Noto Sans Arabic's letters run wider than Lato's), each kept on the generous side.
-    /// </summary>
-    public static float WordWidth(string word, float size)
-        => word.Sum(ch => ch is >= '\u0600' and <= '\u06FF' ? 0.85f : 0.6f) * size;
-
-    /// <summary>
     /// Each column's share of the table: its own width, widened where its longest word (in its names or its values)
-    /// would not fit, so no word is broken in two. The others give up the room in proportion. Words are measured with
-    /// <see cref="WordWidth"/>.
+    /// would not fit, so no word is broken in two. The others give up the room in proportion. A word is measured as
+    /// its letters at about 0.6 of the font size, which is wide enough for Lato and Noto Sans Arabic, bold or not.
     /// </summary>
     public static IReadOnlyList<float> ColumnWidths(SupplierOrderResponse order, float tableWidthPt)
     {
@@ -317,7 +310,7 @@ public static class SupplierOrderPdf
         {
             var words = new[] { c.LabelAr, c.LabelEn }.Select(l => (Text: l, Size: 8f))
                 .Concat(order.Content.Rows.Select(r => (Text: (string?)Cell(r, c, order.Currency).Value, Size: 9f)));
-            var longest = words.SelectMany(w => (w.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => WordWidth(t, w.Size)))
+            var longest = words.SelectMany(w => (w.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Length * w.Size * 0.6f))
                 .DefaultIfEmpty(0).Max();
             // the cell's padding and borders
             return longest + 8f;

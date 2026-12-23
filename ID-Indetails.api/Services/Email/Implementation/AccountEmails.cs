@@ -54,7 +54,7 @@ public static class AccountEmails
         string loginUrl)
     {
         var subject = $"Your {productName} super admin account";
-        var created = $"A super admin account has been created for you on {productName}.";
+        var created = $"A super admin account has been created for you on {productName.TrimEnd('.')}.";
         var how = "Sign in with this email address and the temporary password below:";
         var change = "You'll be asked to choose your own password when you first sign in.";
         var delete = "Once you have, please delete this email, since it contains a password.";

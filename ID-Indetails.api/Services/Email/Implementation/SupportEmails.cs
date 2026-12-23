@@ -103,7 +103,7 @@ public static partial class SupportEmails
             + string.Join("\n", facts.Where(f => f.Value is not null).Select(f => $"{f.Label}: {f.Value}")) + "\n";
 
         return Compose(report.Sender.Email, report.Sender.Name, $"{productName}: your message to the developer",
-            Page(productName, "A copy of your message to the developer", html, $"Sent because you used Contact the developer in {productName}."), text);
+            Page(productName, "A copy of your message to the developer", html, $"Sent because you used Contact the developer in {productName.TrimEnd('.')}."), text);
     }
 
     /// <summary>The part of a trace id a person reads out, as the app shows it: the first 8 characters of a W3C trace id, otherwise the whole id.</summary>

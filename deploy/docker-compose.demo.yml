@@ -20,6 +20,12 @@ services:
       Email__Username: ""
       Email__Password: ""
       Email__FromAddress: ${DEMO_MAIL_FROM:-no-reply@demo.invalid}
+      # The app goes by the lead's name: in emails, in Proton's answers, and as the company's until one is saved.
+      Email__FromName: BAD.
+      Email__ProductName: BAD.
+      Company__DefaultName: BAD.
+      # Execution isn't shown (the client's shownDomains.ts): Proton says it isn't available and opens nothing of it.
+      Proton__HiddenDomains__0: execution
       Push__Enabled: "false"
       # Social media as if connected: the demo answers for Meta itself (DemoMetaClient) and never calls it. These ids
       # are made up and only pass the start-up checks; they are not secrets.

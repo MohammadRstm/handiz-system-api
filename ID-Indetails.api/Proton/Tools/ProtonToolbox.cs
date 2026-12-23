@@ -339,6 +339,7 @@ public sealed class ProtonToolbox(
     /// <summary>
     /// The tool inside the read-only guard. A change it staged without saving would be written by the next save in the
     /// request (the proposal row, the usage record), so it is dropped and the call refused, as a database write is.
+    /// Nothing of a business this app doesn't show opens, whichever tool asked for it.
     /// </summary>
     private async Task<ProtonToolOutput> RunGuardedAsync(IProtonTool tool, JsonElement input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -358,7 +359,14 @@ public sealed class ProtonToolbox(
             }
         }
 
-        return leaked ? throw new ProtonWriteRefusedException("Proton tools are read-only: a change staged during a lookup was dropped.") : output!;
+        if (leaked)
+        {
+            throw new ProtonWriteRefusedException("Proton tools are read-only: a change staged during a lookup was dropped.");
+        }
+
+        return output!.UiCommand?.Domain is { } domain && options.Value.HiddenDomains.Contains(domain)
+            ? throw new ProtonToolInputException(ProtonHiddenDomains.Refusal(domain))
+            : output!;
     }
 
     /// <summary>

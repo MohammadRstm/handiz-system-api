@@ -78,6 +78,8 @@ public sealed class ProtonBriefingService(
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.ToolTimeoutSeconds));
         var scan = await ProtonReadOnly.RunAsync(() => analysis.SignalsAsync(tools.Context, null, timeout.Token));
-        return ProtonSignals.Rank(scan.Signals, int.MaxValue).Groups;
+        // nothing about a business this app doesn't show: it couldn't be opened from here
+        return ProtonSignals.Rank(scan.Signals, int.MaxValue).Groups
+            .Where(g => g.Domain is null || !options.Value.HiddenDomains.Contains(g.Domain)).ToList();
     }
 }

@@ -1,5 +1,6 @@
 using Anthropic;
 using ID_Indetails.api.Configuration.Options;
+using ID_Indetails.api.Constants;
 using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Analysis;
 using ID_Indetails.api.Proton.Agent;
@@ -35,6 +36,7 @@ public static class ProtonServiceCollectionExtensions
             .Validate(o => o.SocialPlanning is { MaxToolCalls: >= 1 and <= 40, MaxRoundTrips: >= 1 and <= 20, MaxFileReads: >= 1 and <= 10, TimeoutSeconds: >= 30 and <= 600,
                     FallbackUsdPerCampaign: >= 0m and <= 100m, EstimateFromLast: >= 1 and <= 500, FallbackRunsNeeded: >= 1 and <= 100 },
                 "Proton:SocialPlanning limits are out of range.")
+            .Validate(o => o.HiddenDomains.All(DomainCodes.All.Contains), "Proton:HiddenDomains must hold domain codes.")
             .ValidateOnStart();
 
         // One client for the app: it holds the HTTP connection pool. The SDK's own retry covers one transient failure.

@@ -67,5 +67,9 @@ and open a normal PR in ID-Indetails-api.
 - And long chats summarised instead of cut (24 Dec 2026): [proton.md](proton.md#what-a-chat-remembers), `ProtonContextKeeper.cs`,
   `Proton:Context`. It builds on the commits above, has no migration and doesn't depend on demo mode. ID sets neither of
   the two limits it replaces, so nothing changes in ID's `.env`.
+- To take all of that into ID, cherry-pick in this order: `fe7efa86` (the tools by name, which the rest is written on),
+  `3d5b4b2f`, `88253019`, `fe99321c`, `26c52f4c`, `343b068e`. Tried on ID's `8a15e76a`: in the code only one line has to go,
+  twice, the check on `HiddenDomains` in `ProtonServiceCollectionExtensions.cs`, which is the demo's. The docs conflict too:
+  keep ID's and bring over the sections named above.
 - BAD's public website is its own repository, `bad-website`, published to the demo server by its own Publish workflow
   from commit `1929e6b` (the version that reads this API's public website endpoints).

@@ -901,7 +901,8 @@ Four kinds of context, kept apart (24 December 2026):
 
 **How long a chat is.** Every question sends the whole chat again, so a long one costs more and, past 100,000 tokens in
 one call, five times as much a token. Proton's instructions and tools are about 74,000 of those by themselves, whatever
-the chat, so the limit is on the chat's own tokens (`Context:MaxChatTokens`, 25,000):
+the chat, so the limit is on the chat's own tokens (`Context:MaxChatTokens`, 25,000, which keeps most calls under that
+step; at 60,000 the same test chats were answered as well and cost about 10% more a question):
 
 - *The context after a question* is the last model call's input, cached or not, and what it wrote. When the provider
   worked inside that call (its web search or fetch, or the tool search), its usage bills the context again for each step,

@@ -34,10 +34,13 @@ public sealed class ProtonContextKeeper(
 
     private const string SummaryBlock = "compaction";
 
-    /// <summary>Room for the summary and the reasoning before it, as the provider advises; a summary is far shorter.</summary>
-    private const int SummaryMaxTokens = 16_000;
+    /// <summary>
+    /// Room for the summary and the reasoning before it. One that is cut off is paid for and lost; much more than this and
+    /// the SDK wants the call streamed.
+    /// </summary>
+    private const int SummaryMaxTokens = 20_000;
 
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(3);
 
     private static readonly TimeSpan OwnPartKept = TimeSpan.FromHours(4);
 
@@ -124,7 +127,8 @@ public sealed class ProtonContextKeeper(
         {
             // held like a question's own, so a summary never spends past the month's budget either
             using var hold = await usage.HoldBudgetAsync(stopping);
-            var response = await WithSummaries(client).WithOptions(o => o with { Timeout = Patience })
+            // never asked twice in a row, as the first may have been billed: the next answer tries again
+            var response = await WithSummaries(client).WithOptions(o => o with { Timeout = Patience, MaxRetries = 0 })
                 .Messages.Create(SummaryRequest(last, chat.UpTo(questions)), stopping);
             var block = response.Content.Select(b => b.Json).FirstOrDefault(b => b.GetProperty("type").ValueEquals(SummaryBlock));
             var summary = block.ValueKind == JsonValueKind.Object ? new ProtonSummary(new ContentBlockParam(block), questions, clock.UtcNow) : null;

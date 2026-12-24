@@ -36,6 +36,9 @@ public static class ProtonServiceCollectionExtensions
             .Validate(o => o.SocialPlanning is { MaxToolCalls: >= 1 and <= 40, MaxRoundTrips: >= 1 and <= 20, MaxFileReads: >= 1 and <= 10, TimeoutSeconds: >= 30 and <= 600,
                     FallbackUsdPerCampaign: >= 0m and <= 100m, EstimateFromLast: >= 1 and <= 500, FallbackRunsNeeded: >= 1 and <= 100 },
                 "Proton:SocialPlanning limits are out of range.")
+            .Validate(o => o.Investigation is { MaxToolCalls: >= 1 and <= 60, MaxRoundTrips: >= 1 and <= 30, MaxHeavyToolCalls: >= 1 and <= 20,
+                    MaxFileReads: >= 1 and <= 10, TimeoutSeconds: >= 10 and <= 600 },
+                "Proton:Investigation limits are out of range.")
             .Validate(o => o.HiddenDomains.All(DomainCodes.All.Contains), "Proton:HiddenDomains must hold domain codes.")
             .ValidateOnStart();
 

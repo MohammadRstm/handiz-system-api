@@ -24,12 +24,27 @@ public sealed class ProtonOptions
     [Range(1_000, 64_000)]
     public int MaxOutputTokens { get; init; } = 8_000;
 
-    /// <summary>Model calls per question: each tool round trip is one.</summary>
+    /// <summary>
+    /// Model calls an ordinary question gets: each round of tools is one, and the last is for the answer. A question
+    /// that needs more grows into an investigation (<see cref="Investigation"/>).
+    /// </summary>
     [Range(1, 20)]
     public int MaxRoundTrips { get; init; } = 8;
 
+    /// <summary>Lookups an ordinary question gets, before it grows into an investigation.</summary>
     [Range(1, 40)]
     public int MaxToolCallsPerQuestion { get; init; } = 12;
+
+    /// <summary>What a question may grow to when the model needs more than the ordinary limits and is still finding things.</summary>
+    public ProtonInvestigationOptions Investigation { get; init; } = new();
+
+    /// <summary>Of a question's time, what is kept for writing the answer once something has been found; never over a third of it.</summary>
+    [Range(5, 120)]
+    public int AnswerReserveSeconds { get; init; } = 30;
+
+    /// <summary>A streamed model call that writes nothing for this long is given up and the answer asked for again, once something has been found.</summary>
+    [Range(10, 300)]
+    public int ModelSilenceSeconds { get; init; } = 60;
 
     [Range(5, 300)]
     public int ModelTimeoutSeconds { get; init; } = 40;
@@ -80,7 +95,7 @@ public sealed class ProtonOptions
     [Range(10, 500)]
     public int DeferToolsAbove { get; init; } = 55;
 
-    /// <summary>Analytical tools that load every project's money or all of a period's work: at most this many per question.</summary>
+    /// <summary>Analytical tools that load every project's money or all of a period's work: at most this many per ordinary question.</summary>
     [Range(1, 20)]
     public int MaxHeavyToolCallsPerQuestion { get; init; } = 4;
 
@@ -126,6 +141,33 @@ public sealed class ProtonOptions
     /// and opens nothing of theirs. The demo hides Execution, as its client does (docs/demo.md).
     /// </summary>
     public string[] HiddenDomains { get; init; } = [];
+}
+
+/// <summary>
+/// The limits of a question that turned out to need more (docs/proton.md, "How far a question goes"). None is ever
+/// less than the ordinary one. An investigation also stops looking once it has cost <see cref="ProtonOptions.QuestionHoldUsd"/>,
+/// what it holds of the month's budget.
+/// </summary>
+public sealed class ProtonInvestigationOptions
+{
+    /// <summary>Off, every question keeps the ordinary limits.</summary>
+    public bool Enabled { get; init; } = true;
+
+    [Range(1, 60)]
+    public int MaxToolCalls { get; init; } = 24;
+
+    [Range(1, 30)]
+    public int MaxRoundTrips { get; init; } = 12;
+
+    [Range(1, 20)]
+    public int MaxHeavyToolCalls { get; init; } = 8;
+
+    [Range(1, 10)]
+    public int MaxFileReads { get; init; } = 4;
+
+    /// <summary>The whole question, on the streaming endpoint only: a plain reply still has to come before nginx's 60 seconds.</summary>
+    [Range(10, 600)]
+    public int TimeoutSeconds { get; init; } = 240;
 }
 
 /// <summary>

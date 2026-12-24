@@ -35,6 +35,12 @@ internal sealed class ProtonStreamedMessage
         }
     }
 
+    /// <summary>The text written so far, for an answer cut off before its reply was whole.</summary>
+    public string TextSoFar => string.Join("\n\n", _content
+        .Where(b => b?["type"]?.GetValue<string>() == "text")
+        .Select(b => b!["text"]?.GetValue<string>().Trim())
+        .Where(t => !string.IsNullOrEmpty(t)));
+
     /// <summary>The web tool the provider starts with this event; null for any other event, its tool search included.</summary>
     public static string? WebToolIn(JsonElement streamEvent)
         => streamEvent.TryGetProperty("type", out var type) && type.ValueEquals("content_block_start")

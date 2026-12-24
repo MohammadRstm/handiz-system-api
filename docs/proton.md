@@ -153,7 +153,7 @@ POST /api/proton/messages
 | `calculate` | — (open to whoever may list projects) | a calculator for every other figure (a price per m², a ratio, a conversion at a stated rate, an estimate): `+ - * / ^ %`, parentheses, `round`, `abs`, `sqrt`, `min`, `max`, `floor`, `ceil`, thousands written `1,250,000`; a small parser over decimals, never code; up to 500 characters; reads nothing. In the core set, so it is never deferred |
 | `web_search`, `web_fetch` | — (run by the provider) | only when `Proton:Web:Enabled` is on (off by default): see [Looking things up online](#looking-things-up-online) |
 | `get_project_files` | `GET /api/projects/{id}/files` | Design only: titles, sections, sizes, uploader, for-client, comment counts, and whether each can be read |
-| `read_project_file` | `GET /api/projects/{id}/files` (the file's own link) | reads one file for the model itself (see "Project files, the portal and the discussion"); heavy, two per question |
+| `read_project_file` | `GET /api/projects/{id}/files` (the file's own link) | reads one file for the model itself (see "Project files, the portal and the discussion"); heavy, two per question (four in an investigation) |
 | `get_portal_status` | `GET /api/projects/{id}/portal/content` (+ `/portal/clients` for those who manage access) | published when and by whom, what the draft changes, files per section, who can follow it |
 | `read_discussion` | `GET /api/projects/{id}/portal/discussion/messages` (rule-based: those taking part) | the chat and file comments in a period, or the latest 40 messages; heavy |
 | `get_website_projects` / `get_website_content` | `GET /api/website/projects`, `/content` | the Website area only. A project's row has its page address (slug) and linked project's id; with `website_project_id`, also its description, concept, main picture's description and map point, and its pictures' ids and descriptions. Offices carry their map point |
@@ -374,8 +374,8 @@ totals for the rest of one question (one request, one user). Nothing is cached a
 entries and new payments would make it stale.
 
 **Limits.**
-- At most `MaxHeavyToolCallsPerQuestion` (4) heavy analyses per question; the next is refused with a note to answer
-  with what Proton has.
+- At most `MaxHeavyToolCallsPerQuestion` (4) heavy analyses per ordinary question and `Investigation:MaxHeavyToolCalls`
+  (8) in an [investigation](#how-far-a-question-goes); the next is refused with a note to answer with what Proton has.
 - A conversation whose last model request passed `MaxConversationInputTokens` (80,000) input tokens rolls over (see
   [Conversations](#conversations-and-follow-ups)).
 
@@ -779,10 +779,12 @@ submits or sends anything itself.
   - `error`: the uniform `{type, code, message, errors, traceId}`, from the same mapping as the exception handler
     (`Middlewares/ApiErrorMapping.cs`).
   - `: ping` every 10 s, so no proxy read timeout is reached while tools run.
-- **Time**: `StreamQuestionTimeoutSeconds` (120) for the whole question; the JSON endpoint keeps 55 s.
+- **Time**: `StreamQuestionTimeoutSeconds` (120) for the whole question, `Investigation:TimeoutSeconds` (240) once it has
+  become an [investigation](#how-far-a-question-goes); the JSON endpoint keeps 55 s either way.
 - **Stop or a dropped connection**: the question is still recorded with its tokens (outcome `failed`), adds nothing to
   the conversation, and any change it proposed is closed as `superseded`, so no card waits for a Confirm that can't
-  come. The same applies to any question that fails. The tokens include a streamed model call cut off part way: the
+  come. The same applies to any question that fails; one whose model call failed after it had found something, with
+  no change made or prepared, is answered from that instead ([below](#how-far-a-question-goes)). The tokens include a streamed model call cut off part way: the
   provider bills it from its start, so the input it reported in the stream's opening event (and the output, if a
   closing delta came) is counted. A plain (non-streamed) call stopped before its answer reports nothing to count.
 - **How**: the agent prepares a question (all checks), then answers it. With a listener, each model call is streamed
@@ -800,6 +802,56 @@ submits or sends anything itself.
   follows it only while the reader is at the bottom. The tools stay named under the answer in that tab; a chat opened
   again from the saved ones doesn't list them.
 
+## How far a question goes
+
+24 December 2026. `Business/Proton/ProtonExecutionBudget.cs` holds the rules (no clock, no I/O); `ProtonChatAgent` applies them.
+
+**Two budgets.** Every question starts with the ordinary one. It becomes an investigation once, when the model asks for
+work past an ordinary limit, and what the question says ("investigate", "in depth") plays no part:
+
+| | Ordinary | Investigation (`Proton:Investigation`) |
+|---|---|---|
+| Lookups | 12 | 24 |
+| Model calls, the answer included | 8 | 12 |
+| Larger analyses | 4 | 8 |
+| Project files read | 2 | 4 |
+| Time, streamed / plain reply | 120 s / 55 s | 240 s / 55 s |
+
+- At an ordinary limit the model keeps its tools: answering ends the question there, and only asking for more grows it.
+- It grows only while it is getting somewhere: a lookup has found something, the last two rounds of lookups weren't
+  both without anything new (the same call again, or failures), and it has cost less than `QuestionHoldUsd`.
+- An investigation ends its lookups at its own limits, after two rounds with nothing new, or once it has cost
+  `QuestionHoldUsd` (what a question holds of the month's budget).
+- Buttons, choices and charts under an answer (`suggest_replies`, `offer_choices`, `present_data`) aren't lookups.
+- A question asked aloud may grow, but keeps the ordinary time. A background question (Plan with Proton) keeps the
+  limits it brought, and fails when it runs out of time, as before.
+- **Permissions don't change with the budget.** The same tools, checks, read-only guard and cards apply at every step.
+
+**Room for the answer.** The last model call is always for the answer. Of the time, `AnswerReserveSeconds` (30, never
+over a third of the whole) is kept for it once something has been found: a lookup still running then is stopped, though
+never a tool that prepares or saves a change (`IProtonTool.Saves`), and a streamed model call that writes nothing for
+`ModelSilenceSeconds` (60) is given up.
+
+**No empty answers.**
+- When lookups are over, the model can only write (`tool_choice: none`), and a system message after the tool results
+  says so (`ProtonNotices`): answer from what the tools returned, say what couldn't be checked, call anything
+  unconfirmed a possibility. It is a message of its own because text beside tool results teaches the model to end its
+  turn there. The model must take system messages mid-conversation (Claude Haiku 5.5 does, Haiku 4.5 doesn't).
+- A reply with no text is dropped, never sent back, and the model is asked for the answer once more.
+- A model call that fails or hangs after something was found gets one more try, for the answer alone. After a card, a
+  saved note or a follow-up in the same question it fails as before.
+- If there is still no answer, the app writes one (`ProtonPartialAnswer`): what was read, that there is no conclusion
+  yet, and up to three notes with figures the model wrote on the way, marked as not checked. An answer cut off half-way
+  is kept and said to be unfinished. What was read stays in the chat, so "carry on" picks up from it.
+- `limited` on the reply (and the `limited` outcome) means a limit, a failure or the app ended the question.
+
+**The run log.** Each question writes one line, `Proton run {…}` (JSON, `ProtonRunLog`), to the server's log: the
+budget, when and why it grew, every model call (stop reason, tokens, reasoning tokens, time), every tool (status, time;
+completed, rejected, failed, repeated), the conversation's size, whether it rolled over, why its lookups ended, whether
+the answer was asked for again and who wrote it, the effort, time and cost. It never holds the question, the answer, a
+tool's input or data, or the model's reasoning. `usage_id` ties it to `proton_usage`. It lasts as long as the
+container's log.
+
 ## Conversations and follow-ups
 
 - Held **in server memory** (`ProtonConversationStore`), keyed by user and conversation id: nobody else can continue
@@ -811,7 +863,7 @@ submits or sends anything itself.
   and pending proposals stay. The reply says `rolledOver: true`.
 - The message list is exactly what was sent to the model, append-only. A failed question adds nothing to it. A
   reply that ended unfinished (cut off at `MaxOutputTokens`, or paused on the last round) is kept as its text alone,
-  or left out when it wrote none: a tool call cut off half way would otherwise be sent back with no result, and the
+  or left out when it wrote none (the model is then asked again): a tool call cut off half way would otherwise be sent back with no result, and the
   model would refuse every later question of the chat. A tool call's input cut off half way while streaming is read
   as empty, so the question still gets its answer. Only the last message changes, so no earlier thinking is
   invalidated.
@@ -1182,7 +1234,7 @@ Proton reads the work itself, not only its numbers (roadmap item 4).
   project file: PDFs 20 pages at a time, pictures, Word, Excel, PowerPoint and text. DWG and other drawings can't be read.
 - **What is sent where.** Photos and files reach Anthropic, Proton's model provider, so `look_at_site_photos` and
   `read_work_entry_file` run only while the company lets Proton read files (`protonReadsFiles`), and count toward the
-  two files a question. Voice notes reach OpenAI only through the company's own `voiceTranscripts` switch, which Proton
+  two files a question (four in an investigation). Voice notes reach OpenAI only through the company's own `voiceTranscripts` switch, which Proton
   can change on a strong card (`propose_company_proton`, `voice_transcripts`).
 - **Opening.** The project's Meetings tab, everyone's daily logs and the user's own daily log page were already open to
   `open_record`, `open_page` and `open_surface`.
@@ -1718,14 +1770,17 @@ one question per campaign, in the background, as the person who started the run:
 | `ApiKey` | — | user secrets locally; `Proton__ApiKey` (`PROTON_API_KEY` in the server's `.env`) in production. Required when enabled: the API won't start without it |
 | `Model` | `claude-haiku-5-5` | change `Prices` with it |
 | `Effort` | `medium` | `low` … `max`. Medium since the money fixes: answers must keep agreed and received figures apart |
-| `MaxOutputTokens`, `MaxRoundTrips`, `MaxToolCallsPerQuestion` | 8000, 8, 12 | per question; at the limit the model must answer with what it has |
+| `MaxOutputTokens` | 8000 | per model call |
+| `MaxRoundTrips`, `MaxToolCallsPerQuestion` | 8, 12 | an ordinary question's model calls and lookups ([How far a question goes](#how-far-a-question-goes)) |
+| `Investigation` | on; 24, 12, 8, 4, 240 | `Enabled` (off: every question keeps the ordinary limits), `MaxToolCalls` (1–60), `MaxRoundTrips` (1–30), `MaxHeavyToolCalls` (1–20), `MaxFileReads` (1–10), `TimeoutSeconds` (10–600, streamed answers only). Never less than the ordinary limits |
+| `AnswerReserveSeconds`, `ModelSilenceSeconds` | 30, 60 | the time kept for writing the answer, and how long a streamed model call may write nothing |
 | `ModelTimeoutSeconds`, `ToolTimeoutSeconds`, `QuestionTimeoutSeconds` | 40, 20, 55 | the question stays under nginx's 60-second read timeout |
-| `StreamQuestionTimeoutSeconds` | 120 | the whole question on the streaming endpoint; its pings keep proxies from timing out, and a streamed model call may run this long |
+| `StreamQuestionTimeoutSeconds` | 120 | the whole ordinary question on the streaming endpoint; its pings keep proxies from timing out, and a streamed model call may run this long |
 | `MaxQuestionsPerConversation`, `ConversationIdleMinutes` | 20, 30 | a conversation at the question limit rolls over |
 | `MonthlyBudgetUsd`, `MonthlyQuestionsPerUser` | 50, 300 | |
 | `DeferToolsAbove` | 55 | past this many tools for a person, all but the core set (`ProtonToolSearch.Core`: find, the overviews, moving around, options, the invoice and payment lists with `add_up`, `calculate`, `get_project_financial_summary` and `forecast_company_cash`) are sent with `defer_loading` and found through the provider's BM25 tool search. The list is the same on every call of a conversation, so it stays cached |
 | `HiddenDomains` | none | domain codes of the businesses the app doesn't show ([Navigation](#navigation-stage-4)); `execution` on the demo |
-| `MaxHeavyToolCallsPerQuestion` | 4 | analyses that load every project's money; the next one is refused |
+| `MaxHeavyToolCallsPerQuestion` | 4 | analyses that load every project's money, in an ordinary question |
 | `MemoryFile:Enabled`, `MemoryFile:RootPath` | `true`, empty | the [memory file](#the-memory-file-14-december-2026) Proton keeps for people with `proton_memory:use`; an empty path is a `proton-memory` folder inside `FileStorage:RootPath` |
 | `MaxConversationInputTokens` | 80000 | a conversation past it rolls over |
 | `Insights` | 30%, 10 h, 1,000 USD, 1.5×, 0.5×, 4 periods, 14 days; 24 working days, 12 months, 6 months, 1.5×, 1,000 USD, 25%, 3 purchases, 0 days | `NotablePct`, `NotableHours`, `NotableUsd`, `UnusualHigh`, `UnusualLow`, `BaselinePeriods`, `TargetSoonDays`; and Financial Intelligence's thresholds, behind `detect_project_financial_risks` and `analyze_expense_trends` ([finance.md](finance.md#thresholds), "Thresholds"): `RunwayWorkingDays` (24), `SettlementMonths` (12), `ExpenseBaselineMonths` (6), `ExpenseHighRatio` (1.5), `ExpenseHighUsd` (1,000), `UnitCostJumpPct` (25), `UnitCostPurchases` (3), `DuplicateDays` (0: the same day) |
@@ -1806,6 +1861,10 @@ answer text never go to the logs.
 - Offers (`ProtonOfferRulesTests`, `ProtonOffersTests`): when Proton may ask, that the note shows no figure and calls
   no model, that a yes, a no and no answer are each remembered, that nobody answers or sees another person's offer or
   is offered a business they can't see, the person's own switch and its card, the offer asked aloud, and the clean-up.
+- How far a question goes: the rules (`ProtonExecutionBudgetTests`, `ProtonPartialAnswerTests`), and with a scripted model
+  (`ProtonBudgetTests`, `ProtonOutOfTimeTests`) growing past the ordinary limits, going in circles, failing lookups,
+  empty replies, a model that fails or hangs, buttons, what the run log leaves out, and that growing opens nothing new
+  and a change still waits for a yes.
 - Integration (`ProtonTests`, `ProtonLimitTests`, `ProtonSwitchedOffTests`, `ProtonActionTests`): the real API with a scripted stand-in
   for the Anthropic API (`FakeAnthropic`) — who may ask, which tools each user is offered, cross-domain and company
   data refused, follow-ups, conversation isolation, invalid tool input, model failure, the budget, top-ups and the

@@ -168,10 +168,8 @@ public sealed class ProtonChatAgent(
         ProtonQuestion question, IProtonListener? listener, int timeoutSeconds, CancellationToken cancellationToken)
     {
         var (conversation, tools, request, text) = (question.Conversation, question.Tools, question.Request, question.Text);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-        var limits = question.Background ?? new ProtonQuestionLimits(options.Value.MaxToolCallsPerQuestion, options.Value.MaxRoundTrips, options.Value.Files.MaxReadsPerQuestion);
-        var turn = await RunTurnAsync(question.Caller, question.Access, conversation, tools, text, question.Notes, listener, limits, timeout.Token);
+        var budget = BudgetOf(question, streamed: listener is not null, TimeSpan.FromSeconds(timeoutSeconds));
+        var turn = await RunTurnAsync(question.Caller, question.Access, conversation, tools, text, question.Notes, listener, budget, cancellationToken);
 
         var decided = turn.ToolCalls.Select(t => t.Decided).OfType<Actions.ProtonDecidedAction>().ToList();
         var memory = turn.ToolCalls.SelectMany(t => t.Memory ?? []).ToList();
@@ -210,6 +208,7 @@ public sealed class ProtonChatAgent(
             "{ToolCalls} tool calls taking {ToolMs} ms, {InputTokens} input and {OutputTokens} output tokens, about {CostUsd} USD.",
             record.Outcome, turn.ElapsedMs, turn.FirstReplyMs, record.RoundTrips, record.ToolCalls, turn.ToolCalls.Sum(t => t.ElapsedMs),
             record.InputTokens + record.CacheReadTokens + record.CacheWriteTokens, record.OutputTokens, record.CostUsd);
+        _log.LogInformation("Proton run {Run}", ProtonRunLog.Of(turn, budget, record, options.Value.Effort, question.RolledOver));
         if (turn.Outcome == ProtonOutcome.Failed)
         {
             throw new ServiceUnavailableException(ErrorCodes.ProtonUnavailable, "Sorry, I couldn't answer that just now. Please try again.");
@@ -417,12 +416,39 @@ public sealed class ProtonChatAgent(
     private static string Words<T>(T value) where T : struct, Enum
         => string.Concat(value.ToString().Select((c, i) => i > 0 && char.IsUpper(c) ? $" {char.ToLowerInvariant(c)}" : char.ToLowerInvariant(c).ToString()));
 
+    /// <summary>
+    /// How far a question may go. One asked in the chat starts with the ordinary limits and may grow into an
+    /// investigation; only a streamed answer may then take longer (its pings keep proxies from timing out), and not one
+    /// being spoken, where someone waits in silence. A background question keeps the limits it brought.
+    /// </summary>
+    private ProtonExecutionBudget BudgetOf(ProtonQuestion question, bool streamed, TimeSpan time)
+    {
+        var settings = options.Value;
+        if (question.Background is { } own)
+        {
+            return ProtonExecutionBudget.Fixed(new ProtonStageLimits(own.MaxToolCalls, own.MaxRoundTrips, settings.MaxHeavyToolCallsPerQuestion, own.MaxFileReads, time));
+        }
+
+        var ordinary = new ProtonStageLimits(
+            settings.MaxToolCallsPerQuestion, settings.MaxRoundTrips, settings.MaxHeavyToolCallsPerQuestion, settings.Files.MaxReadsPerQuestion, time);
+        var deeper = settings.Investigation;
+        var mayTakeLonger = streamed && question.Tools.Context.Turn != ProtonTurnOrigin.Spoken;
+        var investigation = deeper.Enabled
+            ? new ProtonStageLimits(deeper.MaxToolCalls, deeper.MaxRoundTrips, deeper.MaxHeavyToolCalls, deeper.MaxFileReads,
+                mayTakeLonger ? TimeSpan.FromSeconds(deeper.TimeoutSeconds) : time)
+            : null;
+        return ProtonExecutionBudget.ForQuestion(ordinary, investigation, TimeSpan.FromSeconds(settings.AnswerReserveSeconds), settings.QuestionHoldUsd);
+    }
+
     private async Task<ProtonTurn> RunTurnAsync(
         ClaimsPrincipal caller, UserAccess access, ProtonConversation conversation, ProtonToolSession tools, string text, ProtonNotes notes,
-        IProtonListener? listener, ProtonQuestionLimits limits, CancellationToken cancellationToken)
+        IProtonListener? listener, ProtonExecutionBudget budget, CancellationToken stopped)
     {
         var settings = options.Value;
         var turn = new ProtonTurn(settings.Model);
+        // the question's own time, which grows with its budget; stopped is the person leaving or pressing Stop
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(stopped);
+        var cancellationToken = time.Token;
         try
         {
             // fixed for the question, and the same for everyone with the same tools, so it stays in the cached prefix
@@ -451,9 +477,19 @@ public sealed class ProtonChatAgent(
             var answered = "";
             var askedToAnswer = 0;
             var askedForVisual = false;
-            for (var trip = 1; trip <= limits.MaxRoundTrips; trip++)
+            // set once its lookups are over: from then on the model can only write the answer
+            ProtonStop? ended = null;
+            for (var trip = 1; ; trip++)
             {
-                var lastTrip = trip == limits.MaxRoundTrips || turn.ToolCalls.Count >= limits.MaxToolCalls;
+                KeepTime(time, budget, turn);
+                ended ??= budget.StopBefore(trip, turn.Elapsed);
+                turn.Ended = ended;
+                if (ended is not null && trip > 1 && answered.Length == 0)
+                {
+                    turn.TellLookupsAreOver();
+                }
+
+                var lastTrip = ended is not null;
                 // asked twice for the answer and still none written: this trip can only be text
                 var textOnly = lastTrip || askedToAnswer >= MaxAnswerAsks;
                 var request = new MessageCreateParams
@@ -468,13 +504,50 @@ public sealed class ProtonChatAgent(
                     OutputConfig = new OutputConfig { Effort = Enum.Parse<Effort>(settings.Effort, ignoreCase: true) },
                     CacheControl = new CacheControlEphemeral(),
                 };
-                var response = listener is null
-                    ? await anthropic.Messages.Create(request, cancellationToken)
-                    : await StreamAsync(request, listener, trip, answered, turn, cancellationToken);
-                turn.Count(response);
+                Message response;
+                var began = turn.Elapsed;
+                try
+                {
+                    response = listener is null
+                        ? await anthropic.Messages.Create(request, cancellationToken)
+                        : await StreamAsync(request, listener, trip, answered, turn, SilenceAllowed(budget, turn, lastTrip), cancellationToken);
+                }
+                catch (Exception exception) when (CanStillAnswer(exception, budget, turn, stopped))
+                {
+                    // Something was found, so the question isn't lost with one model call: the answer gets a call of
+                    // its own, once. When that fails too, or no time is left, the app says what it can itself.
+                    var lookupsOver = !lastTrip && budget.PastLookups(turn.Elapsed);
+                    turn.CountLost(turn.Elapsed - began, !textOnly);
+                    _log.LogWarning(exception, "A Proton model call {What} after {RoundTrips} model calls and {ToolCalls} tool calls.",
+                        lookupsOver ? "was stopped, its time for lookups being over," : "failed", turn.RoundTrips, turn.ToolCalls.Count);
+                    if (answered.Length > 0)
+                    {
+                        // only the line after its buttons was lost: the answer itself was already written
+                        turn.CloseWith(answered);
+                        return turn;
+                    }
+
+                    if (cancellationToken.IsCancellationRequested || (!lookupsOver && turn.Recovery is not null))
+                    {
+                        turn.Ended ??= cancellationToken.IsCancellationRequested ? ProtonStop.Time : ProtonStop.ModelCallFailed;
+                        turn.WriteUp();
+                        return turn;
+                    }
+
+                    if (!lookupsOver)
+                    {
+                        turn.Recovery = ProtonStop.ModelCallFailed;
+                    }
+
+                    ended ??= lookupsOver ? ProtonStop.Time : ProtonStop.ModelCallFailed;
+                    continue;
+                }
+
+                turn.Count(response, turn.Elapsed - began, !textOnly);
+                budget.Cost = turn.CostUsd(usage.Prices);
 
                 var (assistant, toolUses) = ProtonEcho.Of(response);
-                turn.Messages.Add(new MessageParam { Role = Role.Assistant, Content = assistant });
+                turn.Echo(assistant, waits: response.StopReason == StopReason.PauseTurn || ProtonEcho.HasServerToolWaiting(response));
 
                 if (response.StopReason == StopReason.ToolUse && toolUses.Count > 0 && !lastTrip)
                 {
@@ -494,15 +567,20 @@ public sealed class ProtonChatAgent(
                     {
                         answered = Join(answered, written);
                     }
+                    else if (written.Length > 0)
+                    {
+                        turn.Notes.Add(written);
+                    }
 
                     var run = early ? toolUses.Where(t => t.Name != SuggestReplies).ToList() : toolUses;
-                    var results = run.Count > 0 ? await RunToolsAsync(tools, run, turn, conversation.Focus, listener, limits.MaxToolCalls, cancellationToken) : [];
+                    var results = run.Count > 0 ? await RunToolsAsync(tools, run, turn, conversation.Focus, listener, budget, trip, time) : [];
                     if (early)
                     {
                         results.AddRange(AnswerFirst(toolUses.Where(t => t.Name == SuggestReplies).ToList()));
                     }
 
                     turn.Messages.Add(new MessageParam { Role = Role.User, Content = results });
+                    budget.EndRound();
                     continue;
                 }
 
@@ -511,7 +589,7 @@ public sealed class ProtonChatAgent(
 
                 // The user asked for a chart or a table in their own words and the answer came without it: the model is
                 // sent back once, to show it or say why the data can't take that form. What it wrote stays the answer.
-                if (notes.Visual is { } wanted && !askedForVisual && !lastTrip && response.StopReason == StopReason.EndTurn
+                if (notes.Visual is { } wanted && !askedForVisual && !lastTrip && trip < budget.Limits.ModelCalls && response.StopReason == StopReason.EndTurn
                     && options.Value.Visuals.Enabled && !ProtonVisualRequest.Answered(wanted, turn.ToolCalls))
                 {
                     askedForVisual = true;
@@ -524,6 +602,24 @@ public sealed class ProtonChatAgent(
                     continue;
                 }
 
+                // The model ended its turn without a word for the user, which happens most right after tool results. It is
+                // asked for the answer once; sending the empty reply back would only make it end its turn again.
+                if (response.StopReason != StopReason.Refusal && Answer(response, answered).Length == 0)
+                {
+                    turn.DropReply();
+                    if (turn.Recovery is null && turn.CanBeTold)
+                    {
+                        turn.Recovery = ProtonStop.EmptyReply;
+                        turn.TellNothingWritten(budget.Learnt);
+                        // with nothing found yet it may still need to look something up
+                        ended ??= budget.Learnt ? ProtonStop.EmptyReply : null;
+                        continue;
+                    }
+
+                    turn.WriteUp();
+                    return turn;
+                }
+
                 // A reply that ends the question unfinished (cut off at the output limit, or paused on the last round)
                 // can hold a tool call nobody will answer or a block cut off half way, and the next question would send
                 // it back and be refused. It stays in the conversation as the text the user was shown.
@@ -532,7 +628,8 @@ public sealed class ProtonChatAgent(
                     turn.KeepOnlyText(ProtonEcho.TextOf(response));
                 }
 
-                turn.Finish(response, Answer(response, answered), lastTrip);
+                // an answer written before its buttons was finished, whatever the closing line after them met
+                turn.Finish(response, Answer(response, answered), atLimit: ended is not (null or ProtonStop.EmptyReply) && answered.Length == 0);
                 if (turn.Outcome == ProtonOutcome.Refused)
                 {
                     // the category only (a policy name), never the question
@@ -541,9 +638,6 @@ public sealed class ProtonChatAgent(
 
                 return turn;
             }
-
-            turn.Fail("No answer within the round-trip limit.");
-            return turn;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -555,27 +649,71 @@ public sealed class ProtonChatAgent(
         {
             // Whatever failed (the provider, the network, a bug), the tokens already used are still recorded.
             _log.LogError(exception, "Proton failed after {RoundTrips} model calls.", turn.RoundTrips);
-            turn.Fail(exception is AnthropicException or HttpRequestException or OperationCanceledException ? "The model call failed." : "Proton failed.");
+            turn.Fail(ModelFailed(exception) ? "The model call failed." : "Proton failed.");
             return turn;
         }
     }
 
+    /// <summary>Sets when the question's time ends, counted from its start: later for one that may still grow.</summary>
+    private static void KeepTime(CancellationTokenSource time, ProtonExecutionBudget budget, ProtonTurn turn)
+        => time.CancelAfter(Positive(budget.EndsAt - turn.Elapsed));
+
+    private static TimeSpan Positive(TimeSpan left) => left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1);
+
+    private static bool ModelFailed(Exception exception)
+        => exception is AnthropicException or HttpRequestException or IOException or OperationCanceledException;
+
+    /// <summary>
+    /// A model call failed or ran out of time, and the user can still be given something: what was found, or (once the
+    /// model had ended its turn empty) the cards and notes that go out with the answer. Not when they stopped it, and not
+    /// when a change was prepared or made on the way: that question fails as before, and its cards go with it.
+    /// </summary>
+    private static bool CanStillAnswer(Exception exception, ProtonExecutionBudget budget, ProtonTurn turn, CancellationToken stopped)
+        => ModelFailed(exception) && !stopped.IsCancellationRequested && budget.ForChat
+            && (turn.Recovery == ProtonStop.EmptyReply || (budget.Learnt && !turn.ChangedSomething));
+
+    /// <summary>
+    /// How long a streamed model call may go without writing: once something has been found to answer from, a call that
+    /// hangs must not use up the time the answer needs. One that may still look things up must have begun its answer by
+    /// the time lookups end. Null lets it run as long as the question may.
+    /// </summary>
+    private ProtonSilence? SilenceAllowed(ProtonExecutionBudget budget, ProtonTurn turn, bool lastTrip)
+    {
+        if (budget.LookupsEndAt is not { } end || turn.ChangedSomething)
+        {
+            return null;
+        }
+
+        var silence = TimeSpan.FromSeconds(options.Value.ModelSilenceSeconds);
+        var left = Positive(end - turn.Elapsed);
+        return new ProtonSilence(lastTrip || silence < left ? silence : left, silence);
+    }
+
     private async Task<List<ContentBlockParam>> RunToolsAsync(
         ProtonToolSession tools, IReadOnlyList<ToolUseBlock> toolUses, ProtonTurn turn, ConversationFocus focus, IProtonListener? listener,
-        int maxToolCalls, CancellationToken cancellationToken)
+        ProtonExecutionBudget budget, int trip, CancellationTokenSource time)
     {
+        var cancellationToken = time.Token;
         var results = new List<ContentBlockParam>();
         foreach (var toolUse in toolUses)
         {
             var input = JsonSerializer.SerializeToElement(toolUse.Input);
             ProtonToolResult result;
-            if (turn.ToolCalls.Count >= maxToolCalls)
+            // buttons and charts belong to the answer: they neither use the lookups up nor ask for more of them
+            var lookup = !ButtonTools.Contains(toolUse.Name);
+            var refused = lookup ? budget.Admit(tools.IsHeavy(toolUse.Name), tools.HeavyCalls, trip, turn.Elapsed) : null;
+            if (refused is { } limit)
             {
-                result = new ProtonToolResult(toolUse.Name, input, ProtonToolStatus.Refused,
-                    """{"status":"refused","message":"Tool limit reached for this question: answer with what you have."}""", [], null, 0);
+                turn.Refused++;
+                result = new ProtonToolResult(toolUse.Name, input, ProtonToolStatus.Refused, ProtonNotices.Refused(limit), [], null, 0);
             }
             else
             {
+                // the limits of the stage the question is in now: this very lookup may have made it an investigation
+                KeepTime(time, budget, turn);
+                tools.MaxHeavyCalls = budget.Limits.HeavyToolCalls;
+                tools.Context.MaxFileReads = budget.Limits.FileReads;
+                tools.MaxToolTime = budget.LookupsEndAt is { } end ? Positive(end - turn.Elapsed) : null;
                 if (listener is not null)
                 {
                     await listener.StatusAsync(ProtonStatus.Of(toolUse.Name), ProtonToolNames.Of(toolUse.Name), cancellationToken);
@@ -584,6 +722,10 @@ public sealed class ProtonChatAgent(
                 // One at a time: the tools share the request's database context.
                 result = await tools.RunAsync(toolUse.Name, input, cancellationToken);
                 focus.Take(result);
+                if (lookup)
+                {
+                    budget.Record(toolUse.Name, input.GetRawText(), result.Status == ProtonToolStatus.Ok);
+                }
             }
 
             turn.ToolCalls.Add(result);
@@ -628,21 +770,33 @@ public sealed class ProtonChatAgent(
     /// The answer earlier calls wrote, when this one only adds to it: this call's text replaces theirs on screen, so it
     /// starts with it, or a finished answer would vanish while its closing line is written.
     /// </param>
+    /// <param name="silence">How long it may go without writing before it is given up; null for as long as the question may take.</param>
     private async Task<Message> StreamAsync(
-        MessageCreateParams request, IProtonListener listener, int trip, string kept, ProtonTurn turn, CancellationToken cancellationToken)
+        MessageCreateParams request, IProtonListener listener, int trip, string kept, ProtonTurn turn, ProtonSilence? silence, CancellationToken cancellationToken)
     {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (silence is not null)
+        {
+            patience.CancelAfter(silence.BeforeWriting);
+        }
+
+        turn.CutOff = null;
         var client = anthropic.WithOptions(o => o with { Timeout = TimeSpan.FromSeconds(options.Value.StreamQuestionTimeoutSeconds) });
         var message = new ProtonStreamedMessage();
         var before = kept.Length > 0 ? $"{kept}\n\n" : "";
         try
         {
-            await foreach (var streamEvent in client.Messages.CreateStreaming(request, cancellationToken))
+            await foreach (var streamEvent in client.Messages.CreateStreaming(request, patience.Token))
             {
                 message.Add(streamEvent.Json);
                 if (streamEvent.TryPickContentBlockDelta(out var block) && block.Delta.TryPickText(out var text))
                 {
                     await listener.DeltaAsync(trip, before + text.Text, cancellationToken);
                     before = "";
+                    if (silence is not null)
+                    {
+                        patience.CancelAfter(silence.WhileWriting);
+                    }
                 }
                 else if (ProtonStreamedMessage.WebToolIn(streamEvent.Json) is { } web)
                 {
@@ -655,6 +809,7 @@ public sealed class ProtonChatAgent(
         {
             // the provider bills a call once it has started, whole or not
             turn.CountUnfinished(billed);
+            turn.CutOff = message.TextSoFar;
             throw;
         }
 
@@ -664,6 +819,7 @@ public sealed class ProtonChatAgent(
     /// <summary>Tools that only add something under the answer (buttons, a chart, a table): the text before them is part of the answer.</summary>
     private static readonly IReadOnlySet<string> ButtonTools = new HashSet<string>(StringComparer.Ordinal) { "suggest_replies", "offer_choices", "present_data" };
 
+    /// <summary>The answer the user reads; empty when the model wrote none.</summary>
     private static string Answer(Message response, string answered)
     {
         if (response.StopReason == StopReason.Refusal)
@@ -672,7 +828,7 @@ public sealed class ProtonChatAgent(
         }
 
         var text = ProtonAnswerRules.Join(answered, TextOf(response));
-        return string.IsNullOrWhiteSpace(text) ? "I couldn't put an answer together. Please try asking another way." : text;
+        return string.IsNullOrWhiteSpace(text) ? "" : text;
     }
 
     private const string SuggestReplies = "suggest_replies";
@@ -881,9 +1037,45 @@ internal sealed class ProtonTurn(string model)
     /// <summary>Web searches the provider ran for the question (Proton:Web), each charged on top of the tokens.</summary>
     private int _webSearches;
 
+    /// <summary>
+    /// Where the messages hold a step the provider is still running (a paused turn, a web search called with a tool of
+    /// ours): until its result comes, nothing may be added after it. The second is what it was before the last reply.
+    /// </summary>
+    private int? _open;
+    private int? _openBefore;
+
+    private bool _toldLookupsAreOver;
+
     public List<MessageParam> Messages { get; } = [];
 
     public List<ProtonToolResult> ToolCalls { get; } = [];
+
+    /// <summary>Every model call, the ones that failed included, for the run log.</summary>
+    public List<ProtonModelCall> ModelCalls { get; } = [];
+
+    /// <summary>What the model wrote between lookups: the user never saw it as the answer.</summary>
+    public List<string> Notes { get; } = [];
+
+    /// <summary>Lookups not run because the question was at a limit.</summary>
+    public int Refused { get; set; }
+
+    /// <summary>Why the lookups ended before the model chose to answer.</summary>
+    public ProtonStop? Ended { get; set; }
+
+    /// <summary>What the model was asked for the answer again after; a question gets one such recovery.</summary>
+    public ProtonStop? Recovery { get; set; }
+
+    /// <summary>The answer as far as the last model call had written it when it was cut off.</summary>
+    public string? CutOff { get; set; }
+
+    /// <summary>The model wrote no answer, so the app said what it could (<see cref="ProtonPartialAnswer"/>).</summary>
+    public bool WrittenByApp { get; private set; }
+
+    /// <summary>A card, a saved note or a follow-up came of this question.</summary>
+    public bool ChangedSomething => ToolCalls.Any(Changes);
+
+    private static bool Changes(ProtonToolResult call)
+        => call.Pending is not null || call.Decided is not null || call.Memory is { Count: > 0 } || call.Commitments is { Count: > 0 };
 
     public int RoundTrips { get; private set; }
 
@@ -892,6 +1084,8 @@ internal sealed class ProtonTurn(string model)
 
     public long ElapsedMs => _watch.ElapsedMilliseconds;
 
+    public TimeSpan Elapsed => _watch.Elapsed;
+
     /// <summary>Input tokens of the last model call, cached ones included.</summary>
     public int LastInputTokens { get; private set; }
 
@@ -899,7 +1093,7 @@ internal sealed class ProtonTurn(string model)
 
     public string Answer { get; private set; } = string.Empty;
 
-    public void Count(Message response)
+    public void Count(Message response, TimeSpan took, bool withTools)
     {
         RoundTrips++;
         FirstReplyMs ??= _watch.ElapsedMilliseconds;
@@ -910,6 +1104,86 @@ internal sealed class ProtonTurn(string model)
         _calls.Add(call);
         _tokens = _tokens.Add(call);
         _webSearches += (int)(u.ServerToolUse?.WebSearchRequests ?? 0);
+        ModelCalls.Add(new ProtonModelCall(response.StopReason?.Raw() ?? "none", withTools, call.Input, call.CacheRead, call.CacheWrite, call.Output,
+            (int?)u.OutputTokensDetails?.ThinkingTokens, (int)took.TotalMilliseconds));
+    }
+
+    /// <summary>A model call that failed or was given up. Its tokens are counted apart, when the provider reported any.</summary>
+    public void CountLost(TimeSpan took, bool withTools)
+        => ModelCalls.Add(new ProtonModelCall("failed", withTools, 0, 0, 0, 0, null, (int)took.TotalMilliseconds));
+
+    /// <summary>What the question has cost so far.</summary>
+    public decimal CostUsd(ProtonTokenPrices prices)
+        => _calls.Sum(call => ProtonUsageRules.CostOf(call, prices)) + _webSearches * prices.WebSearch;
+
+    /// <summary>Adds the model's reply, to be sent back unchanged.</summary>
+    /// <param name="waits">It leaves a step of the provider's own unfinished.</param>
+    public void Echo(List<ContentBlockParam> reply, bool waits)
+    {
+        _openBefore = _open;
+        _open = waits ? _open ?? Messages.Count : null;
+        Messages.Add(new MessageParam { Role = Role.Assistant, Content = reply });
+    }
+
+    /// <summary>The app may add a message of its own here: never after the model's own turn or inside a step still running.</summary>
+    public bool CanBeTold => _open is null && Messages.Count > 0 && Messages[^1].Role != Role.Assistant;
+
+    /// <summary>A message from the app to the model, in the app's own voice rather than the user's.</summary>
+    private void Tell(string notice)
+        => Messages.Add(new MessageParam { Role = Role.System, Content = new List<ContentBlockParam> { new TextBlockParam { Text = notice } } });
+
+    /// <summary>Tells the model, once, that it can only write now.</summary>
+    public void TellLookupsAreOver()
+    {
+        if (!_toldLookupsAreOver && CanBeTold)
+        {
+            _toldLookupsAreOver = true;
+            Tell(ProtonNotices.LookupsAreOver);
+        }
+    }
+
+    /// <summary>Tells the model its last reply was empty and, when something was found, that it can only write now.</summary>
+    public void TellNothingWritten(bool found)
+    {
+        _toldLookupsAreOver |= found;
+        Tell(ProtonNotices.NothingWritten(found));
+    }
+
+    /// <summary>Takes back a reply with no text: the provider refuses an empty one, and it says nothing.</summary>
+    public void DropReply()
+    {
+        Messages.RemoveAt(Messages.Count - 1);
+        _open = _openBefore;
+    }
+
+    /// <summary>
+    /// Ends the question with what the app can say itself. The chat keeps what was looked up and this answer after it,
+    /// so the next question can carry on from there.
+    /// </summary>
+    public void WriteUp()
+    {
+        CloseWith(ProtonPartialAnswer.Write(
+            CutOff,
+            ToolCalls.Where(t => t.Status == ProtonToolStatus.Ok && t.UiCommand is null && !Changes(t)).Select(t => ProtonToolNames.Of(t.Tool)).OfType<string>(),
+            Notes,
+            ChangedSomething));
+        WrittenByApp = true;
+        Outcome = ProtonOutcome.Limited;
+    }
+
+    /// <summary>Ends the question with an answer no whole model reply closed.</summary>
+    public void CloseWith(string answer)
+    {
+        // what the provider left half-way can't be sent back without its result
+        if (_open is { } from)
+        {
+            Messages.RemoveRange(from, Messages.Count - from);
+            _open = null;
+        }
+
+        Messages.Add(new MessageParam { Role = Role.Assistant, Content = new List<ContentBlockParam> { new TextBlockParam { Text = answer } } });
+        Answer = answer;
+        Outcome = ProtonOutcome.Answered;
     }
 
     /// <summary>A model call stopped before its reply was whole: the tokens the provider had reported so far.</summary>
@@ -988,7 +1262,7 @@ internal sealed class ProtonTurn(string model)
         OutputTokens = _tokens.Output,
         CacheReadTokens = _tokens.CacheRead,
         CacheWriteTokens = _tokens.CacheWrite,
-        CostUsd = _calls.Sum(call => ProtonUsageRules.CostOf(call, prices)) + _webSearches * prices.WebSearch,
+        CostUsd = CostUsd(prices),
         Question = question,
         Answer = ProtonText.Cut(Answer, MaxAnswerLength),
         Tools = JsonSerializer.Serialize(ToolCalls.Select(t => new { tool = t.Tool, input = ProtonInputSummary.Summarize(t.Input), status = t.Status.ToString(), ms = t.ElapsedMs }), ProtonJson.Options),

@@ -13,7 +13,7 @@ namespace ID_Indetails.IntegrationTests.Api;
 /// </summary>
 public sealed class FakeAnthropic : HttpMessageHandler
 {
-    private readonly ConcurrentQueue<(HttpStatusCode Status, string Body, TaskCompletionSource? Gate, bool AfterStart)> _responses = new();
+    private readonly ConcurrentQueue<(HttpStatusCode Status, string Body, TaskCompletionSource? Gate, int Sent)> _responses = new();
 
     public List<JsonNode> Requests { get; } = [];
 
@@ -30,17 +30,17 @@ public sealed class FakeAnthropic : HttpMessageHandler
     {
         foreach (var response in responses)
         {
-            _responses.Enqueue((HttpStatusCode.OK, response, null, false));
+            _responses.Enqueue((HttpStatusCode.OK, response, null, 0));
         }
     }
 
-    public void Fail(HttpStatusCode status) => _responses.Enqueue((status, """{"type":"error","error":{"type":"api_error","message":"boom"}}""", null, false));
+    public void Fail(HttpStatusCode status) => _responses.Enqueue((status, """{"type":"error","error":{"type":"api_error","message":"boom"}}""", null, 0));
 
     /// <summary>A response that waits until the returned gate opens, or the call is cancelled (the person pressed Stop).</summary>
     public TaskCompletionSource Hold(string response)
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _responses.Enqueue((HttpStatusCode.OK, response, gate, false));
+        _responses.Enqueue((HttpStatusCode.OK, response, gate, 0));
         return gate;
     }
 
@@ -48,20 +48,30 @@ public sealed class FakeAnthropic : HttpMessageHandler
     /// A streamed response that sends its opening event (with the input usage) at once and the rest only when the
     /// returned gate opens: an answer stopped part-way, after the provider had started billing it.
     /// </summary>
-    public TaskCompletionSource HoldAfterStart(string response)
+    /// <param name="events">How many events go out at once: 1 is the opening alone, 3 the first half of a reply's text too.</param>
+    public TaskCompletionSource HoldAfterStart(string response, int events = 1)
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _responses.Enqueue((HttpStatusCode.OK, response, gate, true));
+        _responses.Enqueue((HttpStatusCode.OK, response, gate, events));
         return gate;
     }
+
+    /// <summary>What the app told the model in its own voice at the end of request <paramref name="index"/>; null when it said nothing.</summary>
+    public string? Notice(int index)
+        => Requests[index]["messages"]!.AsArray().Last() is { } last && last["role"]!.GetValue<string>() == "system"
+            ? last["content"]!.AsArray().Single()!["text"]!.GetValue<string>()
+            : null;
+
+    /// <summary>Request <paramref name="index"/> could only be answered in words.</summary>
+    public bool OnlyWords(int index) => Requests[index]["tool_choice"]?["type"]?.GetValue<string>() == "none";
 
     /// <summary>The tool names offered in request <paramref name="index"/>.</summary>
     public IReadOnlyList<string> ToolsOffered(int index)
         => Requests[index]["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToList();
 
-    /// <summary>The tool results the last message of request <paramref name="index"/> carries.</summary>
+    /// <summary>The tool results the last message of request <paramref name="index"/> carries, before any notice from the app after them.</summary>
     public IReadOnlyList<JsonNode> ToolResults(int index)
-        => Requests[index]["messages"]!.AsArray().Last()!["content"]!.AsArray()
+        => Requests[index]["messages"]!.AsArray().Last(m => m!["role"]!.GetValue<string>() != "system")!["content"]!.AsArray()
             .Where(b => b!["type"]!.GetValue<string>() == "tool_result")
             .Select(b => b!)
             .ToList();
@@ -101,14 +111,19 @@ public sealed class FakeAnthropic : HttpMessageHandler
             Requests.Add(JsonNode.Parse(body)!);
         }
 
-        var (status, response, gate, afterStart) = _responses.TryDequeue(out var next)
+        var (status, response, gate, sent) = _responses.TryDequeue(out var next)
             ? next
-            : (HttpStatusCode.InternalServerError, """{"type":"error","error":{"type":"api_error","message":"no scripted response"}}""", null, false);
+            : (HttpStatusCode.InternalServerError, """{"type":"error","error":{"type":"api_error","message":"no scripted response"}}""", null, 0);
         var streamed = status == HttpStatusCode.OK && JsonNode.Parse(body)?["stream"]?.GetValue<bool>() == true;
-        if (gate is not null && afterStart && streamed)
+        if (gate is not null && sent > 0 && streamed)
         {
             var events = Sse(response);
-            var opening = events.IndexOf("\n\n", StringComparison.Ordinal) + 2;
+            var opening = 0;
+            for (var i = 0; i < sent; i++)
+            {
+                opening = events.IndexOf("\n\n", opening, StringComparison.Ordinal) + 2;
+            }
+
             return new HttpResponseMessage(status) { Content = new HeldStreamContent(events[..opening], events[opening..], gate) };
         }
 

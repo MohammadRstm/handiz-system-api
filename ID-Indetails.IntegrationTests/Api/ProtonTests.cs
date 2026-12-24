@@ -228,8 +228,9 @@ public class ProtonTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactory>
                 new { type = "text", text = "Here is what I have so far." },
                 new { type = "tool_use", id = "toolu_cut", name = "list_projects", input = new { } }),
             FakeAnthropic.Text("Carrying on."),
-            // and a cut-off reply with no text at all
+            // and a cut-off reply with no text at all: the model is asked for its answer again
             FakeAnthropic.Blocks("max_tokens", new { type = "tool_use", id = "toolu_cut2", name = "list_projects", input = new { } }),
+            FakeAnthropic.Text("Nothing else."),
             FakeAnthropic.Text("Still here."));
 
         var first = await OkAsync(AskAsync(superAdmin, "What's going on?"));
@@ -244,13 +245,12 @@ public class ProtonTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactory>
         followUp[1]!["content"]!.AsArray().ShouldHaveSingleItem()!["text"]!.GetValue<string>().ShouldBe("Here is what I have so far.");
         followUp.ToJsonString().ShouldNotContain("tool_use");
 
-        await OkAsync(AskAsync(superAdmin, "Anything else?", first.ConversationId));
+        (await OkAsync(AskAsync(superAdmin, "Anything else?", first.ConversationId))).Reply.ShouldBe("Nothing else.");
         await OkAsync(AskAsync(superAdmin, "Thanks", first.ConversationId));
 
-        // a cut-off reply that wrote nothing is left out: the question before it stays, with nothing to answer for
-        var last = api.Anthropic.Requests[3]["messages"]!.AsArray();
-        last.Count.ShouldBe(6);
-        last[4]!["role"]!.GetValue<string>().ShouldBe("user");
+        // a cut-off reply that wrote nothing is left out: only the app's notice stands between the question and its answer
+        var last = api.Anthropic.Requests[4]["messages"]!.AsArray();
+        last.Select(m => m!["role"]!.GetValue<string>()).ShouldBe(["user", "assistant", "user", "assistant", "user", "system", "assistant", "user"]);
         last.ToJsonString().ShouldNotContain("tool_use");
     }
 

@@ -22,6 +22,9 @@ public static class ProtonPrompts
     /// <summary>The chat prompt with the app's name filled in: the same for everyone, so it stays cached.</summary>
     public static string ChatFor(string productName) => Chat.Replace(ProductToken, productName);
 
+    /// <summary>For summarising a chat's older questions, when it has grown long: what to carry over, and how.</summary>
+    public static string Summary { get; } = Read("compaction.md");
+
     /// <summary>For the live voice model: when to hand a question to Proton, how to say its answers, and that speech confirms nothing.</summary>
     public static string Voice { get; } = Read("voice-live.md");
 

@@ -26,9 +26,6 @@ services:
       Company__DefaultName: BAD.
       # Execution isn't shown (the client's shownDomains.ts): Proton says it isn't available and opens nothing of it.
       Proton__HiddenDomains__0: execution
-      # Its instructions and tools alone are about 75,000 tokens, so the usual 80,000 made a chat start again from a
-      # short recap after almost every answer. Past 100,000 the model charges more for each token.
-      Proton__MaxConversationInputTokens: "150000"
       Push__Enabled: "false"
       # Social media as if connected: the demo answers for Meta itself (DemoMetaClient) and never calls it. These ids
       # are made up and only pass the start-up checks; they are not secrets.

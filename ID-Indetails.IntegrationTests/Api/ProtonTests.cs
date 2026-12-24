@@ -320,7 +320,7 @@ public class ProtonTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactory>
         fresh.ConversationId.ShouldNotBe(first.ConversationId);
         var sent = api.Anthropic.Requests[1]["messages"]!.ToJsonString();
         sent.ShouldNotContain("Tower Seven");
-        sent.ShouldNotContain("recap");
+        sent.ShouldNotContain("Earlier in this chat");
     }
 
     [Fact]

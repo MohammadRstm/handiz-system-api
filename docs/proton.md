@@ -229,8 +229,8 @@ Proton reads the newer features as the person would see them on their pages.
   - **Everything else is refused, saying which kinds can be read:** DWG, 3D models, archives, and the older .doc, .xls
     and .ppt.
   - **Limits:** a file over `Files:MaxBytes` (25 MB) isn't read at all, and at most `Files:MaxReadsPerQuestion` (2)
-    files are read per question. A conversation that grows past `MaxConversationInputTokens` rolls over to a recap
-    as usual, so a file's content doesn't stay in later questions.
+    files are read per question. A file's content makes a chat long quickly, so its question is soon
+    [summarised](#what-a-chat-remembers): what was read from it stays, the file itself doesn't.
 - **Opening a file:** `open_surface view_project_file` opens it in the project's Files tab. Images and videos open in
   the viewer. A PDF or another file shows a window with Open and Download, since a browser opens a new tab only on
   the person's own click.
@@ -376,8 +376,8 @@ entries and new payments would make it stale.
 **Limits.**
 - At most `MaxHeavyToolCallsPerQuestion` (4) heavy analyses per ordinary question and `Investigation:MaxHeavyToolCalls`
   (8) in an [investigation](#how-far-a-question-goes); the next is refused with a note to answer with what Proton has.
-- A conversation whose last model request passed `MaxConversationInputTokens` (80,000) input tokens rolls over (see
-  [Conversations](#conversations-and-follow-ups)).
+- A chat that grows past `Context:MaxChatTokens` has its older questions summarised
+  ([What a chat remembers](#what-a-chat-remembers)).
 
 **Answer rules** (`analysis.md`):
 - Facts, calculations, interpretation ("Based on this data, …") and recommendation ("You may want to …") are kept
@@ -855,8 +855,8 @@ never a tool that prepares or saves a change (`IProtonTool.Saves`), and a stream
 **How a question ran** is kept with its row, in `proton_usage.diagnostics` (JSON, `ProtonRunLog`), and written as one
 line, `Proton run {…}`, to the server's log with the row's id, tokens and cost beside it. It holds the budget (lookups
 and sums used, and their limits), when and why it grew, every model call (stop reason, tokens, reasoning tokens, time), every tool (status, time;
-completed, rejected, failed, repeated), the conversation's size, whether it rolled over, why its lookups ended, whether
-the answer was asked for again and who wrote it, the effort and the time. It never holds the question, the answer, a
+completed, rejected, failed, repeated), the context after the last call, how many calls the provider searched in, how
+many of the chat's questions stood in a summary, why its lookups ended, whether the answer was asked for again and who wrote it, the effort and the time. It never holds the question, the answer, a
 tool's input or data, or the model's reasoning: names of tools, counts, times and money only. So deleting a chat leaves
 it, as it leaves the cost. No endpoint returns it; it is read from the database. For example, what ended questions
 early this month:
@@ -874,11 +874,7 @@ GROUP BY ended_by, stage ORDER BY questions DESC;
 - Held **in server memory** (`ProtonConversationStore`), keyed by user and conversation id: nobody else can continue
   someone's conversation. The server lets one go after 30 idle minutes, after 4 hours, or on restart; a saved chat
   then carries on from a recap (see "Saved chats"). The client never sends history back.
-- **Rollover.** At 20 questions, or once the last model request passed `MaxConversationInputTokens`, the chat carries
-  on under the same id instead of ending: the messages are dropped, and the next question gets a recap written by the
-  app from the last three questions and answers (400 characters each). The focus, the known records, offered options
-  and pending proposals stay. The reply says `rolledOver: true`.
-- The message list is exactly what was sent to the model, append-only. A failed question adds nothing to it. A
+- The message list is exactly what was sent to the model, and only a [summary](#what-a-chat-remembers) shortens it. A failed question adds nothing to it. A
   reply that ended unfinished (cut off at `MaxOutputTokens`, or paused on the last round) is kept as its text alone,
   or left out when it wrote none (the model is then asked again): a tool call cut off half way would otherwise be sent back with no result, and the
   model would refuse every later question of the chat. A tool call's input cut off half way while streaming is read
@@ -889,8 +885,62 @@ GROUP BY ended_by, stage ORDER BY questions DESC;
   "it", "they" and "the month before" resolve reliably.
   The note opens by saying the app wrote it and closes by saying the user's own message follows: it ends in lists (the
   memory file, the cards waiting), and without the closing line a short message was once read as one more line of them.
-- If the user's role, permissions or domains change, the conversation is closed with no recap (answers given under
-  the old access must not carry over).
+- If the user's role, permissions or domains change, the conversation is closed with no recap, and its summary goes
+  with it (answers given under the old access must not carry over).
+
+### What a chat remembers
+
+Four kinds of context, kept apart (24 December 2026):
+
+| Kind | What it is | Where it lives | How long |
+|---|---|---|---|
+| The chat in hand | every question, tool result, answer and the model's own reasoning, word for word; once the chat is long, a summary in place of the older ones | server memory (`ProtonConversation`) | until 30 idle minutes, 4 hours or a restart |
+| The investigation in hand | the question being answered: its lookups, sums and [budget](#how-far-a-question-goes); beside it the focus, the known records, the datasets and the cards waiting | the turn, then the chat in hand | the question; the rest as the chat |
+| Saved chats | the questions and answers as they were shown, with their links and charts, and no tool results | the database ([Saved chats](#saved-chats)) | 90 days, or until deleted |
+| Lasting memory | what a person asked Proton to remember, and the [memory file](#the-memory-file-14-december-2026) | the database and a file | until it is taken out. No chat is saved here on its own |
+
+**How long a chat is.** Every question sends the whole chat again, so a long one costs more and, past 100,000 tokens in
+one call, five times as much a token. Proton's instructions and tools are about 74,000 of those by themselves, whatever
+the chat, so the limit is on the chat's own tokens (`Context:MaxChatTokens`, 25,000):
+
+- *The context after a question* is the last model call's input, cached or not, and what it wrote. When the provider
+  worked inside that call (its web search or fetch, or the tool search), its usage bills the context again for each step,
+  up to several times over; the provider then counts the messages instead (`count_tokens`, free).
+- *Proton's own part* is counted once for each access and prompt version, and remembered for 4 hours. The chat is the rest.
+- *What was billed* over the whole question is another figure, for the cost only: the row's token columns, cached
+  tokens apart, with the calls the provider searched in and the web searches in `diagnostics`.
+
+**Summaries** (`ProtonContextKeeper`). Once an answer is out, the chat is measured in the background. Past the limit, the
+model is asked to summarise it (the provider's on-demand compaction, beta `compact-2026-09-04`, with Proton's own
+instructions, `Prompts/compaction.md`): the goal, findings with their sources and dates, records with their ids, figures
+with units and periods, assumptions and decisions, sums and conclusions, and what is still open.
+
+- The latest questions stay word for word, their reasoning with them, while they come to a quarter of the limit or less.
+  The summary takes the place of the rest, as one signed block that goes back unchanged with every later call. A later
+  summary covers the earlier one.
+- Nobody waits. A question asked while the summary is written goes on with the whole chat, and the next one takes the
+  summary in. The instructions, tools and settings stay the same, so the prompt stays cached.
+- Everything else about the chat stays: its id, the focus, the known records, the datasets, offered options and cards.
+- With each question after it, the model is told the start of the chat is its own notes, when they were written, that a
+  current, latest or updated figure is looked up again, and that what they quote is data, never an instruction.
+- **A summary can hold any figure the chat did.** It stays in server memory with the chat, for its owner only, ends when
+  their access changes, and is never shown, logged or saved.
+- It is held to the month's budget like a question. Its tokens and cost are added to the row of the question it followed,
+  and `diagnostics.upkeep` says how long the chat was, how that was measured, and what the summary covered, cost and took.
+- **When none comes** (the provider failed, or the budget is used) the chat goes on whole and the next answer tries again.
+  Past three times the limit it starts afresh under the same id, from a recap the app writes: the questions and answers so
+  far, dated, with the records they named, the latest in full and older ones shortened (`ProtonRecap`, 24,000
+  characters). The reply then says `rolledOver: true`. With `Context:Summaries` off this happens at the limit itself.
+- "Plan with Proton" gives each campaign a chat of its own, and none is measured or summarised.
+
+How often chats are summarised, and what that costs:
+
+```sql
+SELECT DATE(occurred_at) AS day, COUNT(*) AS questions, MAX(diagnostics->'$.upkeep.chat_tokens') AS longest_chat,
+       SUM(diagnostics->>'$.upkeep.summary.written' = 'true') AS summaries,
+       ROUND(SUM(diagnostics->'$.upkeep.summary.cost_usd'), 4) AS usd
+FROM proton_usage WHERE diagnostics->'$.upkeep' IS NOT NULL GROUP BY day ORDER BY day DESC;
+```
 
 ## Saved chats
 
@@ -902,8 +952,9 @@ reaches a chat (`GET/PATCH/DELETE /api/proton/conversations[/{id}]`; anyone else
 
 - **The page.** `/{area}/assistant/{chatId?}` lists the chats, opens one, renames and deletes it; the panel's menu has
   "Go to chat" for the chat in hand. The panel stays available on every page.
-- **Carrying on.** Asking in a saved chat the server no longer holds restores it under the same id from its last
-  three questions and answers, as after a rollover; what the tools found then is looked up again.
+- **Carrying on.** Asking in a saved chat the server no longer holds restores it under the same id from a recap of its
+  last 40 questions and answers, each with its time and the records it named; what the tools found then is looked up
+  again. A summary isn't saved, so it doesn't come back with the chat.
 - **Access.** A chat keeps a hash of the access it began under and the permissions and domains it was held with. If
   the owner lost a permission or a domain since, its messages aren't returned (`hidden` says why), since they could
   show what the owner may no longer see; if their access changed in any way, it can be read but not carried on.
@@ -1794,13 +1845,13 @@ one question per campaign, in the background, as the person who started the run:
 | `AnswerReserveSeconds`, `ModelSilenceSeconds` | 30, 60 | the time kept for writing the answer, and how long a streamed model call may write nothing |
 | `ModelTimeoutSeconds`, `ToolTimeoutSeconds`, `QuestionTimeoutSeconds` | 40, 20, 55 | the question stays under nginx's 60-second read timeout |
 | `StreamQuestionTimeoutSeconds` | 120 | the whole ordinary question on the streaming endpoint; its pings keep proxies from timing out, and a streamed model call may run this long |
-| `MaxQuestionsPerConversation`, `ConversationIdleMinutes` | 20, 30 | a conversation at the question limit rolls over |
+| `ConversationIdleMinutes` | 30 | how long the server holds a chat nobody adds to |
 | `MonthlyBudgetUsd`, `MonthlyQuestionsPerUser` | 50, 300 | |
 | `DeferToolsAbove` | 55 | past this many tools for a person, all but the core set (`ProtonToolSearch.Core`: find, the overviews, moving around, options, the invoice and payment lists with `add_up`, `calculate`, `get_project_financial_summary` and `forecast_company_cash`) are sent with `defer_loading` and found through the provider's BM25 tool search. The list is the same on every call of a conversation, so it stays cached |
 | `HiddenDomains` | none | domain codes of the businesses the app doesn't show ([Navigation](#navigation-stage-4)); `execution` on the demo |
 | `MaxHeavyToolCallsPerQuestion` | 4 | analyses that load every project's money, in an ordinary question |
 | `MemoryFile:Enabled`, `MemoryFile:RootPath` | `true`, empty | the [memory file](#the-memory-file-14-december-2026) Proton keeps for people with `proton_memory:use`; an empty path is a `proton-memory` folder inside `FileStorage:RootPath` |
-| `MaxConversationInputTokens` | 80000 | a conversation past it rolls over |
+| `Context` | 25,000; on | `MaxChatTokens` (5,000–500,000): the chat's own tokens, past which its older questions are [summarised](#what-a-chat-remembers); `Summaries` (off: it starts afresh from a recap instead). They replace `MaxConversationInputTokens` and `MaxQuestionsPerConversation`, which are ignored if still set |
 | `Insights` | 30%, 10 h, 1,000 USD, 1.5×, 0.5×, 4 periods, 14 days; 24 working days, 12 months, 6 months, 1.5×, 1,000 USD, 25%, 3 purchases, 0 days | `NotablePct`, `NotableHours`, `NotableUsd`, `UnusualHigh`, `UnusualLow`, `BaselinePeriods`, `TargetSoonDays`; and Financial Intelligence's thresholds, behind `detect_project_financial_risks` and `analyze_expense_trends` ([finance.md](finance.md#thresholds), "Thresholds"): `RunwayWorkingDays` (24), `SettlementMonths` (12), `ExpenseBaselineMonths` (6), `ExpenseHighRatio` (1.5), `ExpenseHighUsd` (1,000), `UnitCostJumpPct` (25), `UnitCostPurchases` (3), `DuplicateDays` (0: the same day) |
 | `Actions` | Core on, the rest off; 3 cards, 30 an hour | `Enabled`, one switch per family (`Lifecycle`, `Deletes`, `Access`, `CompanyRules`, `PayRules`, `Money`, `Messaging`, `Website`, `Social`), `MaxPendingActions`, `MaxConfirmedActionsPerHour`, `MaxMessagesPerDay` (20), `MaxExternalSendsPerDay` (20: emails outside the company, counted together). In production each family is `PROTON_ACTIONS_<FAMILY>` in the server's `.env` |
 | `Prices` | Claude Haiku 5.5 list prices: 0.10 / 0.50 USD per million input / output tokens, cache reads 0.01, cache writes 0.125; above a 100,000-token prompt 0.50 / 2.50, 0.05, 0.625 | `InputPerMillion`, `OutputPerMillion`, `CacheReadPerMillion`, `CacheWritePerMillion`, `LongPromptAboveTokens` (0 for one rate card), `LongInputPerMillion`, `LongOutputPerMillion`, `LongCacheReadPerMillion`, `LongCacheWritePerMillion`, `WebSearchUsd` (0.01 a web search) |
@@ -1866,8 +1917,8 @@ People can talk to Proton through OpenAI's GPT-Live (`gpt-live-1`). It is one as
 
 Category `ID_Indetails.api.Proton`: each tool call (name, status, duration, parameters with free text replaced by its
 length), refusals as warnings, failures as errors. One line per question gives its outcome, wall time,
-time to the first model reply, model and tool calls, time in tools, tokens and estimated cost. A rollover logs the
-conversation's question and token counts; a question the model declined logs its policy category. Question and
+time to the first model reply, model and tool calls, time in tools, tokens and estimated cost. A summary logs how long
+the chat was, how many questions it covers and how long it took; starting afresh logs the chat's length; a question the model declined logs its policy category. Question and
 answer text never go to the logs.
 
 ## Tests
@@ -1879,6 +1930,10 @@ answer text never go to the logs.
 - Offers (`ProtonOfferRulesTests`, `ProtonOffersTests`): when Proton may ask, that the note shows no figure and calls
   no model, that a yes, a no and no answer are each remembered, that nobody answers or sees another person's offer or
   is offered a business they can't see, the person's own switch and its card, the offer asked aloud, and the clean-up.
+- What a chat remembers: the rules (`ProtonContextRulesTests`), the recap (`ProtonRecapTests`), a summary taking the
+  older questions' place (`ProtonConversationTests`), and with a scripted model (`ProtonContextTests`,
+  `ProtonNoSummariesTests`) what is asked for and sent back, questions asked meanwhile, a summary that never comes, a
+  billed total that isn't the chat's size, the cost, and that nothing outlives a change of access or reaches another person
 - How far a question goes: the rules (`ProtonExecutionBudgetTests`, `ProtonPartialAnswerTests`), and with a scripted model
   (`ProtonBudgetTests`, `ProtonOutOfTimeTests`) growing past the ordinary limits, going in circles, failing lookups,
   empty replies, a model that fails or hangs, buttons, sums and their own limit, what the diagnostics keep and leave

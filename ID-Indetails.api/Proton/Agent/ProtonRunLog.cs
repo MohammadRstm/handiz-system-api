@@ -21,7 +21,7 @@ internal sealed record ProtonModelCall(string Stop, bool Tools, int Input, int C
 internal static class ProtonRunLog
 {
     /// <summary>What the usage row's own columns don't say.</summary>
-    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, string effort, bool rolledOver)
+    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, string effort, int summarisedQuestions, bool rolledOver)
     {
         var limits = budget.Limits;
         var calls = turn.ToolCalls;
@@ -59,8 +59,13 @@ internal static class ProtonRunLog
                 calls = calls.Select(c => new { tool = c.Tool, status = c.Status, ms = c.ElapsedMs }),
             },
             model_calls = turn.ModelCalls,
-            // the last call's whole prompt, as billed: the size of the conversation the next question carries on
-            context_tokens = turn.LastInputTokens,
+            // What the model held after its last call: not what was billed, which is every call's prompt added up (the
+            // row's token columns, cached ones apart). Null when the provider worked inside that call; the chat's own
+            // size is measured after the answer and added as "upkeep" (ProtonContextKeeper).
+            context_tokens = turn.ContextTokens,
+            provider_calls = turn.ProviderCalls,
+            web_searches = turn.WebSearches,
+            summarised_questions = summarisedQuestions,
             rolled_over = rolledOver,
             first_reply_ms = turn.FirstReplyMs,
             ms = turn.ElapsedMs,

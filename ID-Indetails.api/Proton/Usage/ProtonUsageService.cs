@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Constants;
@@ -123,6 +124,28 @@ public sealed class ProtonUsageService(
     public async Task RecordAsync(ProtonUsage turn, CancellationToken cancellationToken = default)
     {
         usage.Add(turn);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Adds what looking after the chat found and cost to the row of the question it followed: a summary is part of what
+    /// that question cost, and never a question of the person's own.
+    /// </summary>
+    public async Task AddUpkeepAsync(long usageId, ProtonTokens tokens, JsonObject upkeep, CancellationToken cancellationToken = default)
+    {
+        if (await usage.FindAsync(usageId, cancellationToken) is not { } row)
+        {
+            return;
+        }
+
+        row.InputTokens += tokens.Input;
+        row.OutputTokens += tokens.Output;
+        row.CacheReadTokens += tokens.CacheRead;
+        row.CacheWriteTokens += tokens.CacheWrite;
+        row.CostUsd += ProtonUsageRules.CostOf(tokens, Prices);
+        var diagnostics = JsonNode.Parse(row.Diagnostics ?? "{}")!.AsObject();
+        diagnostics["upkeep"] = upkeep;
+        row.Diagnostics = diagnostics.ToJsonString();
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 

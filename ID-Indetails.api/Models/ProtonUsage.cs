@@ -50,5 +50,12 @@ public class ProtonUsage
     /// <summary>JSON list of the tool calls: name, parameters with free text replaced by its length, status, duration.</summary>
     public string Tools { get; set; } = "[]";
 
+    /// <summary>
+    /// JSON: how the question ran, for finding out why one ended as it did. Which limits it met, each model call's
+    /// tokens and time, and each tool's name, status and time. Never the question, the answer, a tool's input or data,
+    /// or the model's reasoning. Null on rows that aren't an asked question, and on those from before it was kept.
+    /// </summary>
+    public string? Diagnostics { get; set; }
+
     public User User { get; set; } = null!;
 }

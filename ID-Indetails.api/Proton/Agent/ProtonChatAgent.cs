@@ -200,6 +200,7 @@ public sealed class ProtonChatAgent(
 
         var channel = tools.Context.Turn == ProtonTurnOrigin.Spoken ? ProtonChannel.Voice : ProtonChannel.Text;
         var record = turn.Record(question.UserId, conversation.Id, text, clock.UtcNow, usage.Prices, channel);
+        record.Diagnostics = ProtonRunLog.Diagnostics(turn, budget, record, options.Value.Effort, question.RolledOver);
         await usage.RecordAsync(record, CancellationToken.None);
         question.CostUsd = record.CostUsd;
         // what a question costs in time and money, to measure before Proton grows (no question or answer text)
@@ -208,7 +209,7 @@ public sealed class ProtonChatAgent(
             "{ToolCalls} tool calls taking {ToolMs} ms, {InputTokens} input and {OutputTokens} output tokens, about {CostUsd} USD.",
             record.Outcome, turn.ElapsedMs, turn.FirstReplyMs, record.RoundTrips, record.ToolCalls, turn.ToolCalls.Sum(t => t.ElapsedMs),
             record.InputTokens + record.CacheReadTokens + record.CacheWriteTokens, record.OutputTokens, record.CostUsd);
-        _log.LogInformation("Proton run {Run}", ProtonRunLog.Of(turn, budget, record, options.Value.Effort, question.RolledOver));
+        _log.LogInformation("Proton run {Run}", ProtonRunLog.Line(record));
         if (turn.Outcome == ProtonOutcome.Failed)
         {
             throw new ServiceUnavailableException(ErrorCodes.ProtonUnavailable, "Sorry, I couldn't answer that just now. Please try again.");
@@ -1059,9 +1060,9 @@ internal sealed class ProtonTurn(string model)
 
     private bool _toldLookupsAreOver;
 
-    public List<MessageParam> Messages { get; } = [];
     private bool _toldOnlySumsLeft;
 
+    public List<MessageParam> Messages { get; } = [];
 
     public List<ProtonToolResult> ToolCalls { get; } = [];
 
@@ -1157,7 +1158,6 @@ internal sealed class ProtonTurn(string model)
         }
     }
 
-    /// <summary>Tells the model its last reply was empty and, when something was found, that it can only write now.</summary>
     /// <summary>Tells the model, once, that it can read nothing more but may still work figures out.</summary>
     public void TellOnlySumsLeft()
     {
@@ -1168,6 +1168,7 @@ internal sealed class ProtonTurn(string model)
         }
     }
 
+    /// <summary>Tells the model its last reply was empty and, when something was found, that it can only write now.</summary>
     public void TellNothingWritten(bool found)
     {
         _toldLookupsAreOver |= found;

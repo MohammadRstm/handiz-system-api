@@ -57,6 +57,9 @@ and open a normal PR in ID-Indetails-api.
 - So are the tools shown by name and the answers typed out (23 Dec 2026): `ProtonToolNames.cs` and the status event's `tool`
   here, `useTyping.ts` in the client.
 - And a question that grows into an investigation, with no empty answers and the run log (24 Dec 2026):
-  [proton.md](proton.md#how-far-a-question-goes), `ProtonExecutionBudget.cs`, `Proton:Investigation`.
+  [proton.md](proton.md#how-far-a-question-goes), `ProtonExecutionBudget.cs`, `Proton:Investigation`. With it go the sums'
+  own limit (`IProtonTool.Computes`) and the `ProtonUsageDiagnostics` migration, which adds one nullable column. Nothing in
+  it depends on demo mode: taking it to ID is a merge of these commits, and the migration follows ID's latest
+  (`SocialPrompts`), so check that ID hasn't added another since.
 - BAD's public website is its own repository, `bad-website`, published to the demo server by its own Publish workflow
   from commit `1929e6b` (the version that reads this API's public website endpoints).

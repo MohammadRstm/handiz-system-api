@@ -26,6 +26,7 @@ public class ProtonUsageConfiguration : IEntityTypeConfiguration<ProtonUsage>
         builder.Property(x => x.Question).IsRequired().IsLongText();
         builder.Property(x => x.Answer).IsLongText();
         builder.Property(x => x.Tools).IsRequired().IsJson();
+        builder.Property(x => x.Diagnostics).IsJson();
 
         // The month's spend (budget) and one person's questions this month (allowance).
         builder.HasIndex(x => x.OccurredAt);

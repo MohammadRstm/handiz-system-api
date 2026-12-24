@@ -327,6 +327,8 @@ The `ProtonFollowUps` migration (15 Dec 2026) adds `proton_commitments` and `pro
 
 The `MeetingNotesLogPhotosTranscripts` migration (15 Dec 2026) adds what Proton needs to know the work ([proton.md](proton.md#knowing-the-work-15-december-2026)): `project_meetings.notes` (nullable `longtext`), `notes_updated_at` (nullable `datetime(3)`) and `notes_updated_by_id` (a foreign key to `users`, RESTRICT, indexed); `site_logs.voice_transcript` (nullable `longtext`) and `voice_transcribed_at` (nullable `datetime(3)`); `company_settings.voice_transcripts` (`tinyint(1)`, default `false`); and the table `site_log_photos` (`site_log_id`, `file_id`, `position`), keyed by the log and the file, which goes with its log (CASCADE) and keeps its file (RESTRICT), indexed on `file_id` for the file cleanup. No existing row changes. The model now has 159 tables.
 
+The `ProtonUsageDiagnostics` migration (24 Dec 2026) adds `proton_usage.diagnostics` (nullable `json`): how a question ran, for finding out why one ended as it did ([proton.md](proton.md#how-far-a-question-goes)). Tool names, counts, times and limits, never words or data. Rows from before it, voice sessions and suggestions have none, no existing row changes, and `Down` drops the column. MySQL 8.4 adds it without rebuilding the table, and an API from before it runs on either side of it.
+
 `company_settings`, `domain_settings` and `billing_settings` are not seeded. They need the real company name, invoice prefixes and bank details.
 
 ## Who connects

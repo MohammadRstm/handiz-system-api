@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using ID_Indetails.api.Business.Proton;
+using ID_Indetails.api.Data;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Models;
 using ID_Indetails.api.Proton.Tools;
@@ -12,24 +14,20 @@ namespace ID_Indetails.api.Proton.Agent;
 internal sealed record ProtonModelCall(string Stop, bool Tools, int Input, int CacheRead, int CacheWrite, int Output, int? Thinking, int Ms);
 
 /// <summary>
-/// One line in the server's log for each question: how it ran, which limits it met and why it ended. Names of tools,
-/// counts, times and money only: never the question, the answer, a tool's input or data, or the model's reasoning. The
-/// usage row's id ties it to the ledger for whoever may read that.
+/// How a question ran, which limits it met and why it ended: kept with its usage row (<see cref="ProtonUsage.Diagnostics"/>)
+/// and written as one line in the server's log. Names of tools, counts, times and money only: never the question, the
+/// answer, a tool's input or data, or the model's reasoning.
 /// </summary>
 internal static class ProtonRunLog
 {
-    public static string Of(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, string effort, bool rolledOver)
+    /// <summary>What the usage row's own columns don't say.</summary>
+    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, string effort, bool rolledOver)
     {
         var limits = budget.Limits;
         var calls = turn.ToolCalls;
         return ProtonJson.Serialize(new
         {
-            usage_id = record.Id,
-            conversation_id = record.ConversationId,
-            channel = record.Channel,
-            model = record.Model,
             effort,
-            outcome = record.Outcome,
             // why the lookups ended before the model chose to answer; left out when it chose to
             ended_by = turn.Ended,
             recovery = turn.Recovery is { } asked ? new { after = asked, answered = !turn.WrittenByApp && record.Outcome != ProtonOutcome.Failed } : null,
@@ -40,10 +38,10 @@ internal static class ProtonRunLog
                 escalation = budget.Escalation is { } grew
                     ? new { reason = grew.Reason, after_lookups = grew.Lookups, at_model_call = grew.ModelCall, at_ms = (int)grew.At.TotalMilliseconds }
                     : null,
-                calculations = budget.Calculations,
-                calculations_limit = budget.MaxCalculations,
                 lookups = budget.Lookups,
                 lookups_limit = limits.ToolCalls,
+                calculations = budget.Calculations,
+                calculations_limit = budget.MaxCalculations,
                 model_calls = turn.ModelCalls.Count,
                 model_calls_limit = limits.ModelCalls,
                 heavy_limit = limits.HeavyToolCalls,
@@ -64,10 +62,32 @@ internal static class ProtonRunLog
             // the last call's whole prompt, as billed: the size of the conversation the next question carries on
             context_tokens = turn.LastInputTokens,
             rolled_over = rolledOver,
-            tokens = new { input = record.InputTokens, cache_read = record.CacheReadTokens, cache_write = record.CacheWriteTokens, output = record.OutputTokens },
-            cost_usd = record.CostUsd,
             first_reply_ms = turn.FirstReplyMs,
             ms = turn.ElapsedMs,
         });
+    }
+
+    /// <summary>The saved row's line for the log: its diagnostics with the ids, tokens and cost the row holds beside them.</summary>
+    public static string Line(ProtonUsage record)
+    {
+        var line = new JsonObject
+        {
+            ["usage_id"] = record.Id,
+            ["conversation_id"] = record.ConversationId,
+            ["channel"] = SnakeCaseEnum.ToDb(record.Channel),
+            ["model"] = record.Model,
+            ["outcome"] = SnakeCaseEnum.ToDb(record.Outcome),
+            ["tokens"] = new JsonObject
+            {
+                ["input"] = record.InputTokens, ["cache_read"] = record.CacheReadTokens, ["cache_write"] = record.CacheWriteTokens, ["output"] = record.OutputTokens,
+            },
+            ["cost_usd"] = record.CostUsd,
+        };
+        foreach (var (name, value) in JsonNode.Parse(record.Diagnostics!)!.AsObject())
+        {
+            line[name] = value?.DeepClone();
+        }
+
+        return line.ToJsonString();
     }
 }

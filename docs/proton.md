@@ -852,12 +852,22 @@ never a tool that prepares or saves a change (`IProtonTool.Saves`), and a stream
   is kept and said to be unfinished. What was read stays in the chat, so "carry on" picks up from it.
 - `limited` on the reply (and the `limited` outcome) means a limit, a failure or the app ended the question.
 
-**The run log.** Each question writes one line, `Proton run {…}` (JSON, `ProtonRunLog`), to the server's log: the
-budget, when and why it grew, every model call (stop reason, tokens, reasoning tokens, time), every tool (status, time;
+**How a question ran** is kept with its row, in `proton_usage.diagnostics` (JSON, `ProtonRunLog`), and written as one
+line, `Proton run {…}`, to the server's log with the row's id, tokens and cost beside it. It holds the budget (lookups
+and sums used, and their limits), when and why it grew, every model call (stop reason, tokens, reasoning tokens, time), every tool (status, time;
 completed, rejected, failed, repeated), the conversation's size, whether it rolled over, why its lookups ended, whether
-the answer was asked for again and who wrote it, the effort, time and cost. It never holds the question, the answer, a
-tool's input or data, or the model's reasoning. `usage_id` ties it to `proton_usage`. It lasts as long as the
-container's log.
+the answer was asked for again and who wrote it, the effort and the time. It never holds the question, the answer, a
+tool's input or data, or the model's reasoning: names of tools, counts, times and money only. So deleting a chat leaves
+it, as it leaves the cost. No endpoint returns it; it is read from the database. For example, what ended questions
+early this month:
+
+```sql
+SELECT diagnostics->>'$.ended_by' AS ended_by, diagnostics->>'$.budget.stage' AS stage, COUNT(*) AS questions,
+       ROUND(AVG(diagnostics->'$.budget.lookups'), 1) AS lookups, ROUND(AVG(cost_usd), 4) AS usd
+FROM proton_usage
+WHERE diagnostics IS NOT NULL AND occurred_at >= '2026-12-01'
+GROUP BY ended_by, stage ORDER BY questions DESC;
+```
 
 ## Conversations and follow-ups
 
@@ -1694,7 +1704,7 @@ person's name or an amount, and `NoSearch` cases check that a question about how
 - Every question is one row in `proton_usage`: who, when, conversation, model, prompt version, outcome
   (`answered`, `refused`, `limited`, `failed`), model and tool call counts, tokens, the **estimated** cost, the question,
   the answer (up to 8,000 characters) and the tool calls (name, status, duration, and parameters with free text
-  replaced by its length — never their results).
+  replaced by its length — never their results), and [how it ran](#how-far-a-question-goes) (`diagnostics`).
   Failed questions are recorded too, with the tokens they used.
 - **Monthly company budget** (USD): `Proton:MonthlyBudgetUsd` plus that month's top-ups (`proton_budget_top_ups`,
   added by super admins, never edited). Once the month's estimated cost reaches it, nobody can ask until a top-up.
@@ -1779,6 +1789,7 @@ one question per campaign, in the background, as the person who started the run:
 | `Effort` | `medium` | `low` … `max`. Medium since the money fixes: answers must keep agreed and received figures apart |
 | `MaxOutputTokens` | 8000 | per model call |
 | `MaxRoundTrips`, `MaxToolCallsPerQuestion` | 8, 12 | an ordinary question's model calls and lookups ([How far a question goes](#how-far-a-question-goes)) |
+| `MaxCalculationsPerQuestion` | 30 | sums (`calculate`, `add_up`) one question may have worked out, 1–200; they use no lookups |
 | `Investigation` | on; 24, 12, 8, 4, 240 | `Enabled` (off: every question keeps the ordinary limits), `MaxToolCalls` (1–60), `MaxRoundTrips` (1–30), `MaxHeavyToolCalls` (1–20), `MaxFileReads` (1–10), `TimeoutSeconds` (10–600, streamed answers only). Never less than the ordinary limits |
 | `AnswerReserveSeconds`, `ModelSilenceSeconds` | 30, 60 | the time kept for writing the answer, and how long a streamed model call may write nothing |
 | `ModelTimeoutSeconds`, `ToolTimeoutSeconds`, `QuestionTimeoutSeconds` | 40, 20, 55 | the question stays under nginx's 60-second read timeout |
@@ -1789,7 +1800,6 @@ one question per campaign, in the background, as the person who started the run:
 | `HiddenDomains` | none | domain codes of the businesses the app doesn't show ([Navigation](#navigation-stage-4)); `execution` on the demo |
 | `MaxHeavyToolCallsPerQuestion` | 4 | analyses that load every project's money, in an ordinary question |
 | `MemoryFile:Enabled`, `MemoryFile:RootPath` | `true`, empty | the [memory file](#the-memory-file-14-december-2026) Proton keeps for people with `proton_memory:use`; an empty path is a `proton-memory` folder inside `FileStorage:RootPath` |
-| `MaxCalculationsPerQuestion` | 30 | sums (`calculate`, `add_up`) one question may have worked out, 1–200; they use no lookups |
 | `MaxConversationInputTokens` | 80000 | a conversation past it rolls over |
 | `Insights` | 30%, 10 h, 1,000 USD, 1.5×, 0.5×, 4 periods, 14 days; 24 working days, 12 months, 6 months, 1.5×, 1,000 USD, 25%, 3 purchases, 0 days | `NotablePct`, `NotableHours`, `NotableUsd`, `UnusualHigh`, `UnusualLow`, `BaselinePeriods`, `TargetSoonDays`; and Financial Intelligence's thresholds, behind `detect_project_financial_risks` and `analyze_expense_trends` ([finance.md](finance.md#thresholds), "Thresholds"): `RunwayWorkingDays` (24), `SettlementMonths` (12), `ExpenseBaselineMonths` (6), `ExpenseHighRatio` (1.5), `ExpenseHighUsd` (1,000), `UnitCostJumpPct` (25), `UnitCostPurchases` (3), `DuplicateDays` (0: the same day) |
 | `Actions` | Core on, the rest off; 3 cards, 30 an hour | `Enabled`, one switch per family (`Lifecycle`, `Deletes`, `Access`, `CompanyRules`, `PayRules`, `Money`, `Messaging`, `Website`, `Social`), `MaxPendingActions`, `MaxConfirmedActionsPerHour`, `MaxMessagesPerDay` (20), `MaxExternalSendsPerDay` (20: emails outside the company, counted together). In production each family is `PROTON_ACTIONS_<FAMILY>` in the server's `.env` |
@@ -1871,7 +1881,8 @@ answer text never go to the logs.
   is offered a business they can't see, the person's own switch and its card, the offer asked aloud, and the clean-up.
 - How far a question goes: the rules (`ProtonExecutionBudgetTests`, `ProtonPartialAnswerTests`), and with a scripted model
   (`ProtonBudgetTests`, `ProtonOutOfTimeTests`) growing past the ordinary limits, going in circles, failing lookups,
-  empty replies, a model that fails or hangs, buttons, what the run log leaves out, and that growing opens nothing new
+  empty replies, a model that fails or hangs, buttons, sums and their own limit, what the diagnostics keep and leave
+  out, and that growing opens nothing new
   and a change still waits for a yes.
 - Integration (`ProtonTests`, `ProtonLimitTests`, `ProtonSwitchedOffTests`, `ProtonActionTests`): the real API with a scripted stand-in
   for the Anthropic API (`FakeAnthropic`) — who may ask, which tools each user is offered, cross-domain and company

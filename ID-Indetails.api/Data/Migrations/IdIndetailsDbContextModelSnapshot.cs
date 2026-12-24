@@ -7348,6 +7348,11 @@ namespace ID_Indetails.api.Data.Migrations
                         .HasColumnType("decimal(12,6)")
                         .HasColumnName("cost_usd");
 
+                    b.Property<string>("Diagnostics")
+                        .HasMaxLength(255)
+                        .HasColumnType("json")
+                        .HasColumnName("diagnostics");
+
                     b.Property<int>("InputTokens")
                         .HasColumnType("int")
                         .HasColumnName("input_tokens");

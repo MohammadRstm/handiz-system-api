@@ -26,6 +26,28 @@ internal static class ProtonEcho
         return text;
     }
 
+    /// <summary>
+    /// The model called one of the provider's own tools together with one of ours: the provider runs its part in the next
+    /// call, and until then only the results of ours may follow.
+    /// </summary>
+    public static bool HasServerToolWaiting(Message response)
+    {
+        var waiting = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var block in response.Content)
+        {
+            if (block.TryPickServerToolUse(out var call))
+            {
+                waiting.Add(call.ID);
+            }
+            else if (block.Json.TryGetProperty("tool_use_id", out var answered) && answered.GetString() is { } id)
+            {
+                waiting.Remove(id);
+            }
+        }
+
+        return waiting.Count > 0;
+    }
+
     public static (List<ContentBlockParam> Assistant, List<ToolUseBlock> ToolUses) Of(Message response)
     {
         var assistant = new List<ContentBlockParam>();

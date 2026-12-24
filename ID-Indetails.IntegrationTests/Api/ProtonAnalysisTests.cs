@@ -337,19 +337,24 @@ public class ProtonAnalysisTests(ProtonApiFactory api) : IClassFixture<ProtonApi
             FakeAnthropic.ToolUse("get_attention", new { domain = "design" }),
             FakeAnthropic.ToolUse("get_company_summary", new { }),
             FakeAnthropic.ToolUse("compare_money", new { domain = "design" }),
+            // the fifth grows the question into an investigation, which gets eight
             FakeAnthropic.ToolUse("get_attention", new { domain = "execution" }),
+            FakeAnthropic.ToolUse("compare_money", new { domain = "execution" }),
+            FakeAnthropic.ToolUse("compare_money", new { domain = "design", period = "last_month" }),
+            FakeAnthropic.ToolUse("compare_money", new { domain = "execution", period = "last_month" }),
+            FakeAnthropic.ToolUse("compare_money", new { domain = "design", period = "this_year" }),
             FakeAnthropic.Text("That's what I could check."));
 
         await OkAsync(AskAsync(superAdmin, "Look at everything"));
 
-        for (var request = 1; request <= 4; request++)
+        for (var request = 1; request <= 8; request++)
         {
             Result(request)["status"]!.GetValue<string>().ShouldBe("ok");
         }
 
-        var fifth = Result(5);
-        fifth["status"]!.GetValue<string>().ShouldBe("refused");
-        fifth["message"]!.GetValue<string>().ShouldContain("4 larger analyses");
+        var ninth = Result(9);
+        ninth["status"]!.GetValue<string>().ShouldBe("refused");
+        ninth["message"]!.GetValue<string>().ShouldContain("8 larger analyses");
     }
 
     [Fact]

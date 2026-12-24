@@ -52,6 +52,8 @@ public sealed class KeepFollowUpTool : ProtonTool<KeepFollowUpInput>
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.FollowUps));
 
+    public override bool Saves => true;
+
     protected override Task<ProtonToolOutput> RunAsync(KeepFollowUpInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var due = ProtonFollowUpTools.Due(input.Due);
@@ -89,6 +91,8 @@ public sealed class ChangeFollowUpTool : ProtonTool<ChangeFollowUpInput>
         "take its time away, or reword it. Give its id and only what changes. Then tell them the new time in a few words.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.FollowUps));
+
+    public override bool Saves => true;
 
     protected override Task<ProtonToolOutput> RunAsync(ChangeFollowUpInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -134,6 +138,8 @@ public sealed class CloseFollowUpTool : ProtonTool<CloseFollowUpInput>
         "first. Never close one about something else, and ask when it isn't clear which. Then confirm in a few words, naming it.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.FollowUps));
+
+    public override bool Saves => true;
 
     protected override Task<ProtonToolOutput> RunAsync(CloseFollowUpInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => Task.FromResult(new ProtonToolOutput(new { }, [])
@@ -200,6 +206,8 @@ public sealed class CancelScheduledChangeTool : ProtonTool<CancelScheduledChange
         "simply won't run. To move it to another time, cancel it and propose the change again with the new run_at.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.FollowUps));
+
+    public override bool Saves => true;
 
     protected override Task<ProtonToolOutput> RunAsync(CancelScheduledChangeInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => Task.FromResult(new ProtonToolOutput(new { }, []) { FollowUp = new CancelScheduledChange(input.ActionId) });

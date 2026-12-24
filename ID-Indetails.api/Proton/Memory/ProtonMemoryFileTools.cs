@@ -39,6 +39,8 @@ public sealed class SaveToMemoryTool(ProtonMemoryFileService memory) : ProtonToo
     // the file's own permission: the tool is offered only to the people Proton keeps a file for
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.MemoryFile));
 
+    public override bool Saves => true;
+
     protected override async Task<ProtonToolOutput> RunAsync(SaveToMemoryInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         ProtonMemoryFileTools.RequireUse(memory, context);
@@ -89,6 +91,8 @@ public sealed class ForgetFromMemoryTool(ProtonMemoryFileService memory) : Proto
         "they ask you to forget all of it. Then tell them in a few words what you removed.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.MemoryFile));
+
+    public override bool Saves => true;
 
     protected override async Task<ProtonToolOutput> RunAsync(ForgetFromMemoryInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

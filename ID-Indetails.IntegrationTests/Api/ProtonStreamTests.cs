@@ -170,10 +170,11 @@ public class ProtonStreamTests(ProtonApiFactory api) : IClassFixture<ProtonApiFa
     public async Task A_failure_after_the_answer_started_is_an_error_event_in_the_uniform_contract()
     {
         var superAdmin = await SuperAdminAsync();
-        api.Anthropic.Reply(FakeAnthropic.ToolUse("list_projects", new { }));
+        // nothing was found before it failed, so there is nothing to answer from (ProtonBudgetTests has the other case)
+        api.Anthropic.Reply(FakeAnthropic.ToolUse("get_project", new { project_id = 999_999_999 }));
         api.Anthropic.Fail(HttpStatusCode.InternalServerError);
 
-        using var response = await StreamAsync(superAdmin, new { text = "Which projects are active?" });
+        using var response = await StreamAsync(superAdmin, new { text = "How is that project?" });
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var events = Parse(await response.Content.ReadAsStringAsync()).ToList();

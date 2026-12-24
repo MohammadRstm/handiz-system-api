@@ -27,6 +27,9 @@ public interface IProtonTool
     /// <summary>Its own time limit, for a tool that reads a file; null for the usual one (ToolTimeoutSeconds).</summary>
     int? TimeoutSeconds => null;
 
+    /// <summary>It keeps something for the user as it runs (a memory, a follow-up), so it is never cut short to leave time for the answer.</summary>
+    bool Saves => false;
+
     JsonObject InputSchema { get; }
 
     Task<ProtonToolOutput> RunAsync(JsonElement input, ProtonToolContext context, CancellationToken cancellationToken);
@@ -46,6 +49,8 @@ public abstract class ProtonTool<TInput> : IProtonTool where TInput : class
     public virtual bool Heavy => false;
 
     public virtual int? TimeoutSeconds => null;
+
+    public virtual bool Saves => false;
 
     public virtual JsonObject InputSchema => ProtonJson.SchemaOf(typeof(TInput));
 

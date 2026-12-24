@@ -157,15 +157,16 @@ public sealed class ProtonToolbox(
             result = Fail(name, input, ProtonToolStatus.Refused,
                 "This kind of change isn't switched on for Proton yet: the user does it in the app. Offer to open the place for them.", watch);
         }
-        else if (tool.Heavy && session.HeavyCalls >= options.Value.MaxHeavyToolCallsPerQuestion)
+        else if (tool.Heavy && session.HeavyCalls >= (session.MaxHeavyCalls ?? options.Value.MaxHeavyToolCallsPerQuestion))
         {
             result = Fail(name, input, ProtonToolStatus.Refused,
-                $"This question has had its {options.Value.MaxHeavyToolCallsPerQuestion} larger analyses. Answer with what you have, and say what you couldn't check.", watch);
+                $"This question has had its {session.MaxHeavyCalls ?? options.Value.MaxHeavyToolCallsPerQuestion} larger analyses. Answer with what you have, and say what you couldn't check.", watch);
         }
         else
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(tool.TimeoutSeconds ?? options.Value.ToolTimeoutSeconds));
+            var allowed = TimeSpan.FromSeconds(tool.TimeoutSeconds ?? options.Value.ToolTimeoutSeconds);
+            timeout.CancelAfter(session.MaxToolTime is { } left && left < allowed && !tool.Saves && tool is not IProtonActionTool ? left : allowed);
             if (tool.Heavy)
             {
                 session.HeavyCalls++;
@@ -771,6 +772,14 @@ public sealed class ProtonToolSession(
 
     /// <summary>Heavy tool calls so far: a session serves one question.</summary>
     internal int HeavyCalls { get; set; }
+
+    /// <summary>The larger analyses the question may have at its present stage; null for the usual limit.</summary>
+    internal int? MaxHeavyCalls { get; set; }
+
+    /// <summary>What is left of the question's time for lookups: a lookup gets no longer, a tool that prepares or saves a change keeps its own limit.</summary>
+    internal TimeSpan? MaxToolTime { get; set; }
+
+    internal bool IsHeavy(string name) => tools.Any(t => t.Name == name && t.Heavy);
 
     public Task<ProtonToolResult> RunAsync(string name, JsonElement input, CancellationToken cancellationToken)
         => toolbox.RunAsync(this, name, input, cancellationToken);

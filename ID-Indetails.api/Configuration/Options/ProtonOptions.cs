@@ -70,9 +70,6 @@ public sealed class ProtonOptions
     [Range(10, 600)]
     public int StreamQuestionTimeoutSeconds { get; init; } = 120;
 
-    [Range(1, 100)]
-    public int MaxQuestionsPerConversation { get; init; } = 20;
-
     /// <summary>How long a proposed action can be confirmed: enough to read the card, short enough that it doesn't apply to a project that has moved on.</summary>
     [Range(1, 60)]
     public int ActionMinutes { get; init; } = 10;
@@ -106,12 +103,8 @@ public sealed class ProtonOptions
     [Range(1, 20)]
     public int MaxHeavyToolCallsPerQuestion { get; init; } = 4;
 
-    /// <summary>
-    /// A conversation whose last request sent more input tokens than this (cached or not) rolls over to a recap:
-    /// every question re-sends the earlier ones with their tool results, so long analytical threads get expensive.
-    /// </summary>
-    [Range(10_000, 1_000_000)]
-    public int MaxConversationInputTokens { get; init; } = 80_000;
+    /// <summary>How long a chat may grow before its older questions are summarised.</summary>
+    public ProtonContextOptions Context { get; init; } = new();
 
     public ProtonPrices Prices { get; init; } = new();
 
@@ -175,6 +168,23 @@ public sealed class ProtonInvestigationOptions
     /// <summary>The whole question, on the streaming endpoint only: a plain reply still has to come before nginx's 60 seconds.</summary>
     [Range(10, 600)]
     public int TimeoutSeconds { get; init; } = 240;
+}
+
+/// <summary>
+/// What a chat keeps word for word (docs/proton.md, "What a chat remembers"). Every question sends the chat again with
+/// everything its tools returned, so a long one is summarised by the model, all but its latest questions.
+/// </summary>
+public sealed class ProtonContextOptions
+{
+    /// <summary>
+    /// The chat's own tokens, past which its older questions are summarised. Proton's instructions and tools aren't part
+    /// of it: they come with every question whatever the chat.
+    /// </summary>
+    [Range(5_000, 500_000)]
+    public int MaxChatTokens { get; init; } = 25_000;
+
+    /// <summary>Off, a chat past the limit starts afresh from a recap of its questions and answers instead.</summary>
+    public bool Summaries { get; init; } = true;
 }
 
 /// <summary>

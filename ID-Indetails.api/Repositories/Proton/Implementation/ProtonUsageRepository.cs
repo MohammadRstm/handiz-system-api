@@ -13,6 +13,9 @@ public sealed class ProtonUsageRepository(IdIndetailsDbContext db) : IProtonUsag
 
     public void Add(ProtonBudgetTopUp topUp) => db.ProtonBudgetTopUps.Add(topUp);
 
+    public Task<ProtonUsage?> FindAsync(long id, CancellationToken cancellationToken = default)
+        => db.ProtonUsage.FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
+
     public async Task<decimal> SpentAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
         => await db.ProtonUsage
             .Where(u => u.OccurredAt >= fromUtc && u.OccurredAt < toUtc)

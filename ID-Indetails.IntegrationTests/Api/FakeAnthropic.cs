@@ -9,20 +9,60 @@ namespace ID_Indetails.IntegrationTests.Api;
 /// <summary>
 /// Stands in for the Anthropic Messages API: answers each call with the next scripted response and keeps every request
 /// body, so tests can check what Proton sent (tools offered, tool results) without calling a paid service. A request
-/// with <c>"stream": true</c> gets the same response as Server-Sent Events, the way the real API streams it.
+/// with <c>"stream": true</c> gets the same response as Server-Sent Events, the way the real API streams it. The calls
+/// that look after a chat between questions (counting its tokens, summarising it) are kept and answered apart, so they
+/// never take a scripted answer.
 /// </summary>
 public sealed class FakeAnthropic : HttpMessageHandler
 {
     private readonly ConcurrentQueue<(HttpStatusCode Status, string Body, TaskCompletionSource? Gate, int Sent)> _responses = new();
 
+    private readonly ConcurrentQueue<(HttpStatusCode Status, string Body, TaskCompletionSource? Gate)> _summaries = new();
+
     public List<JsonNode> Requests { get; } = [];
+
+    /// <summary>The provider features each of <see cref="Requests"/> asked for in its header; null when none.</summary>
+    public List<string?> Features { get; } = [];
+
+    /// <summary>Requests to summarise a chat, with the features each asked for.</summary>
+    public ConcurrentQueue<(JsonNode Body, string? Features)> SummaryRequests { get; } = new();
+
+    /// <summary>What Proton's instructions and tools count as, on their own.</summary>
+    public const int OwnTokens = 1_000;
+
+    /// <summary>What a whole chat counts as when it is counted, instructions and tools included.</summary>
+    public int CountedTokens { get; set; } = OwnTokens;
+
+    /// <summary>A summary the model writes when asked for one. With a gate, it takes until that opens.</summary>
+    public void Summarise(string words, TaskCompletionSource? gate = null) => _summaries.Enqueue((HttpStatusCode.OK, JsonSerializer.Serialize(new
+    {
+        id = "msg_summary",
+        type = "message",
+        role = "assistant",
+        model = "claude-haiku-5-5",
+        content = new[] { new { type = "compaction", content = words, encrypted_content = "signed:" + words } },
+        stop_reason = "compaction",
+        stop_sequence = (string?)null,
+        usage = new
+        {
+            input_tokens = 0,
+            output_tokens = 0,
+            cache_creation_input_tokens = 0,
+            cache_read_input_tokens = 0,
+            iterations = new[] { new { type = "compaction", input_tokens = 2_000, output_tokens = 500, cache_creation_input_tokens = 0, cache_read_input_tokens = 30_000 } },
+        },
+    }), gate));
 
     public void Reset()
     {
         _responses.Clear();
+        _summaries.Clear();
+        SummaryRequests.Clear();
+        CountedTokens = OwnTokens;
         lock (Requests)
         {
             Requests.Clear();
+            Features.Clear();
         }
     }
 
@@ -85,6 +125,9 @@ public sealed class FakeAnthropic : HttpMessageHandler
     /// <summary>A response made of several blocks, in order (for example the server's own tool search before a tool call).</summary>
     public static string Blocks(string stopReason, params object[] blocks) => Message(stopReason, blocks);
 
+    /// <summary>A finished answer whose call was billed for this many input tokens, however long its chat is.</summary>
+    public static string BilledAt(int inputTokens, params object[] blocks) => Message("end_turn", blocks, inputTokens);
+
     /// <summary>A tool call the output limit cut off: streamed, its input arrives as <paramref name="partialJson"/> only.</summary>
     public static object CutToolUse(string name, string partialJson, string id = "toolu_cut")
         => new { type = "tool_use", id, name, input = new { }, partial_json = partialJson };
@@ -106,9 +149,35 @@ public sealed class FakeAnthropic : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+        var asked = JsonNode.Parse(body)!;
+        var features = request.Headers.TryGetValues("anthropic-beta", out var values) ? string.Join(",", values) : null;
+        if (request.RequestUri!.AbsolutePath.EndsWith("/count_tokens", StringComparison.Ordinal))
+        {
+            // Proton's own part is counted with a chat of one full stop
+            var own = asked["messages"]!.AsArray() is [{ } only] && only["content"]!.ToJsonString() == "\".\"";
+            return Json(HttpStatusCode.OK, $$"""{"input_tokens":{{(own ? OwnTokens : CountedTokens)}}}""");
+        }
+
+        if (asked["compaction"] is not null)
+        {
+            SummaryRequests.Enqueue((asked, features));
+            if (!_summaries.TryDequeue(out var summary))
+            {
+                return Json((HttpStatusCode)529, """{"type":"error","error":{"type":"overloaded_error","message":"compaction_unavailable"}}""");
+            }
+
+            if (summary.Gate is not null)
+            {
+                await summary.Gate.Task.WaitAsync(cancellationToken);
+            }
+
+            return Json(summary.Status, summary.Body);
+        }
+
         lock (Requests)
         {
-            Requests.Add(JsonNode.Parse(body)!);
+            Requests.Add(asked);
+            Features.Add(features);
         }
 
         var (status, response, gate, sent) = _responses.TryDequeue(out var next)
@@ -139,6 +208,9 @@ public sealed class FakeAnthropic : HttpMessageHandler
                 : new StringContent(response, Encoding.UTF8, "application/json"),
         };
     }
+
+    private static HttpResponseMessage Json(HttpStatusCode status, string body)
+        => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     /// <summary>A whole message as the stream of events the API sends for it: text and tool input arrive in pieces.</summary>
     private static string Sse(string messageJson)

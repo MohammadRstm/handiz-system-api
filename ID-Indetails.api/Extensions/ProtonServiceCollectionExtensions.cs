@@ -39,6 +39,7 @@ public static class ProtonServiceCollectionExtensions
             .Validate(o => o.Investigation is { MaxToolCalls: >= 1 and <= 60, MaxRoundTrips: >= 1 and <= 30, MaxHeavyToolCalls: >= 1 and <= 20,
                     MaxFileReads: >= 1 and <= 10, TimeoutSeconds: >= 10 and <= 600 },
                 "Proton:Investigation limits are out of range.")
+            .Validate(o => o.Context.MaxChatTokens is >= 5_000 and <= 500_000, "Proton:Context:MaxChatTokens must be between 5,000 and 500,000.")
             .Validate(o => o.HiddenDomains.All(DomainCodes.All.Contains), "Proton:HiddenDomains must hold domain codes.")
             .ValidateOnStart();
 
@@ -55,6 +56,7 @@ public static class ProtonServiceCollectionExtensions
             };
         });
 
+        services.AddSingleton<ProtonContextKeeper>();
         services.AddScoped<IProtonUsageRepository, ProtonUsageRepository>();
         services.AddScoped<IProtonActionRepository, ProtonActionRepository>();
         services.AddScoped<IProtonMemoryRepository, ProtonMemoryRepository>();

@@ -1,12 +1,33 @@
+using System.Text.Json;
 using Anthropic.Models.Messages;
 using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Proton.Tools;
 
 namespace ID_Indetails.api.Proton.Conversation;
 
+/// <summary>The model's own summary of a chat's older questions, as one signed block from the provider that stands in their place.</summary>
+/// <param name="Block">Sent back exactly as it came, first in the chat. Never shown to anyone: it can hold any figure the chat did.</param>
+/// <param name="Questions">How many questions it covers, counted from the oldest message the chat held when it was asked for.</param>
+/// <param name="At">When it was written (UTC).</param>
+public sealed record ProtonSummary(ContentBlockParam Block, int Questions, DateTime At);
+
+/// <summary>What looking after a chat between questions came to.</summary>
+/// <param name="ChatTokens">The chat's own size, without Proton's instructions and tools.</param>
+/// <param name="Summary">Set when the chat had grown past its limit and its older part was summarised.</param>
+public sealed record ProtonUpkeep(int ChatTokens, ProtonSummary? Summary);
+
+/// <summary>A chat as it stood at one moment, to work on while it may go on.</summary>
+/// <param name="Lengths">How long each question's messages are, oldest first (<see cref="ProtonContextRules.QuestionsToKeep"/>).</param>
+public sealed record ProtonChatSnapshot(IReadOnlyList<MessageParam> Messages, IReadOnlyList<int> Starts, IReadOnlyList<int> Lengths)
+{
+    /// <summary>The messages of the oldest <paramref name="questions"/>, with the summary before them if there is one.</summary>
+    public IReadOnlyList<MessageParam> UpTo(int questions) => questions < Starts.Count ? [.. Messages.Take(Starts[questions])] : Messages;
+}
+
 /// <summary>
 /// One chat with Proton, held in memory on the server for its owner only. The message list is exactly what was sent
-/// to the model, append-only, so the model's earlier reasoning stays valid when replayed.
+/// to the model and only grows, so the model's earlier reasoning stays valid when replayed; the one thing that shortens
+/// it is a summary of its older questions, which the provider signs and which keeps the later ones valid.
 /// </summary>
 public sealed class ProtonConversation(Guid id, long userId, string accessFingerprint)
 {
@@ -19,14 +40,89 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
     /// <summary>The user's role, permissions and domains when the chat began: a change ends the chat.</summary>
     public string AccessFingerprint => accessFingerprint;
 
-    public List<MessageParam> Messages { get; } = [];
+    private readonly List<MessageParam> _messages = [];
+
+    /// <summary>Where each question's messages begin and how long they are, oldest first. A chat is only ever cut between questions.</summary>
+    private readonly List<(int Start, int Length)> _questions = [];
+
+    /// <summary>What the model gets again with each question: the summary of the older ones, if there is one, and every message since.</summary>
+    public IReadOnlyList<MessageParam> Messages => _messages;
+
+    /// <summary>Adds an answered question: everything it sent and got back.</summary>
+    public void Add(IReadOnlyList<MessageParam> question)
+    {
+        _questions.Add((_messages.Count, question.Sum(m => LengthOf(m.RawData["content"]))));
+        _messages.AddRange(question);
+    }
+
+    /// <summary>
+    /// The chat's own size in tokens when it was last measured, without Proton's instructions and tools. Zero for a new
+    /// chat and for one just summarised, until its next answer.
+    /// </summary>
+    public int ChatTokens { get; private set; }
+
+    /// <summary>Stands for the chat's older questions; null while every question is still there word for word.</summary>
+    public ProtonSummary? Summary { get; private set; }
+
+    /// <summary>How many of its questions the summary stands for.</summary>
+    public int SummarisedQuestions { get; private set; }
+
+    /// <summary>
+    /// The measuring, and when it is due the summarising, that goes on in the background after an answer. Read and
+    /// set only while a question holds the chat (<see cref="TryBegin"/>).
+    /// </summary>
+    public Task<ProtonUpkeep?>? Upkeep { get; set; }
+
+    public ProtonChatSnapshot Snapshot() => new([.. _messages], [.. _questions.Select(q => q.Start)], [.. _questions.Select(q => q.Length)]);
+
+    /// <summary>
+    /// Takes in what the background work came to, once it is done: the summary replaces the questions it covers, and
+    /// those asked since stay as they are, right after it. Nothing happens while it still runs.
+    /// </summary>
+    /// <returns>Whether a summary took the older questions' place.</returns>
+    public bool TakeUpkeep()
+    {
+        if (Upkeep is not { IsCompleted: true } done)
+        {
+            return false;
+        }
+
+        Upkeep = null;
+        if (!done.IsCompletedSuccessfully || done.Result is not { } upkeep)
+        {
+            return false;
+        }
+
+        ChatTokens = upkeep.ChatTokens;
+        if (upkeep.Summary is not { } summary)
+        {
+            return false;
+        }
+
+        var kept = _questions.Skip(summary.Questions).ToList();
+        var from = kept.Count > 0 ? kept[0].Start : _messages.Count;
+        _messages.RemoveRange(0, from);
+        _messages.Insert(0, new MessageParam { Role = Role.Assistant, Content = new List<ContentBlockParam> { summary.Block } });
+        _questions.Clear();
+        _questions.AddRange(kept.Select(q => (q.Start - from + 1, q.Length)));
+        Summary = summary;
+        SummarisedQuestions += summary.Questions;
+        ChatTokens = 0;
+        return true;
+    }
+
+    /// <summary>A long value counts up to here: a picture or a PDF is far longer as text than as tokens.</summary>
+    private const int LongestCounted = 20_000;
+
+    private static int LengthOf(JsonElement json) => json.ValueKind switch
+    {
+        JsonValueKind.Object => json.EnumerateObject().Sum(p => p.Name.Length + LengthOf(p.Value)),
+        JsonValueKind.Array => json.EnumerateArray().Sum(LengthOf),
+        JsonValueKind.String => Math.Min(json.GetString()!.Length, LongestCounted),
+        _ => 4,
+    };
 
     public ConversationFocus Focus { get; } = new();
-
-    public int Questions { get; set; }
-
-    /// <summary>Input tokens of the last model request (cached or not): the cost of carrying this conversation on.</summary>
-    public int LastInputTokens { get; set; }
 
     /// <summary>The records tools have returned in this conversation: the only ones Proton may offer as choices.</summary>
     public Dictionary<(ProtonRefType Type, long Id), ProtonRef> Known { get; } = [];
@@ -89,16 +185,21 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
         }
     }
 
-    private const int RecapExchanges = 3;
-    private const int RecapTextLength = 400;
+    /// <summary>Questions and answers a chat remembers as they were shown: more than a recap has room for.</summary>
+    public const int MaxExchanges = 40;
 
-    private readonly Queue<(string Question, string Answer)> _exchanges = new();
+    private const int VoiceExchanges = 3;
+    private const int VoiceTextLength = 400;
+
+    private readonly Queue<ProtonPastExchange> _exchanges = new();
+
+    private bool _startedAfresh;
 
     /// <summary>
-    /// What the app tells the model about the chat before a rollover, until a question after it is answered. Written
-    /// by the app from the last questions and answers; null when there was no rollover.
+    /// What was asked and answered before the chat lost its messages (<see cref="ProtonRecap"/>), oldest first. Empty
+    /// while the messages are there, and again once a question after it is answered: the recap is in the messages then.
     /// </summary>
-    public string? Recap { get; private set; }
+    public IReadOnlyList<ProtonPastExchange> Past => _startedAfresh ? [.. _exchanges] : [];
 
     /// <summary>Datasets a conversation keeps: enough for the last few answers' charts and tables to be shown again.</summary>
     public const int MaxDatasets = 12;
@@ -107,7 +208,8 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
 
     /// <summary>
     /// The datasets tools returned in this chat, newest last: present_data can show any of them in another form, from
-    /// the same values. Kept through a rollover (they are values, not messages); a carried-on chat starts without.
+    /// the same values. Kept when the chat is summarised or starts afresh (they are values, not messages); a carried-on
+    /// chat starts without.
     /// </summary>
     public IReadOnlyList<Ui.ProtonHeldDataset> Datasets => _datasets;
 
@@ -125,46 +227,46 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
         NextDataset = Math.Max(NextDataset, next);
     }
 
-    /// <summary>The last few questions and answers, shortened: what a recap or a new voice session starts from.</summary>
-    public IReadOnlyList<(string Question, string Answer)> Exchanges => [.. _exchanges];
+    /// <summary>The last few questions and answers, shortened: what a new voice session starts from.</summary>
+    public IReadOnlyList<(string Question, string Answer)> Exchanges
+        => [.. _exchanges.TakeLast(VoiceExchanges).Select(e => (ProtonText.Cut(e.Question, VoiceTextLength)!, ProtonText.Cut(e.Answer, VoiceTextLength)!))];
 
-    /// <summary>The last few questions and answers, as they were shown: what a rollover's recap is made of.</summary>
-    public void RememberExchange(string question, string answer)
+    /// <summary>Keeps a question and its answer as they were shown: what a recap is made of.</summary>
+    public void RememberExchange(ProtonPastExchange exchange)
     {
-        Recap = null;
-        _exchanges.Enqueue((ProtonText.Cut(question, RecapTextLength)!, ProtonText.Cut(answer, RecapTextLength)!));
-        while (_exchanges.Count > RecapExchanges)
+        _startedAfresh = false;
+        _exchanges.Enqueue(exchange);
+        while (_exchanges.Count > MaxExchanges)
         {
             _exchanges.Dequeue();
         }
     }
 
     /// <summary>
-    /// Starts the chat afresh under the same id when it is too long to carry on: the messages go, and the next question
-    /// gets a recap instead. What the tools found (focus, known records, offered options) stays, and so do pending
-    /// proposals and their notes, which belong to this id.
+    /// Starts the chat afresh under the same id when it is too long to carry on and couldn't be summarised: the messages
+    /// go, and the next question gets a recap instead. What the tools found (focus, known records, offered options)
+    /// stays, and so do pending proposals and their notes, which belong to this id.
     /// </summary>
-    public void RollOver()
+    public void StartAfresh()
     {
-        Messages.Clear();
-        Questions = 0;
-        LastInputTokens = 0;
-        Recap = _exchanges.Count == 0 ? null : "Earlier in this chat (a recap by the app; the earlier messages are no longer available): "
-            + string.Join(" ", _exchanges.Select(e => $"The user asked: \"{e.Question}\" You answered: \"{e.Answer}\""));
+        _messages.Clear();
+        _questions.Clear();
+        (Upkeep, Summary, SummarisedQuestions, ChatTokens) = (null, null, 0, 0);
+        _startedAfresh = true;
     }
 
     /// <summary>
-    /// Carries on a saved chat the server no longer held: its last questions and answers become the recap, as after a
-    /// rollover. Anything the tools found then is gone, so the model looks it up again.
+    /// Carries on a saved chat the server no longer held, from its questions and answers. Anything the tools found then
+    /// is gone, so the model looks it up again.
     /// </summary>
-    public void Resume(IEnumerable<(string Question, string Answer)> exchanges)
+    public void Resume(IEnumerable<ProtonPastExchange> exchanges)
     {
-        foreach (var (question, answer) in exchanges)
+        foreach (var exchange in exchanges)
         {
-            RememberExchange(question, answer);
+            RememberExchange(exchange);
         }
 
-        RollOver();
+        StartAfresh();
     }
 
     private readonly Queue<string> _actionNotes = new();

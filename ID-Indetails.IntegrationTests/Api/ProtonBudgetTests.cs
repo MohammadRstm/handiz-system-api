@@ -171,7 +171,7 @@ public class ProtonBudgetTests(ProtonBudgetApiFactory api) : ProtonBudgetSteps(a
         run["model_calls"]!.AsArray().Select(c => c!["stop"]!.GetValue<string>()).ShouldBe(["tool_use", "end_turn"]);
         run["tools"]!["calls"]!.AsArray().ShouldHaveSingleItem()!["tool"]!.GetValue<string>().ShouldBe("list_projects");
         run["tools"]!["completed"]!.GetValue<int>().ShouldBe(1);
-        run["context_tokens"]!.GetValue<int>().ShouldBe(1600);
+        run["context_tokens"]!.GetValue<int>().ShouldBe(1680);
         run["cost_usd"]!.GetValue<decimal>().ShouldBeGreaterThan(0m);
         run["usage_id"]!.GetValue<long>().ShouldBeGreaterThan(0);
     }

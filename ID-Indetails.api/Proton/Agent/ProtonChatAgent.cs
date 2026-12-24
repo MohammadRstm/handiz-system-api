@@ -33,7 +33,6 @@ namespace ID_Indetails.api.Proton.Agent;
 /// its questions here too (<see cref="AskProtonRequest.Voice"/>): the live model only listens and speaks.
 /// </summary>
 public sealed class ProtonChatAgent(
-    IAnthropicClient anthropic,
     ProtonToolbox toolbox,
     ProtonUsageService usage,
     IPermissionService permissions,
@@ -47,6 +46,7 @@ public sealed class ProtonChatAgent(
     FollowUps.ProtonScheduledChangeService scheduledChanges,
     Voice.ProtonVoiceSessions voiceSessions,
     History.ProtonHistoryService history,
+    ProtonContextKeeper context,
     IClock clock,
     IOptions<ProtonOptions> options,
     IOptions<EmailOptions> email,
@@ -96,14 +96,15 @@ public sealed class ProtonChatAgent(
         {
             hold = await usage.HoldBudgetAsync(cancellationToken);
 
-            // Too long to carry on: the chat starts afresh under the same id, with a recap, instead of ending.
-            var rolledOver = conversation.Questions >= options.Value.MaxQuestionsPerConversation
-                || conversation.LastInputTokens > options.Value.MaxConversationInputTokens;
+            // the summary of its older questions, if one was written since the last answer
+            conversation.TakeUpkeep();
+            // Too long to carry on, and no summary came: the chat starts afresh under the same id, with a recap, instead of ending.
+            var limits = options.Value.Context;
+            var rolledOver = ProtonContextRules.MustStartAfresh(conversation.ChatTokens, limits.MaxChatTokens, limits.Summaries);
             if (rolledOver)
             {
-                _log.LogInformation("Proton conversation {ConversationId} rolled over after {Questions} questions and {InputTokens} input tokens.",
-                    conversation.Id, conversation.Questions, conversation.LastInputTokens);
-                conversation.RollOver();
+                _log.LogInformation("Proton conversation {ConversationId} starts afresh at {ChatTokens} tokens.", conversation.Id, conversation.ChatTokens);
+                conversation.StartAfresh();
             }
 
             var tools = await toolbox.OpenAsync(
@@ -200,7 +201,7 @@ public sealed class ProtonChatAgent(
 
         var channel = tools.Context.Turn == ProtonTurnOrigin.Spoken ? ProtonChannel.Voice : ProtonChannel.Text;
         var record = turn.Record(question.UserId, conversation.Id, text, clock.UtcNow, usage.Prices, channel);
-        record.Diagnostics = ProtonRunLog.Diagnostics(turn, budget, record, options.Value.Effort, question.RolledOver);
+        record.Diagnostics = ProtonRunLog.Diagnostics(turn, budget, record, options.Value.Effort, conversation.SummarisedQuestions, question.RolledOver);
         await usage.RecordAsync(record, CancellationToken.None);
         question.CostUsd = record.CostUsd;
         // what a question costs in time and money, to measure before Proton grows (no question or answer text)
@@ -215,15 +216,13 @@ public sealed class ProtonChatAgent(
             throw new ServiceUnavailableException(ErrorCodes.ProtonUnavailable, "Sorry, I couldn't answer that just now. Please try again.");
         }
 
-        conversation.Messages.AddRange(turn.Messages);
-        conversation.RememberExchange(text, turn.Answer);
+        conversation.Add(turn.Messages);
+        conversation.RememberExchange(new ProtonPastExchange(text, turn.Answer, clock.UtcNow, turn.RefsIn(turn.Answer).Select(ProtonRecap.Of).ToList()));
         if (tools.Context.OwnWords)
         {
             conversation.RememberSaid(text);
         }
 
-        conversation.Questions++;
-        conversation.LastInputTokens = turn.LastInputTokens;
         conversation.Keep(tools.Context.NewDatasets, tools.Context.NextDataset);
         foreach (var known in tools.Context.Known)
         {
@@ -281,6 +280,10 @@ public sealed class ProtonChatAgent(
         if (question.Background is null)
         {
             await SaveAsync(question, reply);
+            if (turn.LastRequest is { } last)
+            {
+                context.LookAfter(conversation, last, turn.ContextTokens, record.Id);
+            }
         }
 
         return reply;
@@ -475,6 +478,7 @@ public sealed class ProtonChatAgent(
                 },
             });
 
+            var client = context.ClientFor(conversation);
             // the answer written before a call that only adds buttons (options, suggested replies) is the answer itself:
             // what comes after such a call is only a closing line, so the two are kept together
             var answered = "";
@@ -514,13 +518,14 @@ public sealed class ProtonChatAgent(
                     OutputConfig = new OutputConfig { Effort = Enum.Parse<Effort>(settings.Effort, ignoreCase: true) },
                     CacheControl = new CacheControlEphemeral(),
                 };
+                turn.LastRequest = request;
                 Message response;
                 var began = turn.Elapsed;
                 try
                 {
                     response = listener is null
-                        ? await anthropic.Messages.Create(request, cancellationToken)
-                        : await StreamAsync(request, listener, trip, answered, turn, SilenceAllowed(budget, turn, lastTrip), cancellationToken);
+                        ? await client.Messages.Create(request, cancellationToken)
+                        : await StreamAsync(client, request, listener, trip, answered, turn, SilenceAllowed(budget, turn, lastTrip), cancellationToken);
                 }
                 catch (Exception exception) when (CanStillAnswer(exception, budget, turn, stopped))
                 {
@@ -786,7 +791,7 @@ public sealed class ProtonChatAgent(
     /// </param>
     /// <param name="silence">How long it may go without writing before it is given up; null for as long as the question may take.</param>
     private async Task<Message> StreamAsync(
-        MessageCreateParams request, IProtonListener listener, int trip, string kept, ProtonTurn turn, ProtonSilence? silence, CancellationToken cancellationToken)
+        IAnthropicClient client, MessageCreateParams request, IProtonListener listener, int trip, string kept, ProtonTurn turn, ProtonSilence? silence, CancellationToken cancellationToken)
     {
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (silence is not null)
@@ -795,12 +800,12 @@ public sealed class ProtonChatAgent(
         }
 
         turn.CutOff = null;
-        var client = anthropic.WithOptions(o => o with { Timeout = TimeSpan.FromSeconds(options.Value.StreamQuestionTimeoutSeconds) });
+        var patient = client.WithOptions(o => o with { Timeout = TimeSpan.FromSeconds(options.Value.StreamQuestionTimeoutSeconds) });
         var message = new ProtonStreamedMessage();
         var before = kept.Length > 0 ? $"{kept}\n\n" : "";
         try
         {
-            await foreach (var streamEvent in client.Messages.CreateStreaming(request, patience.Token))
+            await foreach (var streamEvent in patient.Messages.CreateStreaming(request, patience.Token))
             {
                 message.Add(streamEvent.Json);
                 if (streamEvent.TryPickContentBlockDelta(out var block) && block.Delta.TryPickText(out var text))
@@ -918,6 +923,9 @@ public sealed class ProtonChatAgent(
         return note is null ? scheduled : $"{note}\n{scheduled}";
     }
 
+    /// <summary>A moment as the model is told of one: "24 Dec 2026, 14:05", in company time.</summary>
+    private string CompanyTime(DateTime utc) => clock.ToCompanyTime(utc).ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Facts the model needs each question, written by the app (not the user): today in the company's time zone, who
     /// is asking and what they can see, and what the conversation is about. Sent with the question rather than in the
@@ -971,7 +979,12 @@ public sealed class ProtonChatAgent(
             note += $"\n{followUps}";
         }
 
-        if (conversation.Recap is { } recap)
+        if (conversation.Summary is { } summary)
+        {
+            note += $"\n{ProtonNotices.OwnNotes(CompanyTime(summary.At))}";
+        }
+
+        if (ProtonRecap.Write(conversation.Past, CompanyTime) is { } recap)
         {
             note += $"\n{recap}";
         }
@@ -1102,8 +1115,20 @@ internal sealed class ProtonTurn(string model)
 
     public TimeSpan Elapsed => _watch.Elapsed;
 
-    /// <summary>Input tokens of the last model call, cached ones included.</summary>
-    public int LastInputTokens { get; private set; }
+    /// <summary>The last model call as it was sent, whatever came of it.</summary>
+    public MessageCreateParams? LastRequest { get; set; }
+
+    /// <summary>
+    /// The context after the last model call: what was sent and what it wrote. Null when the provider worked inside the
+    /// call (its own search, or the tool search): it then bills the context again for each step, so the usage says what
+    /// was paid and not how much there is.
+    /// </summary>
+    public int? ContextTokens { get; private set; }
+
+    /// <summary>Model calls the provider did work of its own in.</summary>
+    public int ProviderCalls { get; private set; }
+
+    public int WebSearches => _webSearches;
 
     public ProtonOutcome Outcome { get; private set; } = ProtonOutcome.Failed;
 
@@ -1114,9 +1139,11 @@ internal sealed class ProtonTurn(string model)
         RoundTrips++;
         FirstReplyMs ??= _watch.ElapsedMilliseconds;
         var u = response.Usage;
-        LastInputTokens = (int)(u.InputTokens + (u.CacheReadInputTokens ?? 0) + (u.CacheCreationInputTokens ?? 0));
         var call = new ProtonTokens(
             (int)u.InputTokens, (int)u.OutputTokens, (int)(u.CacheReadInputTokens ?? 0), (int)(u.CacheCreationInputTokens ?? 0));
+        var providerWorked = response.Content.Any(b => b.TryPickServerToolUse(out _));
+        ProviderCalls += providerWorked ? 1 : 0;
+        ContextTokens = providerWorked ? null : call.Prompt + call.Output;
         _calls.Add(call);
         _tokens = _tokens.Add(call);
         _webSearches += (int)(u.ServerToolUse?.WebSearchRequests ?? 0);
@@ -1126,7 +1153,10 @@ internal sealed class ProtonTurn(string model)
 
     /// <summary>A model call that failed or was given up. Its tokens are counted apart, when the provider reported any.</summary>
     public void CountLost(TimeSpan took, bool withTools)
-        => ModelCalls.Add(new ProtonModelCall("failed", withTools, 0, 0, 0, 0, null, (int)took.TotalMilliseconds));
+    {
+        ContextTokens = null;
+        ModelCalls.Add(new ProtonModelCall("failed", withTools, 0, 0, 0, 0, null, (int)took.TotalMilliseconds));
+    }
 
     /// <summary>What the question has cost so far.</summary>
     public decimal CostUsd(ProtonTokenPrices prices)

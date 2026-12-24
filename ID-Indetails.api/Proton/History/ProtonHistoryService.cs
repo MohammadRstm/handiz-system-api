@@ -41,8 +41,8 @@ public sealed class ProtonHistoryService(
     IUnitOfWork unitOfWork,
     IClock clock)
 {
-    /// <summary>Messages a carried-on chat starts from: its last three questions and answers.</summary>
-    private const int ResumeMessages = 6;
+    /// <summary>Messages a carried-on chat is recapped from: the questions and their answers.</summary>
+    private const int ResumeMessages = 2 * ProtonConversation.MaxExchanges;
 
     private const int SweepBatch = 200;
 
@@ -204,13 +204,15 @@ public sealed class ProtonHistoryService(
         => new(c.Id, c.Title, c.CreatedAt, c.UpdatedAt, c.MessageCount);
 
     /// <summary>The saved questions and answers in pairs, oldest first, for a carried-on chat's recap.</summary>
-    private static IEnumerable<(string Question, string Answer)> Exchanges(IReadOnlyList<ProtonStoredMessage> messages)
+    private static IEnumerable<ProtonPastExchange> Exchanges(IReadOnlyList<ProtonStoredMessage> messages)
     {
         for (var i = 0; i + 1 < messages.Count; i++)
         {
             if (messages[i].Role == ProtonMessageRole.User && messages[i + 1].Role == ProtonMessageRole.Proton)
             {
-                yield return (messages[i].Text, messages[i + 1].Text);
+                var answer = messages[i + 1];
+                yield return new ProtonPastExchange(messages[i].Text, answer.Text, answer.CreatedAt,
+                    (Read<List<ProtonRef>>(answer.Refs) ?? []).Select(ProtonRecap.Of).ToList());
                 i++;
             }
         }

@@ -12,8 +12,8 @@ public class ProtonExecutionBudgetTests
     private static readonly ProtonStageLimits Ordinary = new(12, 8, 4, 2, TimeSpan.FromSeconds(120));
     private static readonly ProtonStageLimits Investigation = new(24, 12, 8, 4, TimeSpan.FromSeconds(240));
 
-    private static ProtonExecutionBudget Budget(ProtonStageLimits? investigation = null, decimal maxCost = 0.25m, bool mayGrow = true)
-        => ProtonExecutionBudget.ForQuestion(Ordinary, mayGrow ? investigation ?? Investigation : null, TimeSpan.FromSeconds(30), maxCost);
+    private static ProtonExecutionBudget Budget(ProtonStageLimits? investigation = null, decimal maxCost = 0.25m, bool mayGrow = true, int sums = 30)
+        => ProtonExecutionBudget.ForQuestion(Ordinary, mayGrow ? investigation ?? Investigation : null, TimeSpan.FromSeconds(30), maxCost, sums);
 
     private static TimeSpan At(int seconds) => TimeSpan.FromSeconds(seconds);
 
@@ -74,10 +74,74 @@ public class ProtonExecutionBudgetTests
             Look(budget, round, 4).ShouldBeTrue();
         }
 
+        // the figures it read can still be worked out; one more lookup is refused, and asking for it ends the tools
         budget.Lookups.ShouldBe(24);
-        budget.StopBefore(7, At(40)).ShouldBe(ProtonStop.ToolCalls);
-        budget.Admit(false, 0, 7, At(40)).ShouldBe(ProtonStop.ToolCalls);
+        budget.StopBefore(7, At(40)).ShouldBeNull();
+        budget.OnlySumsLeft.ShouldBeTrue();
+        budget.AdmitCalculation(7, At(41)).ShouldBeNull();
+        budget.Admit(false, 0, 7, At(41)).ShouldBe(ProtonStop.ToolCalls);
+        budget.OnlySumsLeft.ShouldBeFalse();
+        budget.StopBefore(8, At(45)).ShouldBe(ProtonStop.ToolCalls);
         budget.Lookups.ShouldBe(24);
+    }
+
+    [Fact]
+    public void Sums_use_no_lookups_and_never_grow_the_budget_by_their_number()
+    {
+        var budget = Budget();
+        Look(budget, 1, 11).ShouldBeTrue();
+
+        for (var i = 0; i < 20; i++)
+        {
+            budget.AdmitCalculation(2, At(10)).ShouldBeNull();
+        }
+
+        budget.EndRound();
+        (budget.Lookups, budget.Calculations).ShouldBe((11, 20));
+        budget.Stage.ShouldBe(ProtonBudgetStage.Ordinary);
+        // a round of sums alone is neither a find nor a wasted round
+        budget.Stalled.ShouldBeFalse();
+        Look(budget, 3, 1).ShouldBeTrue();
+        budget.Stage.ShouldBe(ProtonBudgetStage.Ordinary);
+    }
+
+    [Fact]
+    public void Sums_have_a_limit_of_their_own_at_either_stage()
+    {
+        var budget = Budget(sums: 2);
+        Look(budget, 1, 1);
+        budget.AdmitCalculation(2, At(5)).ShouldBeNull();
+        budget.AdmitCalculation(2, At(5)).ShouldBeNull();
+        budget.AdmitCalculation(2, At(5)).ShouldBe(ProtonStop.Calculations);
+
+        Look(budget, 3, 12).ShouldBeTrue();
+        budget.Stage.ShouldBe(ProtonBudgetStage.Investigation);
+        budget.AdmitCalculation(4, At(20)).ShouldBe(ProtonStop.Calculations);
+        budget.Calculations.ShouldBe(2);
+
+        // and with none left, the last lookup ends the tools at once
+        Look(budget, 4, 11).ShouldBeTrue();
+        budget.StopBefore(5, At(30)).ShouldBe(ProtonStop.ToolCalls);
+    }
+
+    [Fact]
+    public void Sums_still_end_with_the_model_calls_and_the_time()
+    {
+        var alone = Budget();
+        for (var call = 1; call <= 7; call++)
+        {
+            alone.StopBefore(call, At(call)).ShouldBeNull();
+            alone.AdmitCalculation(call, At(call)).ShouldBeNull();
+            alone.EndRound();
+        }
+
+        // sums alone found nothing, so they can't turn a question into an investigation
+        alone.StopBefore(8, At(8)).ShouldBe(ProtonStop.ModelCalls);
+        alone.AdmitCalculation(8, At(8)).ShouldBe(ProtonStop.ModelCalls);
+
+        var late = Budget();
+        Look(late, 1, 1);
+        late.AdmitCalculation(2, At(211)).ShouldBe(ProtonStop.Time);
     }
 
     [Fact]
@@ -210,7 +274,7 @@ public class ProtonExecutionBudgetTests
     {
         // the plain reply: 55 seconds whatever the stage, because of nginx
         var short55 = Ordinary with { Time = At(55) };
-        var budget = ProtonExecutionBudget.ForQuestion(short55, Investigation with { Time = At(55) }, At(30), 0.25m);
+        var budget = ProtonExecutionBudget.ForQuestion(short55, Investigation with { Time = At(55) }, At(30), 0.25m, 30);
         Look(budget, 1, 1);
 
         budget.StopBefore(2, At(36)).ShouldBeNull();
@@ -243,7 +307,10 @@ public class ProtonExecutionBudgetTests
         var budget = Budget(mayGrow: false);
         Look(budget, 1, 12);
 
-        budget.StopBefore(2, At(10)).ShouldBe(ProtonStop.ToolCalls);
+        budget.StopBefore(2, At(10)).ShouldBeNull();
+        budget.OnlySumsLeft.ShouldBeTrue();
+        budget.Admit(false, 0, 2, At(10)).ShouldBe(ProtonStop.ToolCalls);
+        budget.Stage.ShouldBe(ProtonBudgetStage.Ordinary);
         budget.EndsAt.ShouldBe(At(120));
         budget.LookupsEndAt.ShouldBe(At(90));
     }
@@ -261,7 +328,7 @@ public class ProtonExecutionBudgetTests
     [Fact]
     public void A_background_question_keeps_its_own_limits_to_the_end()
     {
-        var budget = ProtonExecutionBudget.Fixed(new ProtonStageLimits(24, 12, 4, 4, At(180)));
+        var budget = ProtonExecutionBudget.Fixed(new ProtonStageLimits(24, 12, 4, 4, At(180)), 30);
         Look(budget, 1, 24, seconds: 170).ShouldBeTrue();
 
         budget.ForChat.ShouldBeFalse();

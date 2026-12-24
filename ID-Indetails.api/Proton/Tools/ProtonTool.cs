@@ -30,6 +30,12 @@ public interface IProtonTool
     /// <summary>It keeps something for the user as it runs (a memory, a follow-up), so it is never cut short to leave time for the answer.</summary>
     bool Saves => false;
 
+    /// <summary>
+    /// Arithmetic on figures it is given or the chat already holds: it reads nothing from the database, so it uses none
+    /// of a question's lookups and has a limit of its own (MaxCalculationsPerQuestion).
+    /// </summary>
+    bool Computes => false;
+
     JsonObject InputSchema { get; }
 
     Task<ProtonToolOutput> RunAsync(JsonElement input, ProtonToolContext context, CancellationToken cancellationToken);
@@ -51,6 +57,8 @@ public abstract class ProtonTool<TInput> : IProtonTool where TInput : class
     public virtual int? TimeoutSeconds => null;
 
     public virtual bool Saves => false;
+
+    public virtual bool Computes => false;
 
     public virtual JsonObject InputSchema => ProtonJson.SchemaOf(typeof(TInput));
 

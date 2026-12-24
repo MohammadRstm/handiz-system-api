@@ -1,7 +1,7 @@
 namespace ID_Indetails.api.Business.Proton;
 
 /// <summary>What a question may use at one stage.</summary>
-/// <param name="ToolCalls">Lookups it may run. Buttons, charts and suggested replies under the answer don't count.</param>
+/// <param name="ToolCalls">Lookups it may run. Arithmetic has a limit of its own, and what goes under the answer (buttons, charts) has none.</param>
 /// <param name="ModelCalls">Calls to the model, the one that writes the answer included.</param>
 /// <param name="HeavyToolCalls">Of the lookups, the larger analyses (every project's money, a whole period's work).</param>
 /// <param name="FileReads">Project files read.</param>
@@ -34,6 +34,9 @@ public enum ProtonStop
 
     /// <summary>The model ended its turn without writing anything.</summary>
     EmptyReply,
+
+    /// <summary>It has worked out as many sums as a question gets.</summary>
+    Calculations,
 }
 
 /// <summary>When a question became an investigation, and what it had run out of.</summary>
@@ -54,29 +57,35 @@ public sealed class ProtonExecutionBudget
     private readonly ProtonStageLimits? _investigation;
     private readonly TimeSpan _answerReserve;
     private readonly decimal _maxCost;
+    private readonly int _maxCalculations;
     private readonly HashSet<string> _found = new(StringComparer.Ordinal);
 
     private bool _lookedThisRound;
     private bool _foundThisRound;
     private int _idleRounds;
+    private bool _offeredOnlySums;
+    private bool _wantedMoreThanSums;
 
-    private ProtonExecutionBudget(ProtonStageLimits ordinary, ProtonStageLimits? investigation, TimeSpan answerReserve, decimal maxCost, bool forChat)
-        => (_ordinary, _investigation, _answerReserve, _maxCost, ForChat) = (ordinary, investigation, answerReserve, maxCost, forChat);
+    private ProtonExecutionBudget(ProtonStageLimits ordinary, ProtonStageLimits? investigation, TimeSpan answerReserve, decimal maxCost, int maxCalculations, bool forChat)
+        => (_ordinary, _investigation, _answerReserve, _maxCost, _maxCalculations, ForChat) =
+            (ordinary, investigation, answerReserve, maxCost, maxCalculations, forChat);
 
     /// <summary>A question someone asked.</summary>
     /// <param name="ordinary">What every question starts with.</param>
     /// <param name="investigation">What it may grow to; null when it may not. Never less than the ordinary limits.</param>
     /// <param name="answerReserve">Time kept for writing the answer; at most a third of the question's time.</param>
     /// <param name="maxCost">An investigation stops looking once it has cost this much, in USD; 0 for no such limit.</param>
+    /// <param name="maxCalculations">Sums it may work out, at either stage: enough for any answer, and an end to a loop.</param>
     public static ProtonExecutionBudget ForQuestion(
-        ProtonStageLimits ordinary, ProtonStageLimits? investigation, TimeSpan answerReserve, decimal maxCost)
-        => new(ordinary, investigation is null ? null : AtLeast(investigation, ordinary), answerReserve, maxCost, forChat: true);
+        ProtonStageLimits ordinary, ProtonStageLimits? investigation, TimeSpan answerReserve, decimal maxCost, int maxCalculations)
+        => new(ordinary, investigation is null ? null : AtLeast(investigation, ordinary), answerReserve, maxCost, maxCalculations, forChat: true);
 
     /// <summary>
     /// A question the server asks in the background, with limits of its own: they never grow, and one that runs out of
     /// time fails, so the run it belongs to can say so.
     /// </summary>
-    public static ProtonExecutionBudget Fixed(ProtonStageLimits limits) => new(limits, null, TimeSpan.Zero, 0, forChat: false);
+    public static ProtonExecutionBudget Fixed(ProtonStageLimits limits, int maxCalculations)
+        => new(limits, null, TimeSpan.Zero, 0, maxCalculations, forChat: false);
 
     /// <summary>Someone is waiting for the answer: a failure part-way is told as a partial answer.</summary>
     public bool ForChat { get; }
@@ -89,6 +98,11 @@ public sealed class ProtonExecutionBudget
 
     /// <summary>Lookups run so far; the ones refused at a limit don't count.</summary>
     public int Lookups { get; private set; }
+
+    /// <summary>Sums worked out so far. They read no data, so they are neither lookups nor a sign of getting somewhere.</summary>
+    public int Calculations { get; private set; }
+
+    public int MaxCalculations => _maxCalculations;
 
     /// <summary>Lookups that asked for exactly what an earlier one had already found.</summary>
     public int Repeated { get; private set; }
@@ -106,6 +120,14 @@ public sealed class ProtonExecutionBudget
 
     /// <summary>When its lookups end, so the answer can still be written; null while nothing has been found to answer from.</summary>
     public TimeSpan? LookupsEndAt => ForChat && Learnt ? LookupTime((CanGrow ? _investigation! : Limits).Time) : null;
+
+    /// <summary>
+    /// Every lookup it gets is used and it can't grow, while sums over what was found may still run: the figures are
+    /// there, and an answer mustn't work them out in its head because reading them took every lookup. Asking for one more
+    /// lookup all the same ends it.
+    /// </summary>
+    public bool OnlySumsLeft => ForChat && Learnt && !Stalled && !TooCostly && !_wantedMoreThanSums
+        && Lookups >= Limits.ToolCalls && !CanGrow && Calculations < _maxCalculations;
 
     private bool TooCostly => _maxCost > 0 && Cost >= _maxCost;
 
@@ -128,7 +150,8 @@ public sealed class ProtonExecutionBudget
             return ProtonStop.ModelCalls;
         }
 
-        if (Lookups >= Limits.ToolCalls && !CanGrow)
+        _offeredOnlySums = OnlySumsLeft;
+        if (Lookups >= Limits.ToolCalls && !CanGrow && !_offeredOnlySums)
         {
             return ProtonStop.ToolCalls;
         }
@@ -158,6 +181,7 @@ public sealed class ProtonExecutionBudget
 
         if (Lookups >= Limits.ToolCalls && (!Grow(ProtonStop.ToolCalls, modelCall, elapsed) || Lookups >= Limits.ToolCalls))
         {
+            _wantedMoreThanSums |= _offeredOnlySums;
             return ProtonStop.ToolCalls;
         }
 
@@ -167,6 +191,31 @@ public sealed class ProtonExecutionBudget
         }
 
         Lookups++;
+        return null;
+    }
+
+    /// <summary>
+    /// Asked before each sum the model wants worked out: null when it may run (and is counted). It uses no lookup, but it
+    /// takes model calls and time like anything else, and past its own limit it is refused.
+    /// </summary>
+    public ProtonStop? AdmitCalculation(int modelCall, TimeSpan elapsed)
+    {
+        if (PastLookups(elapsed) && !Grow(ProtonStop.Time, modelCall, elapsed))
+        {
+            return ProtonStop.Time;
+        }
+
+        if (modelCall >= Limits.ModelCalls && (!Grow(ProtonStop.ModelCalls, modelCall, elapsed) || modelCall >= Limits.ModelCalls))
+        {
+            return ProtonStop.ModelCalls;
+        }
+
+        if (Calculations >= _maxCalculations)
+        {
+            return ProtonStop.Calculations;
+        }
+
+        Calculations++;
         return null;
     }
 

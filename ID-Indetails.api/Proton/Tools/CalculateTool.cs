@@ -33,6 +33,8 @@ public sealed class CalculateTool : ProtonTool<CalculateInput>
     // no data of its own, like add_up
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.List));
 
+    public override bool Computes => true;
+
     protected override Task<ProtonToolOutput> RunAsync(CalculateInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var expression = input.Expression.Trim();

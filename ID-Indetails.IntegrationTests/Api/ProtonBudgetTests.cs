@@ -16,7 +16,7 @@ using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
 
-/// <summary>Small limits, so a question meets them in a few scripted calls: 2 lookups in 3 model calls, growing to 5 in 6.</summary>
+/// <summary>Small limits, so a question meets them in a few scripted calls: 2 lookups in 3 model calls, growing to 5 in 6, and 3 sums.</summary>
 public class ProtonBudgetApiFactory : ProtonApiFactory
 {
     /// <summary>The run log's lines, as the server writes them.</summary>
@@ -28,6 +28,7 @@ public class ProtonBudgetApiFactory : ProtonApiFactory
         builder.UseSetting("Proton:MaxToolCallsPerQuestion", "2");
         builder.UseSetting("Proton:MaxRoundTrips", "3");
         builder.UseSetting("Proton:MaxHeavyToolCallsPerQuestion", "1");
+        builder.UseSetting("Proton:MaxCalculationsPerQuestion", "3");
         builder.UseSetting("Proton:Investigation:MaxToolCalls", "5");
         builder.UseSetting("Proton:Investigation:MaxRoundTrips", "6");
         builder.UseSetting("Proton:Investigation:MaxHeavyToolCalls", "2");
@@ -114,6 +115,9 @@ public abstract class ProtonBudgetSteps(ProtonBudgetApiFactory api)
     protected static object LookBlock(string search)
         => new { type = "tool_use", id = $"toolu_{search}", name = "list_projects", input = new { search } };
 
+    protected static object Sum(string expression, string id)
+        => new { type = "tool_use", id = $"toolu_{id}", name = "calculate", input = new { expression } };
+
     protected static string Empty() => FakeAnthropic.Blocks("end_turn");
 
     protected JsonNode Run() => JsonNode.Parse(Api.Runs.ShouldHaveSingleItem())!;
@@ -186,15 +190,73 @@ public class ProtonBudgetTests(ProtonBudgetApiFactory api) : ProtonBudgetSteps(a
 
         reply.Reply.ShouldContain("I couldn't check f.");
         reply.Limited.ShouldBeTrue();
-        // the sixth lookup isn't run, and the notice stands on its own after the results, never beside them
+        // the sixth lookup isn't run, and the notice stands on its own after the results, never beside them. What was
+        // read can still be worked out, so the tools stay on for that.
         (Status(3, 0), Status(3, 1)).ShouldBe(("ok", "refused"));
-        Api.Anthropic.OnlyWords(3).ShouldBeTrue();
+        Api.Anthropic.OnlyWords(3).ShouldBeFalse();
         Api.Anthropic.Notice(3).ShouldNotBeNull().ShouldContain("which parts of the question you couldn't check");
         Api.Anthropic.ToolResults(3).Count.ShouldBe(2);
         var run = Run();
         run["ended_by"]!.GetValue<string>().ShouldBe("tool_calls");
         run["tools"]!["rejected_at_limit"]!.GetValue<int>().ShouldBe(1);
         run["budget"]!["lookups"]!.GetValue<int>().ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task Sums_use_no_lookups_and_still_run_once_the_lookups_are_used_up()
+    {
+        var superAdmin = await SuperAdminAsync();
+        Api.Anthropic.Reply(
+            FakeAnthropic.Blocks("tool_use", LookBlock("a"), LookBlock("b"), Sum("2 * 3", "1")),
+            FakeAnthropic.Blocks("tool_use", LookBlock("c"), LookBlock("d"), LookBlock("e")),
+            FakeAnthropic.Blocks("tool_use", Sum("10 / 4", "2")),
+            FakeAnthropic.Blocks("tool_use", LookBlock("f"), Sum("1 + 1", "3"), Sum("2 + 2", "4")),
+            FakeAnthropic.Text("They come to 2.5 each."));
+
+        var reply = await AskAsync(superAdmin, "What do they come to each?");
+
+        reply.Reply.ShouldBe("They come to 2.5 each.");
+        Api.Anthropic.Notice(2).ShouldNotBeNull().ShouldContain("work figures out");
+        Status(3).ShouldBe("ok");
+        // it was told, and asked for a lookup all the same: that ends the tools, sums included
+        (Status(4, 0), Status(4, 1), Status(4, 2)).ShouldBe(("refused", "ok", "refused"));
+        Api.Anthropic.ToolResults(4)[2].ToJsonString().ShouldContain("all its calculations");
+        Enumerable.Range(0, 5).Select(Api.Anthropic.OnlyWords).ShouldBe([false, false, false, false, true]);
+        var budget = Run()["budget"]!;
+        (budget["lookups"]!.GetValue<int>(), budget["calculations"]!.GetValue<int>(), budget["calculations_limit"]!.GetValue<int>()).ShouldBe((5, 3, 3));
+        Run()["ended_by"]!.GetValue<string>().ShouldBe("tool_calls");
+    }
+
+    [Fact]
+    public async Task How_a_question_ran_is_kept_with_its_usage_and_holds_no_words_or_data()
+    {
+        var superAdmin = await SuperAdminAsync();
+        Api.Anthropic.Reply(
+            FakeAnthropic.Blocks("tool_use",
+                new { type = "thinking", thinking = "The secret plan is Juniper.", signature = "sig" },
+                LookBlock("Cedar"), Sum("4242 * 2", "1")),
+            FakeAnthropic.Text("Cedar House is worth 8,484."));
+
+        var reply = await AskAsync(superAdmin, "What is Cedar House worth?");
+
+        await using var scope = Api.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdIndetailsDbContext>();
+        var row = await db.ProtonUsage.AsNoTracking().SingleAsync(u => u.ConversationId == reply.ConversationId);
+        var kept = row.Diagnostics.ShouldNotBeNull();
+        foreach (var word in new[] { "Cedar", "Juniper", "4242", "8484", "8,484", "worth", superAdmin.User.Email })
+        {
+            kept.ShouldNotContain(word, Case.Insensitive);
+        }
+
+        var run = JsonNode.Parse(kept)!;
+        run["budget"]!["calculations"]!.GetValue<int>().ShouldBe(1);
+        run["model_calls"]!.AsArray().Count.ShouldBe(2);
+        run["tools"]!["calls"]!.AsArray().Select(c => c!["tool"]!.GetValue<string>()).ShouldBe(["list_projects", "calculate"]);
+        // the log's line is the same facts, with the row's ids and cost
+        var line = Run();
+        line["usage_id"]!.GetValue<long>().ShouldBe(row.Id);
+        line["cost_usd"]!.GetValue<decimal>().ShouldBe(row.CostUsd, 0.00001m);
+        JsonNode.DeepEquals(line["budget"], run["budget"]).ShouldBeTrue();
     }
 
     [Fact]

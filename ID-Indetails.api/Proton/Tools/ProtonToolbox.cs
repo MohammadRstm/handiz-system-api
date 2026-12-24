@@ -781,6 +781,8 @@ public sealed class ProtonToolSession(
 
     internal bool IsHeavy(string name) => tools.Any(t => t.Name == name && t.Heavy);
 
+    internal bool Computes(string name) => tools.Any(t => t.Name == name && t.Computes);
+
     public Task<ProtonToolResult> RunAsync(string name, JsonElement input, CancellationToken cancellationToken)
         => toolbox.RunAsync(this, name, input, cancellationToken);
 

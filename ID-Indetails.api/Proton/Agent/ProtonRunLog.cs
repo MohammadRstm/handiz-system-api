@@ -40,6 +40,8 @@ internal static class ProtonRunLog
                 escalation = budget.Escalation is { } grew
                     ? new { reason = grew.Reason, after_lookups = grew.Lookups, at_model_call = grew.ModelCall, at_ms = (int)grew.At.TotalMilliseconds }
                     : null,
+                calculations = budget.Calculations,
+                calculations_limit = budget.MaxCalculations,
                 lookups = budget.Lookups,
                 lookups_limit = limits.ToolCalls,
                 model_calls = turn.ModelCalls.Count,

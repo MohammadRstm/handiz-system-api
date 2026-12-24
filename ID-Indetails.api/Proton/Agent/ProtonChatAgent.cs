@@ -426,7 +426,8 @@ public sealed class ProtonChatAgent(
         var settings = options.Value;
         if (question.Background is { } own)
         {
-            return ProtonExecutionBudget.Fixed(new ProtonStageLimits(own.MaxToolCalls, own.MaxRoundTrips, settings.MaxHeavyToolCallsPerQuestion, own.MaxFileReads, time));
+            return ProtonExecutionBudget.Fixed(new ProtonStageLimits(own.MaxToolCalls, own.MaxRoundTrips, settings.MaxHeavyToolCallsPerQuestion, own.MaxFileReads, time),
+                settings.MaxCalculationsPerQuestion);
         }
 
         var ordinary = new ProtonStageLimits(
@@ -437,7 +438,8 @@ public sealed class ProtonChatAgent(
             ? new ProtonStageLimits(deeper.MaxToolCalls, deeper.MaxRoundTrips, deeper.MaxHeavyToolCalls, deeper.MaxFileReads,
                 mayTakeLonger ? TimeSpan.FromSeconds(deeper.TimeoutSeconds) : time)
             : null;
-        return ProtonExecutionBudget.ForQuestion(ordinary, investigation, TimeSpan.FromSeconds(settings.AnswerReserveSeconds), settings.QuestionHoldUsd);
+        return ProtonExecutionBudget.ForQuestion(ordinary, investigation, TimeSpan.FromSeconds(settings.AnswerReserveSeconds), settings.QuestionHoldUsd,
+            settings.MaxCalculationsPerQuestion);
     }
 
     private async Task<ProtonTurn> RunTurnAsync(
@@ -483,10 +485,17 @@ public sealed class ProtonChatAgent(
             {
                 KeepTime(time, budget, turn);
                 ended ??= budget.StopBefore(trip, turn.Elapsed);
-                turn.Ended = ended;
-                if (ended is not null && trip > 1 && answered.Length == 0)
+                turn.Ended = budget.OnlySumsLeft ? ProtonStop.ToolCalls : ended;
+                if (trip > 1 && answered.Length == 0)
                 {
-                    turn.TellLookupsAreOver();
+                    if (ended is not null)
+                    {
+                        turn.TellLookupsAreOver();
+                    }
+                    else if (budget.OnlySumsLeft)
+                    {
+                        turn.TellOnlySumsLeft();
+                    }
                 }
 
                 var lastTrip = ended is not null;
@@ -629,7 +638,7 @@ public sealed class ProtonChatAgent(
                 }
 
                 // an answer written before its buttons was finished, whatever the closing line after them met
-                turn.Finish(response, Answer(response, answered), atLimit: ended is not (null or ProtonStop.EmptyReply) && answered.Length == 0);
+                turn.Finish(response, Answer(response, answered), atLimit: turn.Ended is not (null or ProtonStop.EmptyReply) && answered.Length == 0);
                 if (turn.Outcome == ProtonOutcome.Refused)
                 {
                     // the category only (a policy name), never the question
@@ -699,9 +708,13 @@ public sealed class ProtonChatAgent(
         {
             var input = JsonSerializer.SerializeToElement(toolUse.Input);
             ProtonToolResult result;
-            // buttons and charts belong to the answer: they neither use the lookups up nor ask for more of them
-            var lookup = !ButtonTools.Contains(toolUse.Name);
-            var refused = lookup ? budget.Admit(tools.IsHeavy(toolUse.Name), tools.HeavyCalls, trip, turn.Elapsed) : null;
+            // buttons and charts belong to the answer: they neither use the lookups up nor ask for more of them. Sums read
+            // nothing, so they count against a limit of their own.
+            var sum = tools.Computes(toolUse.Name);
+            var lookup = !sum && !ButtonTools.Contains(toolUse.Name);
+            var refused = sum ? budget.AdmitCalculation(trip, turn.Elapsed)
+                : lookup ? budget.Admit(tools.IsHeavy(toolUse.Name), tools.HeavyCalls, trip, turn.Elapsed)
+                : null;
             if (refused is { } limit)
             {
                 turn.Refused++;
@@ -1047,6 +1060,8 @@ internal sealed class ProtonTurn(string model)
     private bool _toldLookupsAreOver;
 
     public List<MessageParam> Messages { get; } = [];
+    private bool _toldOnlySumsLeft;
+
 
     public List<ProtonToolResult> ToolCalls { get; } = [];
 
@@ -1143,6 +1158,16 @@ internal sealed class ProtonTurn(string model)
     }
 
     /// <summary>Tells the model its last reply was empty and, when something was found, that it can only write now.</summary>
+    /// <summary>Tells the model, once, that it can read nothing more but may still work figures out.</summary>
+    public void TellOnlySumsLeft()
+    {
+        if (!_toldOnlySumsLeft && CanBeTold)
+        {
+            _toldOnlySumsLeft = true;
+            Tell(ProtonNotices.OnlySumsLeft);
+        }
+    }
+
     public void TellNothingWritten(bool found)
     {
         _toldLookupsAreOver |= found;

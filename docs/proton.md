@@ -812,6 +812,7 @@ work past an ordinary limit, and what the question says ("investigate", "in dept
 | | Ordinary | Investigation (`Proton:Investigation`) |
 |---|---|---|
 | Lookups | 12 | 24 |
+| Sums (`calculate`, `add_up`) | 30 | 30, counted from the start of the question |
 | Model calls, the answer included | 8 | 12 |
 | Larger analyses | 4 | 8 |
 | Project files read | 2 | 4 |
@@ -823,6 +824,12 @@ work past an ordinary limit, and what the question says ("investigate", "in dept
 - An investigation ends its lookups at its own limits, after two rounds with nothing new, or once it has cost
   `QuestionHoldUsd` (what a question holds of the month's budget).
 - Buttons, choices and charts under an answer (`suggest_replies`, `offer_choices`, `present_data`) aren't lookups.
+- **Sums aren't lookups either** (24 December 2026). A tool that only works figures out (`IProtonTool.Computes`:
+  `calculate`, `add_up`) reads nothing from the database, so it uses none of the lookups and has a limit of its own,
+  `MaxCalculationsPerQuestion`, which only ends a loop. Sums still take model calls, time and money like anything else,
+  never count as finding something, and never turn a question into an investigation by their number.
+- With every lookup used, the model is told so and may still run sums on what it has read; asking for one more lookup
+  all the same ends the tools. Before, the last lookup ended the sums too, and figures it had read went uncompared.
 - A question asked aloud may grow, but keeps the ordinary time. A background question (Plan with Proton) keeps the
   limits it brought, and fails when it runs out of time, as before.
 - **Permissions don't change with the budget.** The same tools, checks, read-only guard and cards apply at every step.
@@ -833,7 +840,7 @@ never a tool that prepares or saves a change (`IProtonTool.Saves`), and a stream
 `ModelSilenceSeconds` (60) is given up.
 
 **No empty answers.**
-- When lookups are over, the model can only write (`tool_choice: none`), and a system message after the tool results
+- When lookups are over, sums included, the model can only write (`tool_choice: none`), and a system message after the tool results
   says so (`ProtonNotices`): answer from what the tools returned, say what couldn't be checked, call anything
   unconfirmed a possibility. It is a message of its own because text beside tool results teaches the model to end its
   turn there. The model must take system messages mid-conversation (Claude Haiku 5.5 does, Haiku 4.5 doesn't).
@@ -1782,6 +1789,7 @@ one question per campaign, in the background, as the person who started the run:
 | `HiddenDomains` | none | domain codes of the businesses the app doesn't show ([Navigation](#navigation-stage-4)); `execution` on the demo |
 | `MaxHeavyToolCallsPerQuestion` | 4 | analyses that load every project's money, in an ordinary question |
 | `MemoryFile:Enabled`, `MemoryFile:RootPath` | `true`, empty | the [memory file](#the-memory-file-14-december-2026) Proton keeps for people with `proton_memory:use`; an empty path is a `proton-memory` folder inside `FileStorage:RootPath` |
+| `MaxCalculationsPerQuestion` | 30 | sums (`calculate`, `add_up`) one question may have worked out, 1–200; they use no lookups |
 | `MaxConversationInputTokens` | 80000 | a conversation past it rolls over |
 | `Insights` | 30%, 10 h, 1,000 USD, 1.5×, 0.5×, 4 periods, 14 days; 24 working days, 12 months, 6 months, 1.5×, 1,000 USD, 25%, 3 purchases, 0 days | `NotablePct`, `NotableHours`, `NotableUsd`, `UnusualHigh`, `UnusualLow`, `BaselinePeriods`, `TargetSoonDays`; and Financial Intelligence's thresholds, behind `detect_project_financial_risks` and `analyze_expense_trends` ([finance.md](finance.md#thresholds), "Thresholds"): `RunwayWorkingDays` (24), `SettlementMonths` (12), `ExpenseBaselineMonths` (6), `ExpenseHighRatio` (1.5), `ExpenseHighUsd` (1,000), `UnitCostJumpPct` (25), `UnitCostPurchases` (3), `DuplicateDays` (0: the same day) |
 | `Actions` | Core on, the rest off; 3 cards, 30 an hour | `Enabled`, one switch per family (`Lifecycle`, `Deletes`, `Access`, `CompanyRules`, `PayRules`, `Money`, `Messaging`, `Website`, `Social`), `MaxPendingActions`, `MaxConfirmedActionsPerHour`, `MaxMessagesPerDay` (20), `MaxExternalSendsPerDay` (20: emails outside the company, counted together). In production each family is `PROTON_ACTIONS_<FAMILY>` in the server's `.env` |

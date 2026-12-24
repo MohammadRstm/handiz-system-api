@@ -45,6 +45,8 @@ public sealed class AddUpTool(IClock clock, IOptions<ProtonOptions> options) : P
     // like present_data: no data of its own, only datasets the user's own tools returned
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.List));
 
+    public override bool Computes => true;
+
     protected override Task<ProtonToolOutput> RunAsync(AddUpInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var held = context.Dataset(input.Dataset.Trim())

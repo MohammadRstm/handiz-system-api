@@ -35,6 +35,13 @@ public sealed class ProtonOptions
     [Range(1, 40)]
     public int MaxToolCallsPerQuestion { get; init; } = 12;
 
+    /// <summary>
+    /// Sums (calculate, add_up) one question may have worked out, investigation or not. They read no data, so they use
+    /// none of its lookups; this only ends a loop. The model calls, time and cost they take count as ever.
+    /// </summary>
+    [Range(1, 200)]
+    public int MaxCalculationsPerQuestion { get; init; } = 30;
+
     /// <summary>What a question may grow to when the model needs more than the ordinary limits and is still finding things.</summary>
     public ProtonInvestigationOptions Investigation { get; init; } = new();
 

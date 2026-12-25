@@ -53,13 +53,16 @@ public sealed class ProtonToolContext(
     /// as the answer.
     /// </summary>
     public string DomainOf(ProtonDomain? asked)
-    {
-        var shown = access.VisibleBusinesses.Where(d => hiddenDomains?.Contains(d) != true).ToList();
-        return asked.Code()
-            ?? (shown.Count == 1 ? shown[0]
+        => asked.Code()
+            ?? (Businesses.Count == 1 ? Businesses[0]
                 : access.VisibleBusinesses.Count == 1 ? access.VisibleBusinesses.First()
                 : throw new ProtonToolInputException("Which business: design or execution? Ask the user if it isn't clear."));
-    }
+
+    /// <summary>The businesses this user sees and this app shows.</summary>
+    public IReadOnlyList<string> Businesses { get; } = access.VisibleBusinesses.Where(d => hiddenDomains?.Contains(d) != true).ToList();
+
+    /// <summary>Whether this app shows the business or area at all (<c>Proton:HiddenDomains</c>), whatever the user may see.</summary>
+    public bool Shows(string? domain) => domain is null || hiddenDomains?.Contains(domain) != true;
 
     public DayOfWeek FirstDayOfWeek => firstDayOfWeek;
 
@@ -221,6 +224,11 @@ public sealed class ProtonToolContext(
 
     /// <summary>A dataset a tool returned to this user in this conversation; null for any other id.</summary>
     public Ui.ProtonHeldDataset? Dataset(string id) => _datasets.GetValueOrDefault(id);
+
+    private Ui.Targets.ProtonReach? _reach;
+
+    /// <summary>What this user can open in the app, worked out once a question.</summary>
+    public async Task<Ui.Targets.ProtonReach> ReachAsync() => _reach ??= await Ui.Targets.ProtonReach.OfAsync(this);
 
     /// <summary>Whether the caller passes every authorization policy of <paramref name="endpoint"/>.</summary>
     public async Task<bool> CanCallAsync(ProtonEndpoint endpoint)

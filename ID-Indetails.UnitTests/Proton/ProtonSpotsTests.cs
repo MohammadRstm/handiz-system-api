@@ -1,5 +1,6 @@
 using ID_Indetails.api.Business.Auth;
 using ID_Indetails.api.Constants;
+using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Proton.Ui.Targets;
@@ -136,7 +137,8 @@ public class ProtonSpotsTests
     {
         Should.Throw<ProtonToolInputException>(() => ProtonSpots.Check(ProtonSpots.All[ProtonSpot.SiteSpending], Money, DomainCodes.Design))
             .Message.ShouldContain("only on execution pages");
-        Should.Throw<ProtonToolInputException>(() => ProtonSpots.Check(ProtonSpots.All[ProtonSpot.DashboardMoneyOwed], NoMoney, DomainCodes.Design))
+        // about their access, so it is told apart from a wrong input
+        Should.Throw<ForbiddenException>(() => ProtonSpots.Check(ProtonSpots.All[ProtonSpot.DashboardMoneyOwed], NoMoney, DomainCodes.Design))
             .Message.ShouldContain("isn't shown to this user");
 
         Should.NotThrow(() => ProtonSpots.Check(ProtonSpots.All[ProtonSpot.DashboardMoneyOwed], Money, DomainCodes.Design));
@@ -189,14 +191,14 @@ public class ProtonSpotsTests
     [Fact]
     public void The_tools_name_every_spot()
     {
-        var glossary = ProtonSpots.Glossary();
+        var glossary = ProtonSpots.Glossary(ProtonReach.Everything);
         foreach (var spot in Enum.GetValues<ProtonSpot>())
         {
             glossary.ShouldContain(ProtonSpots.Name(spot));
         }
 
         glossary.ShouldContain("clients_list (the clients table, all clients; row_id)");
-        ProtonTargets.PageGlossary().ShouldContain("spot clients_figures/clients_charts/clients_list");
-        ProtonTargets.RecordGlossary().ShouldContain("spot campaign_brief/campaign_posts");
+        ProtonTargets.PageGlossary(ProtonReach.Everything).ShouldContain("spot clients_figures/clients_charts/clients_list");
+        ProtonTargets.RecordGlossary(ProtonReach.Everything).ShouldContain("spot campaign_brief/campaign_posts");
     }
 }

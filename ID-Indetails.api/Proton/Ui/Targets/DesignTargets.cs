@@ -22,12 +22,15 @@ namespace ID_Indetails.api.Proton.Ui.Targets;
 /// </summary>
 public static class DesignTargets
 {
+    /// <summary>A variation order is shown only to those who see the money.</summary>
+    private static ProtonEndpoint VoRead => ProtonEndpoint.Of<DesignVosController>(nameof(DesignVosController.List));
+
     public static readonly ProtonTargetArea Area = new(
         "Design and Execution",
         "the two businesses; Design only where it says",
         new Dictionary<ProtonPage, ProtonPageSpec>
         {
-            [ProtonPage.Dashboard] = new("the dashboard", "the business's Overview page (the app titles it Overview): its figures and what needs a look; not company_overview",
+            [ProtonPage.Dashboard] = new("the dashboard", "the business's Overview page (the app titles it Overview): its figures and what needs a look; not the company's overview",
                 ProtonEndpoint.Of<DashboardController>(nameof(DashboardController.Get))),
             [ProtonPage.Projects] = new("projects", "the list of projects (sites in Execution); client_id for one client's",
                 ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.List))),
@@ -49,6 +52,12 @@ public static class DesignTargets
                     [ProtonPageTab.Utilization] = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Utilization)),
                     [ProtonPageTab.Money] = null,
                     [ProtonPageTab.Entries] = null,
+                },
+                // the page's own rules for them
+                TabNeeds = new Dictionary<ProtonPageTab, string>
+                {
+                    [ProtonPageTab.Money] = PermissionCodes.FinancialView,
+                    [ProtonPageTab.Entries] = PermissionCodes.WorkEntryViewAll,
                 },
             },
             [ProtonPage.NotLogging] = new("who isn't logging", "Design employees who logged nothing this week",
@@ -96,19 +105,27 @@ public static class DesignTargets
                 RecordOptional = true,
                 TakesDay = true,
                 Options = new HashSet<ProtonOpenOption> { ProtonOpenOption.Overtime },
+                EmployeeOnly = true,
             },
             [ProtonSurface.RequestTimeOff] = new("the time off request form", "ask for time off; not the my_time_off page",
-                ProtonEndpoint.OfWrite<MeTimeOffController>(nameof(MeTimeOffController.Ask)), OnlyIn: DomainCodes.Design),
+                ProtonEndpoint.OfWrite<MeTimeOffController>(nameof(MeTimeOffController.Ask)), OnlyIn: DomainCodes.Design) { EmployeeOnly = true },
             [ProtonSurface.ProjectDepartments] = new("the project's departments", "which departments work on a Design client project",
                 ProtonEndpoint.OfWrite<ProjectDepartmentsController>(nameof(ProjectDepartmentsController.Set)), ProtonRefType.Project, DomainCodes.Design),
             [ProtonSurface.DepartmentShares] = new("the departments' shares", "split a Design project's price between its departments; not payment_history",
-                ProtonEndpoint.OfWrite<ProjectDepartmentsController>(nameof(ProjectDepartmentsController.SetShares)), ProtonRefType.Project, DomainCodes.Design),
-            [ProtonSurface.DepartmentsHistory] = new("the departments' history", "a Design project's departments and shares over time; not budget_history",
+                ProtonEndpoint.OfWrite<ProjectDepartmentsController>(nameof(ProjectDepartmentsController.SetShares)), ProtonRefType.Project, DomainCodes.Design)
+            {
+                AlsoNeeds = [PermissionCodes.FinancialView, PermissionCodes.FinancialWrite],
+            },
+            [ProtonSurface.DepartmentsHistory] = new("the departments' history", "a Design project's departments and shares over time; not its budget's",
                 ProtonEndpoint.Of<ProjectDepartmentsController>(nameof(ProjectDepartmentsController.History)), ProtonRefType.Project, DomainCodes.Design),
             [ProtonSurface.PlanHours] = new("the planned hours", "planned hours for each of a Design project's departments, not logged hours",
                 ProtonEndpoint.OfWrite<ProjectDepartmentsController>(nameof(ProjectDepartmentsController.Set)), ProtonRefType.Project, DomainCodes.Design),
             [ProtonSurface.DepartmentCost] = new("the department's cost", "who logged one department's hours on a project and their cost (item_id: the team)",
-                ProtonEndpoint.Of<ProjectDepartmentsController>(nameof(ProjectDepartmentsController.Get)), ProtonRefType.Project, DomainCodes.Design),
+                ProtonEndpoint.Of<ProjectDepartmentsController>(nameof(ProjectDepartmentsController.Get)), ProtonRefType.Project, DomainCodes.Design)
+            {
+                // the window shows what each hour cost
+                AlsoNeeds = [PermissionCodes.FinancialView],
+            },
             [ProtonSurface.ProjectContributor] = new("their work on the project", "one person's work on a Design project, entry by entry (item_id: the person)",
                 ProtonEndpoint.Of<WorkInsightsController>(nameof(WorkInsightsController.Contributor)), ProtonRefType.Project, DomainCodes.Design),
             [ProtonSurface.BoaEntry] = new("the BOA row", "add a row to a Design project's BOA, or change one (item_id)",
@@ -118,16 +135,30 @@ public static class DesignTargets
                 ProtonEndpoint.OfWrite<ProjectsController>(nameof(ProjectsController.SetProgress)), ProtonRefType.Project),
             [ProtonSurface.ProjectClient] = new("the project's client and type", "a Design project's client, and whether it is internal",
                 ProtonEndpoint.OfWrite<ProjectsController>(nameof(ProjectsController.UpdateBilling)), ProtonRefType.Project, DomainCodes.Design),
-            [ProtonSurface.ProjectAbout] = new("the project's details", "a project's details and photo, read-only; not the project page (open_record) and not edit_project", ProtonRecords.ProjectGet, ProtonRefType.Project),
+            [ProtonSurface.ProjectAbout] = new("the project's details", "a project's details and photo, read-only: not the project page (open_record), nor the form that changes them", ProtonRecords.ProjectGet, ProtonRefType.Project),
             // a project's cost budget and its variation orders, on their own links
             [ProtonSurface.ProjectBudget] = new("the budget window", "set or revise a project's cost budget",
-                ProtonEndpoint.OfWrite<ProjectBudgetsController>(nameof(ProjectBudgetsController.Set)), ProtonRefType.Project),
+                ProtonEndpoint.OfWrite<ProjectBudgetsController>(nameof(ProjectBudgetsController.Set)), ProtonRefType.Project)
+            {
+                AlsoReads = [ProtonEndpoint.Of<ProjectBudgetsController>(nameof(ProjectBudgetsController.Get))],
+                NeedsIn = new Dictionary<string, string>
+                {
+                    [DomainCodes.Design] = PermissionCodes.FinancialWrite,
+                    [DomainCodes.Execution] = PermissionCodes.ProjectPricingManage,
+                },
+            },
             [ProtonSurface.BudgetHistory] = new("the budget's history", "a project's cost budget versions, each with its reason",
                 ProtonEndpoint.Of<ProjectBudgetsController>(nameof(ProjectBudgetsController.Get)), ProtonRefType.Project),
             [ProtonSurface.NewDesignVo] = new("the new variation order form", "a new variation order (VO) on a Design client project",
-                ProtonEndpoint.OfWrite<DesignVosController>(nameof(DesignVosController.Create)), ProtonRefType.Project, DomainCodes.Design),
+                ProtonEndpoint.OfWrite<DesignVosController>(nameof(DesignVosController.Create)), ProtonRefType.Project, DomainCodes.Design)
+            {
+                AlsoReads = [VoRead],
+            },
             [ProtonSurface.SendDesignVo] = new("the send variation order window", "email a Design variation order to the client (item_id)",
-                ProtonEndpoint.OfWrite<DesignVosController>(nameof(DesignVosController.Email)), ProtonRefType.Project, DomainCodes.Design, EmailsSomeone: true),
+                ProtonEndpoint.OfWrite<DesignVosController>(nameof(DesignVosController.Email)), ProtonRefType.Project, DomainCodes.Design, EmailsSomeone: true)
+            {
+                AlsoReads = [VoRead],
+            },
         },
         new Dictionary<ProtonRefType, ProtonRecordKind>
         {
@@ -276,12 +307,6 @@ public sealed class DesignSurfaceRules(
                     ? null
                     : throw new ProtonToolInputException("The project has no departments to plan hours for.");
             case ProtonSurface.DepartmentCost:
-                // the window shows what each hour cost: only for those who see the money
-                if (!context.Access.Has(PermissionCodes.FinancialView))
-                {
-                    throw new ForbiddenException(ErrorCodes.Forbidden, "This user isn't allowed to see that.");
-                }
-
                 var team = input.ItemId ?? throw new ProtonToolInputException("Which department? Give its team id from get_project_departments.");
                 return (await departments.GetAsync(project.Id, cancellationToken)).Departments.Any(d => d.Id == team)
                     ? team
@@ -315,9 +340,9 @@ public sealed class DesignSurfaceRules(
             throw new ProtonToolInputException("Departments' shares and history are only on a Design client project.");
         }
 
-        if (requireMoneyOpen && (!context.Access.Has(PermissionCodes.FinancialView) || !context.Access.Has(PermissionCodes.FinancialWrite) || shown.Money?.IsLocked != false))
+        if (requireMoneyOpen && shown.Money?.IsLocked != false)
         {
-            throw new ProtonToolInputException("The shares can't be changed here: the project's money is locked, or the user can't write money.");
+            throw new ProtonToolInputException("The shares can't be changed here: the project's money is locked.");
         }
     }
 }

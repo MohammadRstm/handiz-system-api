@@ -21,6 +21,47 @@ public static class ProtonJson
     public static JsonObject SchemaOf(Type inputType)
         => (JsonObject)Schemas.GetOrAdd(inputType, BuildSchema).DeepClone();
 
+    /// <summary>
+    /// Leaves an enum field of a schema with only <paramref name="values"/>, worded as the model writes them; a field with
+    /// none left is taken out. It narrows what is offered: the input itself still takes every value, and the tool refuses.
+    /// </summary>
+    public static JsonObject Keep(this JsonObject schema, string field, IEnumerable<string> values)
+    {
+        var kept = values.ToHashSet(StringComparer.Ordinal);
+        var property = schema["properties"]![field]!.AsObject();
+        // a null in the list is what lets an optional field be left out
+        var left = property["enum"]!.AsArray().Where(v => v is null || kept.Contains(v.GetValue<string>())).Select(v => v?.DeepClone()).ToArray();
+        if (left.All(v => v is null))
+        {
+            return schema.Drop(field);
+        }
+
+        property["enum"] = new JsonArray(left);
+        return schema;
+    }
+
+    /// <summary>Takes a field out of a schema, when <paramref name="when"/>: nothing this person can open takes it.</summary>
+    public static JsonObject Drop(this JsonObject schema, string field, bool when = true)
+    {
+        if (when)
+        {
+            schema["properties"]!.AsObject().Remove(field);
+        }
+
+        return schema;
+    }
+
+    /// <summary>Says what a field is for in place of the words on its property.</summary>
+    public static JsonObject Describe(this JsonObject schema, string field, string words)
+    {
+        if (schema["properties"]![field] is JsonObject property)
+        {
+            property["description"] = words;
+        }
+
+        return schema;
+    }
+
     public static string Serialize(object value) => JsonSerializer.Serialize(value, value.GetType(), Options);
 
     private static JsonSerializerOptions Create()

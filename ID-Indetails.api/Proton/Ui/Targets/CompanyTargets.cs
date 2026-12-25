@@ -22,6 +22,9 @@ namespace ID_Indetails.api.Proton.Ui.Targets;
 /// </summary>
 public static class CompanyTargets
 {
+    /// <summary>The billing windows are shown only to those who see the money (the app's billing windows check financial:view first).</summary>
+    private static ProtonEndpoint BillingRead => ProtonEndpoint.Of<InvoicesController>(nameof(InvoicesController.Get));
+
     public static readonly ProtonTargetArea Area = new(
         "Company, clients and money",
         "the company area above the businesses, clients, financials and billing",
@@ -52,7 +55,7 @@ public static class CompanyTargets
             // the figures on these never reach Proton: it only opens them
             [ProtonPage.Schedules] = new("schedules", "each person's weekly working schedule; one person's is open_record schedule",
                 ProtonEndpoint.Of<SchedulesController>(nameof(SchedulesController.List)), Company: true),
-            [ProtonPage.Salaries] = new("salaries", "everyone's pay by month, year or advances (you never read it); year and month; not project_pay",
+            [ProtonPage.Salaries] = new("salaries", "everyone's pay by month, year or advances (you never read it); year and month; not what projects paid",
                 ProtonEndpoint.Of<SalariesController>(nameof(SalariesController.List)), Company: true)
             {
                 Tabs = new Dictionary<ProtonPageTab, ProtonEndpoint?>
@@ -71,9 +74,9 @@ public static class CompanyTargets
             // the app's company settings route needs the company overview's permission
             [ProtonPage.CompanySettings] = new("company settings", "the company area's settings page (\"company settings\"); one section the user names is open_surface settings_section",
                 ProtonEndpoint.Of<CompanyOverviewController>(nameof(CompanyOverviewController.Get)), Company: true),
-            [ProtonPage.TimeOff] = new("time off", "time off requests to decide, current and past; not my_time_off",
+            [ProtonPage.TimeOff] = new("time off", "time off requests to decide, current and past; not the user's own",
                 ProtonEndpoint.Of<TimeOffController>(nameof(TimeOffController.List)), Company: true),
-            [ProtonPage.CompanyReports] = new("the company's reports", "the company's monthly or annual report PDFs; year and month; not project_report",
+            [ProtonPage.CompanyReports] = new("the company's reports", "the company's monthly or annual report PDFs; year and month; not one project's",
                 ProtonEndpoint.Of<CompanyReportsController>(nameof(CompanyReportsController.Monthly)), Company: true)
             {
                 Tabs = new Dictionary<ProtonPageTab, ProtonEndpoint?> { [ProtonPageTab.Monthly] = null, [ProtonPageTab.Annual] = null },
@@ -106,8 +109,8 @@ public static class CompanyTargets
             [ProtonSurface.NewInvoice] = new("a new invoice", "a new invoice on a project",
                 ProtonEndpoint.OfWrite<InvoicesController>(nameof(InvoicesController.Create)), ProtonRefType.Project),
             [ProtonSurface.RecordPayment] = new("the record payment form", "record a client payment, optionally for one invoice (item_id)",
-                ProtonEndpoint.OfWrite<PaymentsController>(nameof(PaymentsController.Record)), ProtonRefType.Project),
-            [ProtonSurface.PaymentHistory] = new("the payment's history", "the history of every change to what a client pays on a project; not the Customer payment window (project_payment_terms)",
+                ProtonEndpoint.OfWrite<PaymentsController>(nameof(PaymentsController.Record)), ProtonRefType.Project) { AlsoReads = [BillingRead] },
+            [ProtonSurface.PaymentHistory] = new("the payment's history", "the history of every change to what a client pays on a project; not the Customer payment window",
                 ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.PaymentChanges)), ProtonRefType.Project),
             [ProtonSurface.BlockedChange] = new("the blocked change", "a change the profit floor held, waiting for a decision (item_id)",
                 ProtonEndpoint.Of<BlockedChangesController>(nameof(BlockedChangesController.Get)), ProtonRefType.Project),
@@ -115,13 +118,13 @@ public static class CompanyTargets
             [ProtonSurface.ViewInvoice] = new("the invoice", "one invoice with its PDF and print, not the draft editor (item_id)",
                 ProtonEndpoint.Of<InvoicesController>(nameof(InvoicesController.Get)), ProtonRefType.Project),
             [ProtonSurface.SendInvoice] = new("the send invoice window", "email an invoice to the client (item_id)",
-                ProtonEndpoint.OfWrite<InvoicesController>(nameof(InvoicesController.Email)), ProtonRefType.Project, EmailsSomeone: true),
+                ProtonEndpoint.OfWrite<InvoicesController>(nameof(InvoicesController.Email)), ProtonRefType.Project, EmailsSomeone: true) { AlsoReads = [BillingRead] },
             [ProtonSurface.AutoInvoice] = new("Auto invoice", "a plan of invoices issued and emailed on their days",
-                ProtonEndpoint.OfWrite<InvoicesController>(nameof(InvoicesController.CreatePlan)), ProtonRefType.Project, EmailsSomeone: true),
+                ProtonEndpoint.OfWrite<InvoicesController>(nameof(InvoicesController.CreatePlan)), ProtonRefType.Project, EmailsSomeone: true) { AlsoReads = [BillingRead] },
             [ProtonSurface.ViewReceipt] = new("the payment's receipt", "one payment's receipt PDF, to download or email (item_id)",
-                ProtonEndpoint.Of<PaymentsController>(nameof(PaymentsController.Receipt)), ProtonRefType.Project, EmailsSomeone: true),
+                ProtonEndpoint.Of<PaymentsController>(nameof(PaymentsController.Receipt)), ProtonRefType.Project, EmailsSomeone: true) { AlsoReads = [BillingRead] },
             [ProtonSurface.EditInvoice] = new("the draft invoice", "edit a draft invoice not issued yet (item_id); not view_invoice",
-                ProtonEndpoint.OfWrite<InvoicesController>(nameof(InvoicesController.Update)), ProtonRefType.Project),
+                ProtonEndpoint.OfWrite<InvoicesController>(nameof(InvoicesController.Update)), ProtonRefType.Project) { AlsoReads = [BillingRead] },
             // people and pay in the company area: the windows open, Proton never reads the pay in them
             [ProtonSurface.AddSupportStaff] = new("the add support staff form", "add a cleaner or driver: support staff with a fixed salary and no account",
                 ProtonEndpoint.OfWrite<EmployeesController>(nameof(EmployeesController.AddSupportStaff)), Company: true),
@@ -309,14 +312,10 @@ public sealed class CompanyRecordReader(
 /// </summary>
 public sealed class CompanySurfaceRules(IInvoiceService invoices) : IProtonSurfaceRules
 {
-    /// <summary>The billing windows are shown only to those who see the money, as the app's billing windows are.</summary>
-    private static readonly ProtonEndpoint BillingRead = ProtonEndpoint.Of<InvoicesController>(nameof(InvoicesController.Get));
-
     public bool Checks(ProtonSurface surface) => surface == ProtonSurface.EditInvoice;
 
     public async Task<long?> ItemAsync(OpenSurfaceInput input, ProtonRef? record, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        await context.RequireAsync(BillingRead);
         var id = input.ItemId ?? throw new ProtonToolInputException("Which invoice? Give its id from list_invoices.");
         var invoice = await invoices.GetAsync(id, cancellationToken);
         if (invoice.Project.Id != record?.Id)

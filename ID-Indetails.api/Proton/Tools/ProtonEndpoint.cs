@@ -40,6 +40,8 @@ public sealed record ProtonEndpoint(string Name, IReadOnlyList<string> Policies,
         "BoardLayouts.Get",
         // the person's own phones and push settings: their service reads only the caller's
         "Devices.List", "NotificationSettings.Get",
+        // the person's own permissions, as My access lists them: its service reads only the caller's
+        "Profile.Permissions",
         // the discussion with a client decides who takes part in it, from the project, never from a permission
         "ProjectPortalDiscussion.Messages",
     };

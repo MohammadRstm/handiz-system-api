@@ -55,6 +55,7 @@ public static class ProtonStatus
         ["list_domain_expenses"] = "Going through the expenses…",
         ["get_leads"] = "Going through the leads…",
         ["get_lead_searches"] = "Checking the lead searches…",
+        ["get_my_permissions"] = "Checking what your access includes…",
         ["open_record"] = "Opening it…",
         ["open_page"] = "Opening it…",
         ["offer_choices"] = "Lining up the options…",

@@ -157,8 +157,8 @@ public class ProtonNavigationReachTests(ProtonApiFactory api) : IClassFixture<Pr
         (await CallAsync(superAdmin, "open_surface", new { surface = "settings_section", section = "types" })).Opened!.SettingsSection.ShouldBe(ProtonSettingsSection.Types);
         (await CallAsync(superAdmin, "open_surface", new { surface = "settings_section", section = "media" })).Opened.ShouldBe(new ProtonUiCommand(
             ProtonUiCommandType.OpenSurface, "settings", Domain: DomainCodes.Social, Surface: ProtonSurface.SettingsSection, SettingsSection: ProtonSettingsSection.Media));
-        Status((await CallAsync(designAdmin, "open_surface", new { surface = "settings_section", section = "types" })).Result).ShouldBe("invalid");
-        Status((await CallAsync(designAdmin, "open_surface", new { surface = "settings_section", section = "media" })).Result).ShouldBe("invalid");
+        Status((await CallAsync(designAdmin, "open_surface", new { surface = "settings_section", section = "types" })).Result).ShouldBe("forbidden");
+        Status((await CallAsync(designAdmin, "open_surface", new { surface = "settings_section", section = "media" })).Result).ShouldBe("forbidden");
         // a super admin manages departments on the company overview
         Status((await CallAsync(superAdmin, "open_surface", new { surface = "settings_section", section = "teams" })).Result).ShouldBe("invalid");
         (await CallAsync(superAdmin, "open_surface", new { surface = "company_overview_tab", tab = "meetings" })).Opened!.CompanyTab.ShouldBe(ProtonCompanyTab.Meetings);

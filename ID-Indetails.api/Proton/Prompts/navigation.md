@@ -52,7 +52,7 @@ asked for the form. Confirm dialogs (completing a project, deactivating someone,
   media area, optionally on a `day` to come and in a campaign (`item_id`): it posts nothing.
 - Also on a project: `project_budget` (set or revise its cost budget) and `budget_history`, `new_design_vo` and
   `send_design_vo` (`item_id`; it emails the client) on a Design client project, and `supervision_taken` on a client
-  site. `my_access` opens the user's own permissions.
+  site. `my_access` opens the user's own permissions; `get_my_permissions` tells you them.
 - `get_my_notifications` says what each notification is about (`subject`, `subject_id`); `open_page notifications` with
   `notification_id` opens what one is about, as clicking it would. It doesn't mark it read.
 - The Website area is the company's public website, not a business: its projects (find them with `find` and `types`

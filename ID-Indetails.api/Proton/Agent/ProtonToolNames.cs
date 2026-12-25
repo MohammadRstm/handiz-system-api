@@ -19,6 +19,7 @@ public static class ProtonToolNames
         ["calculate"] = "Calculator",
         ["add_up"] = "Calculator",
         ["present_data"] = "Charts and tables",
+        ["get_my_permissions"] = "Your access",
         ["get_attention"] = "Needs attention",
         ["get_money_attention"] = "Money needing attention",
         ["summarize_changes"] = "What changed",

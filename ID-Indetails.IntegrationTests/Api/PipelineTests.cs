@@ -106,7 +106,7 @@ public class PipelineTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactor
         (await Client.GetAsync(Url, admin.AccessToken)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var refused = await OpenPipelineTabAsync(admin);
         refused.Opened.ShouldBeNull();
-        refused.Result["status"]!.GetValue<string>().ShouldBe("invalid");
+        refused.Result["status"]!.GetValue<string>().ShouldBe("forbidden");
 
         await GrantAsync(superAdmin, admin, PermissionCodes.FinancialView);
         var pipeline = await PipelineAsync(admin);

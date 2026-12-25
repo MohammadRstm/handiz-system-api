@@ -1,8 +1,12 @@
 using System.ComponentModel;
+using ID_Indetails.api.Business.Auth;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Payroll;
+using ID_Indetails.api.DTO.Response.Permissions;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Agent;
+using ID_Indetails.api.Proton.Memory;
 using ID_Indetails.api.Services.Notifications.Abstraction;
 using ID_Indetails.api.Services.Payroll.Abstraction;
 using ID_Indetails.api.Services.Permissions.Abstraction;
@@ -61,6 +65,108 @@ public sealed class GetPermissionsTool(IPermissionManagementService permissions)
 
         return ProtonToolOutput.Of(new PermissionsResult(rows, person));
     }
+}
+
+public sealed record MyPermissionsQuery
+{
+    [Description("Words for one thing (\"salaries\", \"void an invoice\"): whether they hold what is about it. Leave out for all they hold, in one call.")]
+    public string? Query { get; init; }
+}
+
+/// <param name="Allows">What the permission lets its holder do or see.</param>
+/// <param name="Business">The one business or area it is limited to.</param>
+/// <param name="EmployeesOnly">Only an employee can have it: no admin holds it, whoever asks for it.</param>
+public sealed record MyPermissionRow(string Allows, string Explained, bool Held, string? Business, bool? EmployeesOnly);
+
+/// <param name="Holds">What they hold: only without words to look for.</param>
+/// <param name="HoldsEverything">A super admin's, in place of the list.</param>
+/// <param name="GivenByHand">Of what they hold, given on top of their role.</param>
+/// <param name="TakenAway">Their role gives them, but they don't hold them.</param>
+public sealed record MyPermissionsResult(
+    string Role,
+    IReadOnlyList<string> Sees,
+    string? HoldsEverything = null,
+    IReadOnlyList<string>? Holds = null,
+    IReadOnlyList<string>? GivenByHand = null,
+    IReadOnlyList<string>? TakenAway = null,
+    IReadOnlyList<MyPermissionRow>? Matches = null,
+    string? Note = null);
+
+/// <summary>
+/// What the person asking holds themselves, as their own My access page lists it: never anyone else's, and it changes
+/// nothing. With words it also says what the app has that they don't hold, so a closed thing isn't called missing.
+/// </summary>
+public sealed class GetMyPermissionsTool(IPermissionManagementService permissions) : ProtonTool<MyPermissionsQuery>
+{
+    private const int MaxMatches = 8;
+
+    public override string Name => "get_my_permissions";
+
+    public override string Description =>
+        "What this user's own access includes: their role, the businesses and areas they see, and the permissions they hold. " +
+        "With query, whether they hold what is about it, so you can tell something closed to them from something the app doesn't have. " +
+        "Only the user's own, read as it is now; someone else's is another tool, for those who manage permissions.";
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<ProfileController>(nameof(ProfileController.Permissions));
+
+    protected override async Task<ProtonToolOutput> RunAsync(MyPermissionsQuery input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var access = context.Access;
+        var mine = new MyPermissionsResult(access.Role, access.VisibleDomains.Where(context.Shows).Select(ProtonCompanyFactsService.AreaName).ToList());
+        if (input.Query?.Trim() is { Length: > 0 } query)
+        {
+            var matches = Matching(query, context);
+            return ProtonToolOutput.Of(mine with
+            {
+                Matches = matches,
+                Note = matches.Count == 0 ? "No permission is about these words. Try others, or go through your tools: what neither has, the app may not have." : null,
+            });
+        }
+
+        if (access.IsSuperAdmin)
+        {
+            return ProtonToolOutput.Of(mine with
+            {
+                HoldsEverything = "Every permission there is, except what only employees have: logging hours, their own work entries, asking for time off.",
+            });
+        }
+
+        var held = (await permissions.GetMineAsync(cancellationToken)).Where(p => context.Shows(DomainOf(p.Code))).ToLookup(p => p.Source, p => p.Description);
+        return ProtonToolOutput.Of(mine with
+        {
+            Holds = [.. held[PermissionSource.Role], .. held[PermissionSource.Granted]],
+            GivenByHand = held[PermissionSource.Granted].ToList() is { Count: > 0 } given ? given : null,
+            TakenAway = held[PermissionSource.Removed].ToList() is { Count: > 0 } taken ? taken : null,
+        });
+    }
+
+    /// <summary>The permissions with the most of these words in them, held or not; one of a business this app doesn't show is left out.</summary>
+    private static List<MyPermissionRow> Matching(string query, ProtonToolContext context)
+    {
+        var words = ProtonToolIndex.Words(query).ToHashSet();
+        var scored = PermissionCatalog.Definitions
+            .Where(d => context.Shows(d.DomainCode))
+            .Select(d => (Definition: d, Score: Score(d)))
+            .Where(d => d.Score > 0)
+            .OrderByDescending(d => d.Score)
+            .ToList();
+        return scored.TakeWhile(d => d.Score == scored[0].Score).Take(MaxMatches).Select(d => new MyPermissionRow(
+            d.Definition.Description,
+            PermissionExplanations.Of(d.Definition.Code),
+            context.Access.Has(d.Definition.Code),
+            d.Definition.DomainCode is { } domain ? ProtonCompanyFactsService.AreaName(domain) : null,
+            PermissionCatalog.OwnWork.Contains(d.Definition.Code) ? true : null)).ToList();
+
+        // a word in its name or code says more than one in its explanation
+        int Score(PermissionCatalog.Definition definition)
+        {
+            var named = ProtonToolIndex.Words($"{definition.Code} {definition.Description}").ToHashSet();
+            var explained = ProtonToolIndex.Words(PermissionExplanations.Of(definition.Code)).ToHashSet();
+            return words.Sum(w => named.Contains(w) ? 2 : explained.Contains(w) ? 1 : 0);
+        }
+    }
+
+    private static string? DomainOf(string code) => PermissionCatalog.Definitions.FirstOrDefault(d => d.Code == code)?.DomainCode;
 }
 
 public sealed record HourExcusesQuery

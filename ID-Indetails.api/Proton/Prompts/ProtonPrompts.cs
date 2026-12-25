@@ -22,13 +22,22 @@ public static class ProtonPrompts
     /// </summary>
     private static readonly string Tools = Read("tools.md");
 
-    public static string ChatVersion { get; } = Version($"{Chat}\n\n{Tools}");
+    /// <summary>For everyone but a super admin: what is closed to them, and how to speak of it.</summary>
+    private static readonly string Access = Read("access.md");
+
+    /// <summary>For a super admin, to whom everything is open.</summary>
+    public static string FullAccess { get; } = Read("access-full.md");
+
+    public static string ChatVersion { get; } = Version($"{Chat}\n\n{Tools}\n\n{Access}\n\n{FullAccess}");
 
     /// <summary>The chat prompt with the app's name filled in: the same for everyone, so it stays cached.</summary>
     public static string ChatFor(string productName) => Chat.Replace(ProductToken, productName);
 
     /// <summary>How to load the tools of <paramref name="list"/> (<see cref="Agent.ProtonToolList"/>): the same for everyone with the same tools.</summary>
     public static string ToolsFor(string list) => Tools.Replace("{tools}", list);
+
+    /// <summary>What is closed to someone, as <see cref="Agent.ProtonAccessNote"/> lists it: the same for everyone with the same access.</summary>
+    public static string AccessFor(string closed) => Access.Replace("{access}", closed);
 
     /// <summary>For summarising a chat's older questions, when it has grown long: what to carry over, and how.</summary>
     public static string Summary { get; } = Read("compaction.md");

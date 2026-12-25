@@ -11,7 +11,7 @@ namespace ID_Indetails.api.Proton.Agent;
 public static class ProtonToolList
 {
     /// <summary>A part of the app, with the controllers whose endpoints its tools stand in for (<see cref="ProtonEndpoint.Name"/>).</summary>
-    /// <param name="Domain">Left out of the list when the app doesn't show this business.</param>
+    /// <param name="Domain">The one business or service area it is about: left out of the list when the app doesn't show it.</param>
     private sealed record Area(string Title, string Controllers, string? Domain = null);
 
     private static readonly Area[] Areas =
@@ -19,15 +19,15 @@ public static class ProtonToolList
         new("Projects", "Projects ProjectDepartments ProjectTypes DesignVos Requirements ProjectFiles ProjectPortal ProjectPortalContent ProjectPortalDiscussion Boa Meetings"),
         new("Clients", "Clients"),
         new("Projects' money", "Finance FinanceInsights Invoices Payments ProjectBudgets Expenses ExpenseCategories BlockedChanges BillingSettings AccountLabels"),
-        new("The company's money", "CompanyOverview CompanyCash Overhead"),
+        new("The whole company's money", "CompanyOverview CompanyCash Overhead"),
         new("People, hours and time off", "Employees EmployeeWork Salaries HourExcuses WorkEntries WorkInsights Reports MyWork TimeOff MeTimeOff Holidays Schedules CompanyCalendar ReopenedMonths Teams Invitations Permissions"),
         new("Execution sites", "Boqs Labour Pocket SiteExpenses SiteLogs SiteMoney SiteRecords SupervisionWithdrawals AccountFigures", DomainCodes.Execution),
         new("Company settings and activity", "Company DomainSettings Activity Dashboard"),
         new("The user's own app, chats and notifications", "Profile Devices NotificationSettings Notifications Messages BoardLayouts BugReports"),
-        new("The public website", "Website WebsiteAnalytics"),
-        new("Social media", "Social SocialAds SocialAnalytics SocialAssets SocialCampaigns SocialEnquiries SocialGenerations SocialLeads SocialLinks SocialPlanRuns SocialPosts"),
-        new("New business (Lead Search)", "Leads LeadSearches LeadSearchSetup"),
-        new("Hiring", "Talent"),
+        new("The public website", "Website WebsiteAnalytics", DomainCodes.Website),
+        new("Social media", "Social SocialAds SocialAnalytics SocialAssets SocialCampaigns SocialEnquiries SocialGenerations SocialLeads SocialLinks SocialPlanRuns SocialPosts", DomainCodes.Social),
+        new("New business (Lead Search)", "Leads LeadSearches LeadSearchSetup", DomainCodes.Leads),
+        new("Hiring", "Talent", DomainCodes.Talent),
         new("Proton itself", "Proton"),
     ];
 
@@ -66,6 +66,7 @@ public static class ProtonToolList
         ["read_handed_out_work"] = "what the user asked others to do",
         ["list_hour_excuses"] = "hours excused in someone's month",
         ["get_permissions"] = "who may do what",
+        ["get_my_permissions"] = "what the user's own access includes",
         ["list_schedules"] = "each person's working hours",
         ["get_domain_settings"] = "the rules for logging work",
         ["get_my_notification_settings"] = "their quiet hours and muted kinds",
@@ -92,6 +93,17 @@ public static class ProtonToolList
                 + (changes.Count > 0 ? $"Changes: {string.Join(", ", changes)}." : "");
         }));
     }
+
+    /// <summary>The parts of the app with tools, none of which this person has.</summary>
+    public static IReadOnlyList<string> WhollyClosed(IEnumerable<IProtonTool> open, IEnumerable<IProtonTool> closed)
+    {
+        var has = open.Select(AreaOf).ToHashSet();
+        var lacks = closed.Select(AreaOf).ToHashSet();
+        return Areas.Where(a => lacks.Contains(a) && !has.Contains(a)).Select(a => a.Title).ToList();
+    }
+
+    /// <summary>The business or service area a tool is about, when it is one's alone.</summary>
+    public static string? DomainOf(IProtonTool tool) => tool.OnlyInDomain ?? AreaOfController.GetValueOrDefault(ControllerOf(tool))?.Domain;
 
     /// <summary>Where the list puts a tool; null for a controller no area names yet.</summary>
     public static string? TitleOf(IProtonTool tool) => AreaOfController.GetValueOrDefault(ControllerOf(tool))?.Title;

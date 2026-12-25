@@ -42,7 +42,8 @@ POST /api/proton/messages
   `[HasPermission]` policies for the caller with ASP.NET Core's `IAuthorizationService` — the same policies, handler
   and permission cache an HTTP call to that endpoint uses. A tool the user fails is not even offered to the model;
   called anyway, it is refused. Inside, the service still applies its own checks (another domain's record reads as
-  not found, money only with `financial:view`). Proton keeps no permission list of its own.
+  not found, money only with `financial:view`). Proton keeps no permission list of its own. It is also told what those
+  policies leave the person ([What Proton knows about someone's access](#what-proton-knows-about-someones-access)).
 - **No extra hop.** Tools call the services in process, in the request's scope, with the request's `ICurrentUser`:
   no HTTP call back into the API, and each tool is one service call (plus the request validator that endpoint runs).
   Authorization results are cached for the duration of one question.
@@ -95,6 +96,7 @@ POST /api/proton/messages
 | `list_projects` | `GET /api/projects` | filters, sorting, `overdue_only` |
 | `get_project_departments` | `GET /api/projects/{id}/departments` (+ `/history` with `financial:view`) | Design client projects: each department's share of the price (`share_percent`, `share_of_price` in USD with its variation orders), cost, minutes, what is left of the share (`left_of_share`), `unconverted_labour` (labour with no exchange rate on its day, listed, not counted) and its people with their minutes (never a person's cost, which with their minutes is their hourly cost); money only with `financial:view` |
 | `list_design_vos` | `GET /api/projects/{id}/design-vos` (+ `/outside-scope`) | Design only, `financial:view`. With no project: every project's VOs, newest first (the newest 50 listed; how many wait for the client and what they come to count them all), or only those of one `status`. With a project: the price, each VO's lines, status, split and department amounts, the hours outside the agreed scope, and the department ids for a split |
+| `get_my_permissions` | `GET /api/me/permissions` | the user's own access, and nobody else's: the businesses they see, what they hold, what was given or taken away by hand; with `query`, whether they hold what the words name. For a super admin nothing is read |
 | `get_permissions`, `list_hour_excuses` | `GET /api/users/{id}/permissions`, the month's salary detail | someone's permissions with what their role gives; the excuses in someone's month with their ids, never what they are worth |
 | `list_my_devices`, `get_my_notification_settings` | `GET /api/me/devices`, `/api/me/notification-settings` | the user's own phones and push settings |
 | `get_project` | `GET /api/projects/{id}` | details, its departments' names and the overdue flag; no money |
@@ -212,8 +214,9 @@ described to the model in full; the others are sent with `defer_loading`, so the
   when a new tool has none.
 - **It loads what it needs** with `search_tools` (`ProtonToolSearch`, `ProtonToolIndex`): exact names load those tools; other
   words are matched to tools' names, descriptions and inputs, the same words always finding the same tools, at most 10. Tools
-  that prepare a change come after the others unless the words ask for a change. The index is built from the tools the
-  person has, so a search can't name one they may not use, and calling it anyway is refused as before.
+  that prepare a change come after the others unless the words ask for a change. Only tools the person has are loaded.
+  When what fits best is all closed to them, the answer says so and names those tools, so a closed thing isn't told as
+  a missing one; calling one anyway is refused as before.
 - **Searching isn't held against the question**: a search is no lookup, and up to 4 model calls that only search don't count
   towards its limit. `diagnostics.tool_searches` keeps the tools each search loaded, never the words searched for.
 - It replaced the provider's own tool search on 25 December 2026. That one found the right tool nearly always when it was
@@ -223,6 +226,32 @@ described to the model in full; the others are sent with `defer_loading`, so the
 A tool that refuses its input says which field is wrong and what it takes (`ProtonInputErrors`), so the next call can be
 right. When a new tool is added, put it in reach: words people would use in its description, a hint in
 `ProtonToolList.Hints` when its name doesn't say enough, and a line in `ProtonToolDiscoveryTests` with such a question.
+
+## What Proton knows about someone's access
+
+Being refused was not enough: Proton used to list every page of the app to everyone, so it could send people to pages
+that wouldn't open for them, and say something didn't exist when it was only closed. Since 25 December 2026 it knows
+beforehand what the person asking can open and do. This guards nothing: every check the API made, it still makes.
+
+- **One source.** `ProtonReach` asks, for every page, tab, window, record kind and part of a page, the question the app
+  asks when it opens (`ProtonPlaces`): its endpoint's policies through `IAuthorizationService`, its business, its own
+  permission. The opening tools use the same `ProtonPlaces`, so what is offered and what opens can't drift apart, and
+  tests hold them together for every place and many kinds of access. There is no second list of permissions.
+- **What is closed isn't offered.** `open_page`, `open_surface`, `open_record` and `show_spot` name only what is open to
+  the person, in their descriptions and in the values they take (`ProtonPlacesTool`), so less access makes them shorter.
+- **What is closed is said to be closed.** The prompt ends with what the app has and their access leaves out
+  (`ProtonAccessNote`, `Prompts/access.md`): whole areas by name, then pages, kinds of record `find` can't look
+  for, windows and subjects, about 600 tokens at most; a window on a kind of record they can't open isn't repeated.
+  Proton names it as closed, says who can change that, and never says what is in it. It is made from access alone, so it
+  is cached and the same for everyone with the same access.
+- **A super admin holds everything** (the owner, 25 December 2026), so nothing is evaluated to tell Proton so
+  (`Prompts/access-full.md`, one paragraph). Two things are left out for them: an employee's own pages (logging hours,
+  time off), and a business the app doesn't show. The check when something opens or changes still runs.
+- **Closed, wrong or unknown.** A tool's refusal is `forbidden` when it is about the person's access, `invalid` when the
+  input is wrong or the app has no such thing, `not_found` for one record they can't see or that isn't there. Those two
+  stay one answer, so nobody learns that a record exists.
+- **Changes count at once.** Access is resolved for every question. A chat ends when it changed since the last one, and
+  a change made while Proton is answering stops its next lookup (`ProtonToolbox`, by the access fingerprint).
 
 ## Project files, the portal and the discussion (Proton Phase 2)
 
@@ -2202,6 +2231,11 @@ answer text never go to the logs.
   `PROTON_EVAL_API_KEY=... dotnet test ID-Indetails.IntegrationTests --filter "FullyQualifiedName~ProtonEvalTests|FullyQualifiedName~ProtonMindEvalTests" --logger "console;verbosity=detailed"`.
   To run again only the cases that failed, name them in `PROTON_EVAL_ONLY`, separated by commas
   (`PROTON_EVAL_ONLY="spending by category,a yes answers the card"`): the others call no model and pass untested.
+- Access (`ProtonReachTests`, `ProtonAccessTests`): for super admins, admins and employees of each business and service
+  area, and people with permissions given or taken by hand, with Execution shown and not: every page, tab and window
+  opens exactly when Proton was offered it; nothing closed is named in a tool; the prompt lists what is closed; a
+  super admin's shortcut equals the full check; closed is told from missing; a permission changed between questions
+  or during one counts at once; nobody reads anyone else's permissions.
 - Navigation (`ProtonUiTests`, `ProtonNavigationTests`): the command contract (no address fields), one navigation per
   reply, page-context and choice validation; records opened only if visible; pages only for their endpoint's
   permission and from the fixed list; post-confirm navigation only after success and when the card said so; page

@@ -102,7 +102,7 @@ one project's.
 
 - Labour is never per person. Never work out, estimate or hint at one person's pay, cost or hourly cost from it, even
   when a department or a project has one person: a department's labour is still never a person's pay. If asked for
-  someone's cost, say you don't have access to that, and that the Salaries page has it for those who may see it.
+  someone's cost, say you don't have access to that; name the Salaries page only if it is one this user can open.
 - The outside-scope share is the part of the labour cost logged on hours an admin marked as outside the agreed scope:
   quote `outside_scope_pct` and its cost as the tool gives them. Call it high or low only if a rule says so; none does.
 - Say what was left out when it matters (`basis.omitted`): fixed salaries, paid leave and the overtime premium are

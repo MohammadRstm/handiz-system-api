@@ -35,6 +35,10 @@ public class DesignTargetsTests
         new DateOnly(2026, 12, 16),
         DayOfWeek.Monday);
 
+    /// <summary>open_surface refuses the window to this person, as a matter of their access, before it reads anything.</summary>
+    private static async Task<bool> ClosedAsync(ProtonSurface surface, string person)
+        => await ProtonPlaces.SurfaceAsync(surface, DomainCodes.Design, ProtonTestPeople.Context(ProtonTestPeople.All[person])) is { ByAccess: true };
+
     private static OpenSurfaceInput Input(ProtonSurface surface, long? item = null) => new() { Surface = surface, Id = 7, ItemId = item };
 
     private static ProjectDepartmentsResponse Departments(params long[] teams) => new()
@@ -89,7 +93,9 @@ public class DesignTargetsTests
         (await fixture.Rules.ItemAsync(Input(ProtonSurface.DepartmentCost, 4), Villa, ContextOf(PermissionCodes.FinancialView), default)).ShouldBe(4);
         await Should.ThrowAsync<NotFoundException>(() => fixture.Rules.ItemAsync(Input(ProtonSurface.DepartmentCost, 9), Villa, ContextOf(PermissionCodes.FinancialView), default));
         await Should.ThrowAsync<ProtonToolInputException>(() => fixture.Rules.ItemAsync(Input(ProtonSurface.DepartmentCost), Villa, ContextOf(PermissionCodes.FinancialView), default));
-        await Should.ThrowAsync<ForbiddenException>(() => fixture.Rules.ItemAsync(Input(ProtonSurface.DepartmentCost, 4), Villa, ContextOf(), default));
+        // the money is asked before the window's own rules, as for every window
+        (await ClosedAsync(ProtonSurface.DepartmentCost, "design admin")).ShouldBeTrue();
+        (await ClosedAsync(ProtonSurface.DepartmentCost, "design admin who sees money")).ShouldBeFalse();
     }
 
     [Fact]
@@ -130,7 +136,9 @@ public class DesignTargetsTests
         (await fixture.Rules.ItemAsync(Input(ProtonSurface.DepartmentShares), Villa, money, default)).ShouldBeNull();
         (await fixture.Rules.ItemAsync(Input(ProtonSurface.DepartmentsHistory), Villa, ContextOf(), default)).ShouldBeNull();
         (await fixture.Rules.ItemAsync(Input(ProtonSurface.PlanHours), Villa, ContextOf(), default)).ShouldBeNull();
-        await Should.ThrowAsync<ProtonToolInputException>(() => fixture.Rules.ItemAsync(Input(ProtonSurface.DepartmentShares), Villa, ContextOf(PermissionCodes.FinancialView), default));
+        // changing them needs money to be written, not only seen
+        (await ClosedAsync(ProtonSurface.DepartmentShares, "design admin who sees money")).ShouldBeTrue();
+        (await ClosedAsync(ProtonSurface.DepartmentShares, "super admin")).ShouldBeFalse();
 
         fixture.Projects.Setup(p => p.GetAsync(7, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProjectResponse { BillingType = BillingType.Client, Money = new ProjectMoneyResponse { IsLocked = true } });

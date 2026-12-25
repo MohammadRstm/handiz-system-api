@@ -378,3 +378,8 @@ ID-Indetails.api/App_Data/
 
 # Load-test output: rosters, snapshots, k6 results and reports (load-tests/README.md).
 load-tests/reports/
+
+# Benchmark answers and plans with names in them (research/proton-bench/README.md).
+research/proton-bench/runs/
+research/proton-bench/blind/
+research/proton-bench/plan.json

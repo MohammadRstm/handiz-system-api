@@ -136,7 +136,7 @@ POST /api/proton/messages
 | `get_recent_activity` | `GET /api/activity` | reads pages newest first until the period starts (3 pages at most) |
 | `list_meetings` | `GET /api/meetings` | at most 92 days; `mine` keeps only the meetings the user set |
 | `get_domain_dashboard` | `GET /api/dashboard/{domain}` + deadlines | |
-| `list_clients` / `get_client` | `GET /api/clients`, `/{id}` | |
+| `list_clients` / `get_client` | `GET /api/clients`, `/{id}` | the list says how it is ordered (`order`): highest first, or lowest first when asked |
 | `get_clients_overview` | `GET /api/clients/overview` | the client list's header figures (clients, archived, with work going on, without projects, added this month, the newest) and the clients on the books month by month, by domain or all the user sees |
 | `get_domain_finance` | `GET /api/finance/{domain}/summary` | split into `period` (cash, net of TVA: received, the TVA collected, expected revenue, cost, `period_cash_profit`), `as_of_today` (billing, TVA included, against `agreed_with_tva`) and `all_time` (agreed revenue and profit) |
 | `get_money_by_month` | `GET /api/finance/{domain}/monthly` | received, expected revenue, cost by source and `period_cash_profit` month by month (2–36 months); heavy |

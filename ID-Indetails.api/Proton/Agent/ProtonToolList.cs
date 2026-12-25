@@ -52,7 +52,7 @@ public static class ProtonToolList
         ["get_billing_overview"] = "what clients owe, by age",
         ["get_blocked_change"] = "a change refused because it would end a project's profit",
         ["read_pipeline"] = "from leads to money owed",
-        ["list_exchange_rates"] = "LBP and other currencies against the dollar",
+        ["list_exchange_rates"] = "the Lebanese pound against the dollar",
         ["list_overhead"] = "rent, software and the company's other running costs",
         ["analyze_employee_utilization"] = "hours logged against hours expected, person by person",
         ["analyze_team_workload"] = "who is overloaded, who has room",

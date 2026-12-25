@@ -51,4 +51,5 @@ internal static class ProtonNotices
 }
 
 /// <summary>How long a streamed model call may go without writing: before its first words, and between them.</summary>
-internal sealed record ProtonSilence(TimeSpan BeforeWriting, TimeSpan WhileWriting);
+/// <param name="ToLookupsEnd">The first of the two is the time left for lookups: a call given up then ran out of it, it didn't fail.</param>
+internal sealed record ProtonSilence(TimeSpan BeforeWriting, TimeSpan WhileWriting, bool ToLookupsEnd);

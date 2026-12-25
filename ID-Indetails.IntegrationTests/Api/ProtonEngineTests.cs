@@ -1,10 +1,16 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Constants;
+using ID_Indetails.api.Data;
 using ID_Indetails.api.DTO.Response.Auth;
 using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Agent;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
@@ -95,8 +101,10 @@ public class ProtonEngineTests(ProtonEngineApiFactory api) : IClassFixture<Proto
         await AskAsync(superAdmin, new { conversationId = first.ConversationId, text = "And again" });
 
         var tools = api.Anthropic.Requests[0]["tools"]!.AsArray();
-        tools.ShouldContain(t => t!["type"] != null && t["type"]!.GetValue<string>().StartsWith("tool_search_tool_bm25") && t["name"]!.GetValue<string>() == "tool_search_tool_bm25");
+        // the search is Proton's own: the provider's bills every search as a longer prompt and can't be told what to prefer
+        tools.ShouldNotContain(t => t!["type"] != null && t["type"]!.GetValue<string>().StartsWith("tool_search_tool"));
         bool Deferred(string name) => tools.Single(t => t!["name"]!.GetValue<string>() == name)!["defer_loading"]?.GetValue<bool>() == true;
+        Deferred("search_tools").ShouldBeFalse();
         Deferred("find").ShouldBeFalse();
         Deferred("open_page").ShouldBeFalse();
         Deferred("compare_money").ShouldBeFalse();
@@ -114,6 +122,109 @@ public class ProtonEngineTests(ProtonEngineApiFactory api) : IClassFixture<Proto
         Deferred("analyze_employee_utilization").ShouldBeTrue();
         // the same list on every call, so it stays in the cached prefix
         api.Anthropic.Requests[1]["tools"]!.ToJsonString().ShouldBe(tools.ToJsonString());
+
+        // the prompt names the ones that aren't sent in full, and only those
+        var system = api.Anthropic.Requests[0]["system"]!.AsArray().ShouldHaveSingleItem()!;
+        system["cache_control"].ShouldNotBeNull();
+        var prompt = system["text"]!.GetValue<string>();
+        prompt.ShouldContain("# All the tools you have");
+        prompt[prompt.IndexOf("# All the tools you have", StringComparison.Ordinal)..].ShouldSatisfyAllConditions(
+            list => list.ShouldContain("get_finance_projects"),
+            list => list.ShouldContain("list_exchange_rates"),
+            list => list.ShouldNotContain("compare_money"));
+        api.Anthropic.Requests[1]["system"]!.ToJsonString().ShouldBe(api.Anthropic.Requests[0]["system"]!.ToJsonString());
+    }
+
+    private static object Search(string query) => new { query };
+
+    private IReadOnlyList<string> Loaded(int request)
+        => api.Anthropic.ToolResults(request).Single()["content"]!.AsArray()
+            .Select(b => (b!["type"]!.GetValue<string>(), b["tool_name"]?.GetValue<string>()) is ("tool_reference", { } name) ? name : "not a tool").ToList();
+
+    [Fact]
+    public async Task A_search_loads_tools_by_name_and_is_neither_a_lookup_nor_kept_with_its_words()
+    {
+        api.Anthropic.Reset();
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("search_tools", Search("exchange rate of the Lebanese pound")),
+            FakeAnthropic.ToolUse("list_exchange_rates", new { currency = "LBP" }, "toolu_2"),
+            FakeAnthropic.Text("It is 89,500."),
+            FakeAnthropic.ToolUse("search_tools", Search("zzz qqq")),
+            FakeAnthropic.Text("There is no such thing."));
+
+        await AskAsync(superAdmin, new { text = "What rate do we use for the pound?" });
+
+        Loaded(1).ShouldContain("list_exchange_rates");
+        Loaded(1).Count.ShouldBeLessThanOrEqualTo(5);
+        JsonNode.Parse(api.Anthropic.ToolResults(2).Single()["content"]!.GetValue<string>())!["data"]!["currencies"].ShouldNotBeNull();
+
+        await using var scope = api.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdIndetailsDbContext>();
+        var used = await db.ProtonUsage.Where(u => u.UserId == superAdmin.User.Id).OrderByDescending(u => u.Id).FirstAsync();
+        JsonNode.Parse(used.Tools)!.AsArray().ShouldHaveSingleItem()!["tool"]!.GetValue<string>().ShouldBe("list_exchange_rates");
+        used.Diagnostics!.ShouldContain("tool_searches");
+        used.Diagnostics!.ShouldNotContain("Lebanese");
+
+        // a search that finds nothing says so in words, with where to look
+        await AskAsync(superAdmin, new { text = "Something no tool knows" });
+        api.Anthropic.ToolResults(4).Single()["content"]!.ToJsonString().ShouldContain("No tool");
+    }
+
+    [Fact]
+    public async Task A_search_finds_only_the_tools_the_person_has()
+    {
+        api.Anthropic.Reset();
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var (_, _, employee) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
+        var granted = await Client.PutJsonAsync($"/api/users/{employee.User.Id}/permissions",
+            new { changes = new[] { new { code = PermissionCodes.ProtonUse, action = "grant", reason = "Tries Proton" } } }, superAdmin.AccessToken);
+        granted.IsSuccessStatusCode.ShouldBeTrue(await granted.Content.ReadAsStringAsync());
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("search_tools", Search("list_exchange_rates get_domain_finance")),
+            FakeAnthropic.ToolUse("search_tools", Search("money the clients owe us, profit and exchange rates"), "toolu_2"),
+            // naming one it wasn't given gets it no further
+            FakeAnthropic.ToolUse("list_exchange_rates", new { }, "toolu_3"),
+            FakeAnthropic.Text("I can't see that."));
+
+        await AskAsync(employee, new { text = "What do the clients owe us?" });
+
+        var offered = api.Anthropic.ToolsOffered(0);
+        offered.ShouldNotContain("list_exchange_rates");
+        offered.ShouldNotContain("get_domain_finance");
+        api.Anthropic.Requests[0]["system"]!.ToJsonString().ShouldNotContain("list_exchange_rates");
+        foreach (var found in new[] { 1, 2 }.Select(r => api.Anthropic.ToolResults(r).Single()["content"]!))
+        {
+            var names = found is JsonArray blocks ? blocks.Select(b => b!["tool_name"]?.GetValue<string>()).OfType<string>() : [];
+            names.ShouldBeSubsetOf(offered);
+        }
+
+        Result(3)["status"]!.GetValue<string>().ShouldBe("forbidden");
+    }
+
+    [Fact]
+    public async Task Looking_for_a_tool_does_not_use_up_the_question()
+    {
+        api.Anthropic.Reset();
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var calls = api.Services.GetRequiredService<IOptions<ProtonOptions>>().Value.MaxRoundTrips;
+        var searches = Enumerable.Range(1, ProtonToolSearch.FreeRounds)
+            .Select(n => FakeAnthropic.ToolUse("search_tools", Search($"tools about subject {n}"), $"toolu_s{n}"));
+        var lookups = Enumerable.Range(1, calls - 2).Select(n => FakeAnthropic.ToolUse("calculate", new { expression = $"{n} + 1", label = "a sum" }, $"toolu_{n}"));
+        api.Anthropic.Reply([.. searches, .. lookups, FakeAnthropic.Text("Here is all of it.")]);
+
+        var reply = await AskAsync(superAdmin, new { text = "Work through it" });
+
+        reply.Reply.ShouldBe("Here is all of it.");
+        reply.Limited.ShouldBeFalse();
+        api.Anthropic.Requests.Count.ShouldBe(ProtonToolSearch.FreeRounds + calls - 1);
+
+        // past the free ones a search counts as any other step, so a question that only searches still ends
+        api.Anthropic.Reset();
+        api.Anthropic.Reply([.. Enumerable.Range(1, ProtonToolSearch.FreeRounds + calls + 5)
+            .Select(n => FakeAnthropic.ToolUse("search_tools", Search($"tools about subject {n}"), $"toolu_s{n}"))]);
+        await Client.PostJsonAsync("/api/proton/messages", new { text = "Search for ever" }, superAdmin.AccessToken);
+        api.Anthropic.Requests.Count.ShouldBeLessThanOrEqualTo(ProtonToolSearch.FreeRounds + calls + 1);
     }
 
     [Fact]

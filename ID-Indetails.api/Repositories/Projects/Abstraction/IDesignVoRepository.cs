@@ -1,3 +1,4 @@
+using ID_Indetails.api.Enums;
 using ID_Indetails.api.Models;
 
 namespace ID_Indetails.api.Repositories.Projects.Abstraction;
@@ -13,6 +14,9 @@ public interface IDesignVoRepository
 {
     /// <summary>A project's VOs, newest first.</summary>
     Task<IReadOnlyList<DesignVo>> ListAsync(long projectId, CancellationToken cancellationToken = default);
+
+    /// <summary>Every project's VOs with their project, newest first; of one status when given.</summary>
+    Task<IReadOnlyList<DesignVo>> ListAllAsync(DesignVoStatus? status, CancellationToken cancellationToken = default);
 
     Task<DesignVo?> GetAsync(long id, CancellationToken cancellationToken = default);
 

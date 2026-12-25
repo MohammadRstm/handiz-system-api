@@ -94,7 +94,7 @@ POST /api/proton/messages
 | `find` | project, client and employee lists | name → ids (a project also by its code, such as `ID26Q4001-VK`); drops filler words, tries single words if the phrase matches nothing; when nothing matches at all, `closest` offers up to 3 records the user can list whose names are spelled or sound nearly the same (`ProtonNameMatch`: a name typed or heard wrong), as guesses apart from the matches |
 | `list_projects` | `GET /api/projects` | filters, sorting, `overdue_only` |
 | `get_project_departments` | `GET /api/projects/{id}/departments` (+ `/history` with `financial:view`) | Design client projects: each department's share of the price (`share_percent`, `share_of_price` in USD with its variation orders), cost, minutes, what is left of the share (`left_of_share`), `unconverted_labour` (labour with no exchange rate on its day, listed, not counted) and its people with their minutes (never a person's cost, which with their minutes is their hourly cost); money only with `financial:view` |
-| `list_design_vos` | `GET /api/projects/{id}/design-vos` (+ `/outside-scope`) | Design only, `financial:view`: the price, each VO's lines, status, split and department amounts, the hours outside the agreed scope, and the department ids for a split |
+| `list_design_vos` | `GET /api/projects/{id}/design-vos` (+ `/outside-scope`) | Design only, `financial:view`. With no project: every project's VOs, newest first (the newest 50 listed; how many wait for the client and what they come to count them all), or only those of one `status`. With a project: the price, each VO's lines, status, split and department amounts, the hours outside the agreed scope, and the department ids for a split |
 | `get_permissions`, `list_hour_excuses` | `GET /api/users/{id}/permissions`, the month's salary detail | someone's permissions with what their role gives; the excuses in someone's month with their ids, never what they are worth |
 | `list_my_devices`, `get_my_notification_settings` | `GET /api/me/devices`, `/api/me/notification-settings` | the user's own phones and push settings |
 | `get_project` | `GET /api/projects/{id}` | details, its departments' names and the overdue flag; no money |
@@ -128,7 +128,7 @@ POST /api/proton/messages
 | `get_blocked_change` | `GET /api/blocked-changes/{id}` | `financial:view`: one change the profit floor refused, by the id on its notification: what it was, the project, who asked and when, where it stands and the project's profit today. A held pay change is refused (pay never reaches Proton). There is no list endpoint, so there is no list tool |
 | `get_project_boa` | `GET /api/projects/{id}/boa` | Design, `boa:manage`: the BOA's counts and its 40 latest days (received, submitted, minutes, client comments, outside scope), long texts cut; read only, the BOA is the CEO's own record typed on its tab |
 | `list_work_entries` | `GET /api/work-entries` | with descriptions; Design only |
-| `get_time_summary` | `GET /api/reports/work` | by project, person, client (a note says when a list stops at its first rows); no labour cost per person |
+| `get_time_summary` | `GET /api/reports/work` | by project, person, client (a note says when a list stops at its first rows); up to three years in one call, as the report allows (past a year the weeks are only in the dataset); no labour cost per person |
 | `get_work_overview` | `GET /api/reports/overview` | Design dashboard and attention items |
 | `get_person` | `GET /api/employees/{id}` | no pay |
 | `get_person_work` | `GET /api/employees/{id}/work-summary` | Design only |
@@ -136,13 +136,14 @@ POST /api/proton/messages
 | `get_recent_activity` | `GET /api/activity` | reads pages newest first until the period starts (3 pages at most) |
 | `list_meetings` | `GET /api/meetings` | at most 92 days; `mine` keeps only the meetings the user set |
 | `get_domain_dashboard` | `GET /api/dashboard/{domain}` + deadlines | |
-| `list_clients` / `get_client` | `GET /api/clients`, `/{id}` | |
+| `list_clients` / `get_client` | `GET /api/clients`, `/{id}` | the list says how it is ordered (`order`): highest first, or lowest first when asked |
 | `get_clients_overview` | `GET /api/clients/overview` | the client list's header figures (clients, archived, with work going on, without projects, added this month, the newest) and the clients on the books month by month, by domain or all the user sees |
 | `get_domain_finance` | `GET /api/finance/{domain}/summary` | split into `period` (cash, net of TVA: received, the TVA collected, expected revenue, cost, `period_cash_profit`), `as_of_today` (billing, TVA included, against `agreed_with_tva`) and `all_time` (agreed revenue and profit) |
 | `get_money_by_month` | `GET /api/finance/{domain}/monthly` | received, expected revenue, cost by source and `period_cash_profit` month by month (2–36 months); heavy |
 | `get_finance_projects` | `GET /api/finance/{domain}/projects` | ranked by agreed revenue, cost, profit against it, margin or hours (all time); unknown margins rank last both ways |
 | `get_money_attention` | `GET /api/finance/{domain}/attention`'s policy; `EveryAttentionAsync` | every money follow-up, where the dashboard shows its first 6: `total`, `totals` by kind (how many, USD owed, the longest late), overdue invoices by amount × days late, and `limit` (10 by default, at most 25) with `offset` |
 | `get_billing_overview` | `GET /api/finance/{domain}/billing` | heavy. Financials' billing tab, TVA included: the position, aging, invoiced against collected by month, the 15 clients billed most, payments by method and the 25 open invoices due soonest |
+| `list_exchange_rates` | `GET /api/exchange-rates` | `financial:view` or `exchange_rate:manage`: each currency's rate in force today and since when, and its newest 20 with who added each (the daily feed or a person) |
 | `list_expense_categories` | `GET /api/expense-categories` | a business's expense categories in their order, by name and code, for anyone who sees the business; whether each can be removed only for those who may change the list |
 | `get_domain_costs` | `GET /api/finance/{domain}/costs` | Financials' costs tab for a period: cost by source, expenses by category and the 12 biggest expenses (`list_domain_expenses` has them all); without labour by person (a person's labour cost is their pay) |
 | `list_invoices` / `list_payments` | `GET /api/invoices`, `/api/payments` | by the period issued or received; paid in USD, balance in the invoice's currency; each payment's rate, account label, whether it is initial and why a voided one was voided; up to 100 matching rows as a dataset for `add_up`. Invoices also have `days_overdue`, `balances` (unpaid and overdue on every match, by currency) and `offset`; asked for the overdue ones, they come largest balance first, and `order` says which order a list is in |
@@ -197,6 +198,30 @@ before today (company time zone), and it is active or on hold. A project without
 `this_month`, `last_month`, `this_quarter`, `last_quarter`, `this_year`, `last_year`, `last7_days`, `last30_days`,
 `last90_days` or `custom` with from/to. They become company-time-zone days in code, with the company's first day of
 the week; running periods end today. Every result says which days it covers.
+
+### Finding a tool
+
+Someone with everything has about 300 tools. Past `Proton:DeferToolsAbove` only the core set (`ProtonToolSearch.Core`) is
+described to the model in full; the others are sent with `defer_loading`, so they cost nothing until they are needed:
+
+- **It knows what exists.** The prompt ends with a list of the person's other tools by area (`ProtonToolList`, joined into
+  `Prompts/tools.md`): names, a few words where the name doesn't say what people ask for, and the changes it can prepare.
+  About 4,000 tokens, cached with the rest of the prompt and the same for everyone with the same tools. Proton is told to
+  go through it before it says something can't be seen or done. An area is told by a tool's controller, and a test fails
+  when a new tool has none.
+- **It loads what it needs** with `search_tools` (`ProtonToolSearch`, `ProtonToolIndex`): exact names load those tools; other
+  words are matched to tools' names, descriptions and inputs, the same words always finding the same tools, at most 10. Tools
+  that prepare a change come after the others unless the words ask for a change. The index is built from the tools the
+  person has, so a search can't name one they may not use, and calling it anyway is refused as before.
+- **Searching isn't held against the question**: a search is no lookup, and up to 4 model calls that only search don't count
+  towards its limit. `diagnostics.tool_searches` keeps the tools each search loaded, never the words searched for.
+- It replaced the provider's own tool search on 25 December 2026. That one found the right tool nearly always when it was
+  used; what failed was not knowing there was one to look for (exchange rates, notification settings, a price's history).
+  It also billed a call with a search as if both its steps were one long prompt, at the price of one over 100,000 tokens.
+
+A tool that refuses its input says which field is wrong and what it takes (`ProtonInputErrors`), so the next call can be
+right. When a new tool is added, put it in reach: words people would use in its description, a hint in
+`ProtonToolList.Hints` when its name doesn't say enough, and a line in `ProtonToolDiscoveryTests` with such a question.
 
 ## Project files, the portal and the discussion (Proton Phase 2)
 
@@ -535,10 +560,10 @@ didn't search the area's records. Since then:
   tells Proton not to call an open tool for a change, before the card or after it. In the click-through, Haiku twice
   opened the record itself before proposing (a meeting move, a Design VO cancel); with that line it didn't.
 - Asking to add, create or change something ("add a new client called Nour") is a card, never the record's empty form:
-  the prompt (`navigation.md`, "An action") tells Proton to find the `propose_…` tool with the tool search, to ask for
+  the prompt (`navigation.md`, "An action") tells Proton to load the `propose_…` tool if it needs to, to ask for
   what the change still needs (a new client's contact) and to open a form only when the user asks for the form. Haiku
   took "add a new client" for `open_surface new_client` before this rule (click-through, 16 December 2026). The main
-  prompt (`proton.md`) also tells it to search for a change's tool before saying it has none: since then a meeting
+  prompt (`proton.md`) also tells it to look for a change's tool before saying it has none: since then a meeting
   gets its card, but "add a department" still drew "I have no tool" on Haiku unless the tool was named, so
   `propose_create_team` is an eval case to watch.
 - Each action tool says where in `PlaceOf(args, done)`, with `Proton/Actions/ProtonResultPlace.cs`:
@@ -919,7 +944,7 @@ the chat, so the limit is on the chat's own tokens (`Context:MaxChatTokens`, 25,
 step; at 60,000 the same test chats were answered as well and cost about 10% more a question):
 
 - *The context after a question* is the last model call's input, cached or not, and what it wrote. When the provider
-  worked inside that call (its web search or fetch, or the tool search), its usage bills the context again for each step,
+  worked inside that call (its web search or fetch), its usage bills the context again for each step,
   up to several times over; the provider then counts the messages instead (`count_tokens`, free).
 - *Proton's own part* is counted once for each access and prompt version, and remembered for 4 hours. The chat is the rest.
 - *What was billed* over the whole question is another figure, for the cost only: the row's token columns, cached
@@ -1923,7 +1948,7 @@ one question per campaign, in the background, as the person who started the run:
 | `StreamQuestionTimeoutSeconds` | 120 | the whole ordinary question on the streaming endpoint; its pings keep proxies from timing out, and a streamed model call may run this long |
 | `ConversationIdleMinutes` | 30 | how long the server holds a chat nobody adds to |
 | `MonthlyBudgetUsd`, `MonthlyQuestionsPerUser` | 50, 300 | |
-| `DeferToolsAbove` | 55 | past this many tools for a person, all but the core set (`ProtonToolSearch.Core`: find, the overviews, moving around, options, the invoice and payment lists with `add_up`, `calculate`, `get_project_financial_summary` and `forecast_company_cash`) are sent with `defer_loading` and found through the provider's BM25 tool search. The list is the same on every call of a conversation, so it stays cached |
+| `DeferToolsAbove` | 55 | past this many tools for a person, all but the core set (`ProtonToolSearch.Core`: find, the overviews, moving around, options, the invoice and payment lists with `add_up`, `calculate`, `get_project_financial_summary` and `forecast_company_cash`) are sent with `defer_loading` and loaded through Proton's own `search_tools`, with their names in the prompt ([Finding a tool](#finding-a-tool)). The list is the same on every call of a conversation, so it stays cached |
 | `HiddenDomains` | none | domain codes of the businesses the app doesn't show ([Navigation](#navigation-stage-4)); `execution` on the demo |
 | `MaxHeavyToolCallsPerQuestion` | 4 | analyses that load every project's money, in an ordinary question |
 | `MemoryFile:Enabled`, `MemoryFile:RootPath` | `true`, empty | the [memory file](#the-memory-file-14-december-2026) Proton keeps for people with `proton_memory:use`; an empty path is a `proton-memory` folder inside `FileStorage:RootPath` |
@@ -2087,7 +2112,7 @@ answer text never go to the logs.
 ## The pipeline (15 December 2026)
 
 Roadmap item 6: `read_pipeline` (`GET /api/finance/insights/company/pipeline`, `financial:view` and `company:view`,
-heavy, found through tool search) follows the work from its first sign to the money owed: leads worth a look, prices
+heavy, not in the core set) follows the work from its first sign to the money owed: leads worth a look, prices
 sent and not agreed, open sites with no price, agreed work not yet invoiced and invoices not yet paid
 ([finance.md](finance.md#the-pipeline)). The app shows it on the company overview's Pipeline tab, which Proton opens with
 `open_surface company_overview_tab` and `tab: pipeline` (refused without `financial:view`).

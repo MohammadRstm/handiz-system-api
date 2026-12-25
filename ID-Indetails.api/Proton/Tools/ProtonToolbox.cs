@@ -119,7 +119,8 @@ public sealed class ProtonToolbox(
             authorization,
             services,
             clock.CompanyToday,
-            settings.WeekStart == 0 ? DayOfWeek.Sunday : DayOfWeek.Monday);
+            settings.WeekStart == 0 ? DayOfWeek.Sunday : DayOfWeek.Monday,
+            options.Value.HiddenDomains);
 
         var available = new List<IProtonTool>();
         foreach (var tool in tools)

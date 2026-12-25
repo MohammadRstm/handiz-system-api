@@ -5,7 +5,7 @@ namespace ID_Indetails.api.Proton.Agent;
 
 /// <summary>
 /// A model response as the next request must repeat it: every block, in order and unchanged — thinking with its
-/// signature, the server's own tool use and results (tool search), and the tool calls Proton answers. The SDK has no
+/// signature, the provider's own tool use and results (web search), and the tool calls Proton answers. The SDK has no
 /// conversion from response blocks to request blocks, so each kind Proton can receive is rebuilt here; a kind it
 /// doesn't know fails the question instead of being dropped, since a dropped block breaks the conversation.
 /// </summary>

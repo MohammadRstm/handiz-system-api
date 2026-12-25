@@ -34,7 +34,8 @@ public sealed class ProtonToolContext(
     IAuthorizationService authorization,
     IServiceProvider services,
     DateOnly today,
-    DayOfWeek firstDayOfWeek)
+    DayOfWeek firstDayOfWeek,
+    IReadOnlyCollection<string>? hiddenDomains = null)
 {
     private readonly Dictionary<string, bool> _policies = new(StringComparer.Ordinal);
 
@@ -47,13 +48,18 @@ public sealed class ProtonToolContext(
     public DateOnly Today => today;
 
     /// <summary>
-    /// The business a money question is about: the one asked for, or the user's only one. Never a silent default:
-    /// the money of a business the user didn't ask about would read as the answer.
+    /// The business a money question is about: the one asked for, or the only one the user has here (one this app
+    /// doesn't show is no choice). Never a silent default: the money of a business the user didn't ask about would read
+    /// as the answer.
     /// </summary>
     public string DomainOf(ProtonDomain? asked)
-        => asked.Code()
-           ?? (access.VisibleBusinesses.Count == 1 ? access.VisibleBusinesses.First()
-               : throw new ProtonToolInputException("Which business: design or execution? Ask the user if it isn't clear."));
+    {
+        var shown = access.VisibleBusinesses.Where(d => hiddenDomains?.Contains(d) != true).ToList();
+        return asked.Code()
+            ?? (shown.Count == 1 ? shown[0]
+                : access.VisibleBusinesses.Count == 1 ? access.VisibleBusinesses.First()
+                : throw new ProtonToolInputException("Which business: design or execution? Ask the user if it isn't clear."));
+    }
 
     public DayOfWeek FirstDayOfWeek => firstDayOfWeek;
 

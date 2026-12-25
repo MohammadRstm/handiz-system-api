@@ -71,7 +71,7 @@ public abstract class ProtonTool<TInput> : IProtonTool where TInput : class
         }
         catch (JsonException exception)
         {
-            throw new ProtonToolInputException(exception.Message);
+            throw new ProtonToolInputException(ProtonInputErrors.Explain(input, InputSchema, exception));
         }
 
         return RunAsync(typed ?? throw new ProtonToolInputException("The input is missing."), context, cancellationToken);

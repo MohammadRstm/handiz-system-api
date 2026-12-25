@@ -529,6 +529,58 @@ public class ProtonMoneyReachTests(ProtonAllActionsApiFactory api) : IClassFixtu
         Status(refused).ShouldBe("forbidden");
     }
 
+    /// <summary>Asked for the biggest client, the model once read a list that started with the smallest: the list says which it is.</summary>
+    [Fact]
+    public async Task The_client_list_starts_with_the_highest_and_says_how_it_is_ordered()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        await DesignProjectAsync(superAdmin);
+        await Projects.CreateClientAsync(superAdmin.AccessToken, DomainCodes.Design);
+        async Task<(string Order, List<decimal> Revenue)> ListAsync(object input)
+        {
+            var (_, list) = await CallAsync(superAdmin, "list_clients", input, "Which client brings the most?");
+            return (list["data"]!["order"]!.GetValue<string>(),
+                list["data"]!["clients"]!.AsArray().Select(c => c!["money"]!["agreed_revenue"]!.GetValue<decimal>()).ToList());
+        }
+
+        var most = await ListAsync(new { sort = "revenue", limit = 25 });
+        most.Order.ShouldBe("by revenue, highest first");
+        most.Revenue[0].ShouldBeGreaterThanOrEqualTo(10000m);
+        most.Revenue.ShouldBeInOrder(SortDirection.Descending);
+
+        var least = await ListAsync(new { sort = "revenue", lowest_first = true, limit = 25 });
+        least.Order.ShouldBe("by revenue, lowest first");
+        least.Revenue[0].ShouldBe(0m);
+        least.Revenue.ShouldBeInOrder(SortDirection.Ascending);
+
+        // the old name for it is refused with the fields there are, not ignored
+        var (_, refused) = await CallAsync(superAdmin, "list_clients", new { sort = "revenue", reverse = true }, "Which client brings the most?");
+        refused["message"]!.GetValue<string>().ShouldContain("lowest_first");
+    }
+
+    [Fact]
+    public async Task The_exchange_rates_are_read_by_whoever_sees_the_money_or_sets_them()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        const string currency = "LBP";
+        async Task AddAsync(decimal rate, DateOnly from) => await OkAsync(Client.PostJsonAsync("/api/exchange-rates",
+            new { currency, ratePerUsd = rate, effectiveFrom = from.ToString("yyyy-MM-dd") }, superAdmin.AccessToken));
+        await AddAsync(89_500m, Today.AddDays(-10));
+        await AddAsync(89_700m, Today.AddDays(-2));
+
+        var (_, read) = await CallAsync(superAdmin, "list_exchange_rates", new { currency }, "What rate do we use?");
+        var rates = read["data"]!["currencies"]!.AsArray().ShouldHaveSingleItem()!;
+        rates["rate_per_usd"]!.GetValue<decimal>().ShouldBe(89_700m);
+        rates["since"]!.GetValue<string>().ShouldBe(Today.AddDays(-2).ToString("yyyy-MM-dd"));
+        rates["rates"]!.AsArray().Select(r => r!["rate_per_usd"]!.GetValue<decimal>()).ShouldBe([89_700m, 89_500m]);
+        rates["rates"]!.AsArray().ShouldAllBe(r => !r!["automatic"]!.GetValue<bool>());
+
+        var admin = await DesignAdminAsync(superAdmin, PermissionCodes.FinancialView);
+        (await CallAsync(admin, "list_exchange_rates", new { currency }, "What rate do we use?")).Result["data"]!["currencies"]!.AsArray().Count.ShouldBe(1);
+        var plain = await DesignAdminAsync(superAdmin);
+        Status((await CallAsync(plain, "list_exchange_rates", new { currency }, "What rate do we use?")).Result).ShouldBe("forbidden");
+    }
+
     [Fact]
     public async Task A_projects_payment_history_BOA_team_hours_and_a_refused_change_are_read()
     {

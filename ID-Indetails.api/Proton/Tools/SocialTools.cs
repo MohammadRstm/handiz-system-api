@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Business.Social;
 using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Constants;
@@ -533,7 +534,10 @@ public sealed class LookAtSocialPicturesTool(
 
 public sealed record SocialAnalyticsInput
 {
-    [Description("The first day (yyyy-MM-dd, company time). Leave both out for the last 30 days.")]
+    [Description("The span by its name, instead of from and to.")]
+    public ProtonPeriod? Period { get; init; }
+
+    [Description("The first day (yyyy-MM-dd, company time). Leave all three out for the last 30 days.")]
     public DateOnly? From { get; init; }
 
     [Description("The last day, at most 366 days after the first.")]
@@ -541,6 +545,12 @@ public sealed record SocialAnalyticsInput
 
     [Description("One platform only: facebook or instagram. Leave out for both, side by side.")]
     public SocialPlatform? Platform { get; init; }
+
+    public SocialAnalyticsQuery Query(ProtonToolContext context)
+    {
+        var named = Period is null ? null : context.Period(Period, From, To, ProtonPeriod.Last30Days);
+        return new SocialAnalyticsQuery { From = named?.From ?? From, To = named?.To ?? To, Platform = Platform };
+    }
 }
 
 /// <summary>A figure over the span beside the span of the same length before it.</summary>
@@ -587,7 +597,7 @@ public sealed class GetSocialAnalyticsTool(ISocialAnalyticsWorkspaceService work
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        var query = new SocialAnalyticsQuery { From = input.From, To = input.To, Platform = input.Platform };
+        var query = input.Query(context);
         await context.ValidateAsync(query, cancellationToken);
         var report = await workspace.GetOverviewAsync(query, cancellationToken);
         return new ProtonToolOutput(
@@ -648,7 +658,7 @@ public sealed class GetSocialContentPerformanceTool(ISocialAnalyticsWorkspaceSer
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        var query = new SocialAnalyticsQuery { From = input.From, To = input.To, Platform = input.Platform };
+        var query = input.Query(context);
         await context.ValidateAsync(query, cancellationToken);
         var report = await workspace.GetContentAsync(query, cancellationToken);
         var ranked = report.Posts.Where(p => p.AgainstUsual is not null).OrderByDescending(p => p.AgainstUsual).ToList();
@@ -711,7 +721,7 @@ public sealed class GetSocialAudienceTool(ISocialAudienceService audience, ICloc
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        var query = new SocialAnalyticsQuery { From = input.From, To = input.To, Platform = input.Platform };
+        var query = input.Query(context);
         await context.ValidateAsync(query, cancellationToken);
         var report = await audience.GetAudienceAsync(query, cancellationToken);
         return new ProtonToolOutput(
@@ -773,7 +783,7 @@ public sealed class GetSocialPublishingTimesTool(ISocialAudienceService audience
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        var query = new SocialAnalyticsQuery { From = input.From, To = input.To, Platform = input.Platform };
+        var query = input.Query(context);
         await context.ValidateAsync(query, cancellationToken);
         var report = await audience.GetPublishingAsync(query, cancellationToken);
         SocialPostingSlot Slot(SocialSlotResponse s) => new(
@@ -817,7 +827,7 @@ public sealed class GetSocialCampaignResultsTool(ISocialAnalyticsWorkspaceServic
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        var query = new SocialAnalyticsQuery { From = input.From, To = input.To, Platform = input.Platform };
+        var query = input.Query(context);
         await context.ValidateAsync(query, cancellationToken);
         var report = await workspace.GetCampaignsAsync(query, cancellationToken);
         return new ProtonToolOutput(
@@ -862,7 +872,7 @@ public sealed class GetSocialOutcomesTool(ISocialOutcomesService outcomes, ICloc
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        var query = new SocialAnalyticsQuery { From = input.From, To = input.To, Platform = input.Platform };
+        var query = input.Query(context);
         await context.ValidateAsync(query, cancellationToken);
         var report = await outcomes.GetAsync(query, cancellationToken);
         return new ProtonToolOutput(
@@ -905,7 +915,7 @@ public sealed class GetSocialFindingsTool(ISocialFindingsService findings, ICloc
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        var query = new SocialAnalyticsQuery { From = input.From, To = input.To, Platform = input.Platform };
+        var query = input.Query(context);
         await context.ValidateAsync(query, cancellationToken);
         var report = await findings.GetAsync(query, cancellationToken);
         return new ProtonToolOutput(

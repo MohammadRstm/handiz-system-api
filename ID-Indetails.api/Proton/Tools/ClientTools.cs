@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Clients;
 using ID_Indetails.api.DTO.Response.Clients;
@@ -18,11 +19,12 @@ public sealed record ListClientsInput
     [Description("active (has an active or on-hold project), owing (money outstanding) or empty (no projects).")]
     public ClientFilter? Filter { get; init; }
 
-    [Description("name (default), projects, hours, activity, revenue (agreed), profit (against the agreed revenue), margin or outstanding.")]
+    [Description("name (default, A to Z), projects, hours, activity (latest first), revenue (agreed), profit (against the agreed revenue), margin " +
+                 "or outstanding. All but name start with the highest: revenue with limit 1 is the client who brings the most.")]
     public ClientSort? Sort { get; init; }
 
-    [Description("Reverse the sort order.")]
-    public bool Reverse { get; init; }
+    [Description("Only for the least, the lowest or the oldest first (names Z to A). Leave out for the highest first.")]
+    public bool LowestFirst { get; init; }
 
     public bool IncludeArchived { get; init; }
 
@@ -61,7 +63,8 @@ public sealed record ClientRow(
     DateTime? LastWorkAt,
     ClientMoneyRow? Money);
 
-public sealed record ClientList(int Total, int Shown, IReadOnlyList<ClientRow> Clients);
+/// <param name="Order">How the rows are ordered, in words, so the first one isn't taken for the biggest when it is the smallest.</param>
+public sealed record ClientList(int Total, int Shown, string Order, IReadOnlyList<ClientRow> Clients);
 
 public sealed class ListClientsTool(IClientService clients) : ProtonTool<ListClientsInput>
 {
@@ -80,7 +83,7 @@ public sealed class ListClientsTool(IClientService clients) : ProtonTool<ListCli
             Search = input.Search,
             Filter = input.Filter,
             Sort = input.Sort ?? ClientSort.Name,
-            Reverse = input.Reverse,
+            Reverse = input.LowestFirst,
             IncludeArchived = input.IncludeArchived,
             Domain = input.Domain.Code(),
             PageSize = ProtonText.Limit(input.Limit, 15, 25),
@@ -97,9 +100,16 @@ public sealed class ListClientsTool(IClientService clients) : ProtonTool<ListCli
             c.Money is { } m ? ClientMoneyRow.Of(m) : null))
             .ToList();
         return new ProtonToolOutput(
-            new ClientList(page.TotalCount, rows.Count, rows),
+            new ClientList(page.TotalCount, rows.Count, OrderOf(query.Sort, query.Reverse), rows),
             rows.Select(c => new ProtonRef(ProtonRefType.Client, c.Id, c.Name, c.Domain)).ToList());
     }
+
+    private static string OrderOf(ClientSort sort, bool lowestFirst) => sort switch
+    {
+        ClientSort.Name => lowestFirst ? "by name, Z to A" : "by name, A to Z",
+        ClientSort.Activity => lowestFirst ? "by latest work, the longest ago first" : "by latest work, the most recent first",
+        _ => $"by {JsonNamingPolicy.SnakeCaseLower.ConvertName(sort.ToString())}, {(lowestFirst ? "lowest" : "highest")} first",
+    };
 }
 
 public sealed record ClientIdInput

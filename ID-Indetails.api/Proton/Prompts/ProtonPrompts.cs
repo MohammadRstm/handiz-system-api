@@ -17,10 +17,18 @@ public static class ProtonPrompts
         Read("persona.md"), Read("proton.md"), Read("data.md"), Read("money.md"), Read("analysis.md"), Read("insights.md"), Read("navigation.md"), Read("files.md"),
         Read("social.md"), Read("social-planning.md"), Read("leads.md"), Read("actions.md"), Read("messages.md"), Read("present.md"), Read("chat.md"));
 
-    public static string ChatVersion { get; } = Version(Chat);
+    /// <summary>
+    /// For the text chat of someone with more tools than are sent in full: the names of the others and how to load them.
+    /// </summary>
+    private static readonly string Tools = Read("tools.md");
+
+    public static string ChatVersion { get; } = Version($"{Chat}\n\n{Tools}");
 
     /// <summary>The chat prompt with the app's name filled in: the same for everyone, so it stays cached.</summary>
     public static string ChatFor(string productName) => Chat.Replace(ProductToken, productName);
+
+    /// <summary>How to load the tools of <paramref name="list"/> (<see cref="Agent.ProtonToolList"/>): the same for everyone with the same tools.</summary>
+    public static string ToolsFor(string list) => Tools.Replace("{tools}", list);
 
     /// <summary>For summarising a chat's older questions, when it has grown long: what to carry over, and how.</summary>
     public static string Summary { get; } = Read("compaction.md");

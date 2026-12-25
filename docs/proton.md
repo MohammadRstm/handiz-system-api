@@ -96,7 +96,7 @@ POST /api/proton/messages
 | `list_projects` | `GET /api/projects` | filters, sorting, `overdue_only` |
 | `get_project_departments` | `GET /api/projects/{id}/departments` (+ `/history` with `financial:view`) | Design client projects: each department's share of the price (`share_percent`, `share_of_price` in USD with its variation orders), cost, minutes, what is left of the share (`left_of_share`), `unconverted_labour` (labour with no exchange rate on its day, listed, not counted) and its people with their minutes (never a person's cost, which with their minutes is their hourly cost); money only with `financial:view` |
 | `list_design_vos` | `GET /api/projects/{id}/design-vos` (+ `/outside-scope`) | Design only, `financial:view`. With no project: every project's VOs, newest first (the newest 50 listed; how many wait for the client and what they come to count them all), or only those of one `status`. With a project: the price, each VO's lines, status, split and department amounts, the hours outside the agreed scope, and the department ids for a split |
-| `get_my_permissions` | `GET /api/me/permissions` | the user's own access, and nobody else's: the businesses they see, what they hold, what was given or taken away by hand; with `search`, whether they hold what the words name. For a super admin nothing is read |
+| `get_my_permissions` | `GET /api/me/permissions` | the user's own access, and nobody else's: the businesses they see, what they hold, what was given or taken away by hand; with `query`, whether they hold what the words name. For a super admin nothing is read |
 | `get_permissions`, `list_hour_excuses` | `GET /api/users/{id}/permissions`, the month's salary detail | someone's permissions with what their role gives; the excuses in someone's month with their ids, never what they are worth |
 | `list_my_devices`, `get_my_notification_settings` | `GET /api/me/devices`, `/api/me/notification-settings` | the user's own phones and push settings |
 | `get_project` | `GET /api/projects/{id}` | details, its departments' names and the overdue flag; no money |
@@ -240,10 +240,10 @@ beforehand what the person asking can open and do. This guards nothing: every ch
 - **What is closed isn't offered.** `open_page`, `open_surface`, `open_record` and `show_spot` name only what is open to
   the person, in their descriptions and in the values they take (`ProtonPlacesTool`), so less access makes them shorter.
 - **What is closed is said to be closed.** The prompt ends with what the app has and their access leaves out
-  (`ProtonAccessNote`, `Prompts/access.md`): whole areas by name, then pages, windows and subjects, about 600 tokens
-  at most; a window on a kind of record they can't open isn't repeated. Proton names it as closed, says who can change
-  that, and never says what is in it. It is made from access alone, so it is cached and the same for everyone with the
-  same access.
+  (`ProtonAccessNote`, `Prompts/access.md`): whole areas by name, then pages, kinds of record `find` can't look
+  for, windows and subjects, about 600 tokens at most; a window on a kind of record they can't open isn't repeated.
+  Proton names it as closed, says who can change that, and never says what is in it. It is made from access alone, so it
+  is cached and the same for everyone with the same access.
 - **A super admin holds everything** (the owner, 25 December 2026), so nothing is evaluated to tell Proton so
   (`Prompts/access-full.md`, one paragraph). Two things are left out for them: an employee's own pages (logging hours,
   time off), and a business the app doesn't show. The check when something opens or changes still runs.

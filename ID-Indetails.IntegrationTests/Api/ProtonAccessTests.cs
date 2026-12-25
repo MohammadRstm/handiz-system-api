@@ -214,7 +214,7 @@ public class ProtonAccessTests(ProtonApiFactory api) : IClassFixture<ProtonApiFa
         mine["data"]!["given_by_hand"]!.AsArray().Count.ShouldBe(1);
         mine["data"]!["taken_away"]!.AsArray().Count.ShouldBe(1);
 
-        var (_, salaries) = await CallAsync(designer, "get_my_permissions", new { search = "salaries" });
+        var (_, salaries) = await CallAsync(designer, "get_my_permissions", new { query = "salaries" });
         salaries["data"]!["matches"]!.AsArray().ShouldAllBe(m => !m!["held"]!.GetValue<bool>());
 
         // it takes no person

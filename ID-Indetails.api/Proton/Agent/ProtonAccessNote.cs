@@ -23,12 +23,14 @@ public static class ProtonAccessNote
         var closedSurfaces = reach.ClosedSurfaces.ToHashSet();
         var whole = new List<string>();
         var pages = new List<string>();
+        var searches = new List<string>();
         var windows = new List<string>();
         foreach (var area in ProtonTargets.Areas)
         {
             var shut = area.Pages.Keys.Where(closedPages.Contains).Select(p => Words(ProtonTargets.Name(p))).ToList();
             var shutWindows = area.Surfaces.Keys.Where(closedSurfaces.Contains).ToList();
-            if (shut.Count + shutWindows.Count == 0)
+            var shutSearches = area.Records.Keys.Where(reach.ClosedSearches.Contains).Select(r => Words(ProtonTargets.Name(r))).ToList();
+            if (shut.Count + shutWindows.Count + shutSearches.Count == 0)
             {
                 continue;
             }
@@ -41,6 +43,7 @@ public static class ProtonAccessNote
             }
 
             pages.AddRange(shut);
+            searches.AddRange(shutSearches);
             // a window on a kind of record they can't open at all goes without saying
             windows.AddRange(shutWindows
                 .Where(s => ProtonTargets.Surfaces[s].Record is not { } kind || reach.Records.Contains(kind))
@@ -50,6 +53,7 @@ public static class ProtonAccessNote
         var lines = new List<string>();
         Add("Everything in", whole);
         Add("Pages:", pages);
+        Add("Looking up by name:", searches);
         Add("Forms and windows:", windows);
         // a business or service area closed to them is named above already
         Add("Every lookup and change about:", ProtonToolList.WhollyClosed(open, closed.Where(t => context.Access.CanSee(ProtonToolList.DomainOf(t)))));

@@ -71,6 +71,10 @@ public sealed class FindTool(
     /// <summary>Looked for unless the call says otherwise: website projects only when asked for by name.</summary>
     private static readonly ProtonRefType[] ByDefault = [ProtonRefType.Project, ProtonRefType.Client, ProtonRefType.Person];
 
+    /// <summary>The kinds find looks through.</summary>
+    public static IReadOnlyList<ProtonRefType> Searched { get; } = ProtonTargets.Records
+        .Where(r => r.Value.Search is not null || ByDefault.Contains(r.Key)).Select(r => r.Key).Append(ProtonRefType.WebsiteProject).Distinct().ToList();
+
     /// <summary>Built once from the catalog, so it stays the same for every turn (it is sent with each one, cached).</summary>
     private static readonly string Described =
         "Find projects (by name or by code: ID26Q4001-VK, ID26Q4001 or VK), clients or people by name and get their ids, " +
@@ -93,8 +97,7 @@ public sealed class FindTool(
 
     private static JsonObject SchemaWithSearchedKinds()
     {
-        var searched = ProtonTargets.Records.Where(r => r.Value.Search is not null || ByDefault.Contains(r.Key))
-            .Select(r => r.Key).Append(ProtonRefType.WebsiteProject).Distinct().Select(k => ProtonTargets.Name(k)).ToHashSet(StringComparer.Ordinal);
+        var searched = Searched.Select(ProtonTargets.Name).ToHashSet(StringComparer.Ordinal);
         var schema = ProtonJson.SchemaOf(typeof(FindInput));
         var kinds = schema["properties"]!["types"]!["items"]!;
         kinds["enum"] = new JsonArray(kinds["enum"]!.AsArray().Select(k => k!.GetValue<string>()).Where(searched.Contains).Select(k => (JsonNode)k).ToArray());
@@ -128,13 +131,7 @@ public sealed class FindTool(
                 throw new ProtonToolInputException($"find doesn't look for a {unsearched.Noun} by name: its id comes from {unsearched.IdsFrom ?? "the page it is on"}.");
             }
 
-            if (ProtonTargets.Records[type].Area is { } area && !context.Access.VisibleDomains.Contains(area))
-            {
-                notAllowed.Add(type);
-                continue;
-            }
-
-            if (!await context.CanCallAsync(EndpointOf(type)))
+            if (!await SearchesAsync(type, context))
             {
                 notAllowed.Add(type);
                 continue;
@@ -194,6 +191,10 @@ public sealed class FindTool(
 
         return ProtonNameMatch.Closest(phrase, all, r => r.Name, ClosestShown);
     }
+
+    /// <summary>Whether this user may look through a kind: its area is theirs, and so is its list.</summary>
+    public static async Task<bool> SearchesAsync(ProtonRefType type, ProtonToolContext context)
+        => context.Access.CanSee(ProtonTargets.Records[type].Area) && await context.CanCallAsync(EndpointOf(type));
 
     private static ProtonEndpoint EndpointOf(ProtonRefType type) => type switch
     {

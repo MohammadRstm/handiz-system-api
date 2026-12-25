@@ -192,6 +192,13 @@ public class ProtonReachTests
             .SelectMany(l => l[(l.IndexOf(':') + 1)..].Trim(' ', '.', '\r').Split(", ")).Select(n => n.Replace(' ', '_')).ToList();
         listed.ShouldNotContain(n => reach.Pages.Keys.Any(p => ProtonTargets.Name(p) == n));
         listed.Intersect(reach.Surfaces.Select(ProtonTargets.Name)).ShouldBeEmpty();
+        var searches = note.Split('\n').SingleOrDefault(l => l.StartsWith("- Looking up by name:")) is { } line
+            ? line[(line.IndexOf(':') + 1)..].Trim(' ', '.', '\r').Split(", ").Select(n => n.Replace(' ', '_')).ToList() : [];
+        foreach (var name in searches)
+        {
+            (await FindTool.SearchesAsync(FindTool.Searched.Single(s => ProtonTargets.Name(s) == name), context)).ShouldBeFalse($"{person}: {name}");
+        }
+
         // every closed one is in it: by its name, with its whole area, or as a window on a kind of record they can't open
         foreach (var area in ProtonTargets.Areas)
         {
@@ -200,6 +207,7 @@ public class ProtonReachTests
             var shut = area.Pages.Keys.Where(reach.ClosedPages.Contains).Select(ProtonTargets.Name).Concat(area.Surfaces.Keys.Where(reach.ClosedSurfaces.Contains)
                 .Where(s => ProtonTargets.Surfaces[s].Record is not { } kind || reach.Records.Contains(kind)).Select(ProtonTargets.Name));
             shut.ShouldAllBe(n => whole || listed.Contains(n), $"{person}: {area.Name}");
+            area.Records.Keys.Where(reach.ClosedSearches.Contains).ShouldAllBe(r => whole || searches.Contains(ProtonTargets.Name(r)), $"{person}: {area.Name}");
         }
 
         if (withoutExecution)
@@ -273,7 +281,7 @@ public class ProtonReachTests
 
     private static async Task<MyPermissionsResult> MineAsync(UserAccess access, string? search, IPermissionManagementService permissions, params string[] hidden)
         => (await new GetMyPermissionsTool(permissions).RunAsync(
-            JsonSerializer.SerializeToElement(new { search }), ProtonTestPeople.Context(access, hidden), CancellationToken.None)).Data.ShouldBeOfType<MyPermissionsResult>();
+            JsonSerializer.SerializeToElement(new { query = search }), ProtonTestPeople.Context(access, hidden), CancellationToken.None)).Data.ShouldBeOfType<MyPermissionsResult>();
 
     [Fact]
     public async Task A_super_admins_permissions_are_one_sentence_and_nothing_is_read()
@@ -330,7 +338,7 @@ public class ProtonReachTests
     public void It_reads_only_the_callers_own_and_changes_nothing()
     {
         var tool = ProtonTestTools.All.Single(t => t.Name == "get_my_permissions");
-        tool.InputSchema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["search"]);
+        tool.InputSchema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["query"]);
         tool.Endpoint.Writes.ShouldBeFalse();
         tool.Saves.ShouldBeFalse();
         tool.Endpoint.Policies.ShouldBe([ID_Indetails.api.Authorization.AuthorizationPolicies.PermissionPrefix + PermissionCodes.ProtonUse]);

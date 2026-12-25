@@ -38,6 +38,9 @@ public sealed class ProtonReach
     /// <summary>The forms and windows that exist but that their access doesn't include.</summary>
     public IReadOnlyList<ProtonSurface> ClosedSurfaces { get; init; } = [];
 
+    /// <summary>The kinds of record find looks through, but not for them.</summary>
+    public IReadOnlyList<ProtonRefType> ClosedSearches { get; init; } = [];
+
     /// <summary>The whole catalog: how the tools describe themselves when no one is asking.</summary>
     public static ProtonReach Everything { get; } = new()
     {
@@ -145,6 +148,9 @@ public sealed class ProtonReach
             Surfaces = surfaces,
             ClosedSurfaces = closedSurfaces,
             Records = records.ToHashSet(),
+            ClosedSearches = await OpenAsync(
+                FindTool.Searched.Where(type => context.Shows(ProtonPlaces.OnlyIn(ProtonTargets.Records[type]))),
+                async type => !await FindTool.SearchesAsync(type, context)),
             Businesses = context.Businesses,
             Sections = sections,
             Parts = (await OpenAsync(PartsOf(sections), async part => await ProtonPlaces.PartAsync(part, context) is null)).ToHashSet(),

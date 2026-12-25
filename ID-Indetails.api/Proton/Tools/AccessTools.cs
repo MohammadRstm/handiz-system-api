@@ -69,8 +69,8 @@ public sealed class GetPermissionsTool(IPermissionManagementService permissions)
 
 public sealed record MyPermissionsQuery
 {
-    [Description("Words for one thing (\"salaries\", \"void an invoice\"): whether they hold what is about it. Leave out for all they hold.")]
-    public string? Search { get; init; }
+    [Description("Words for one thing (\"salaries\", \"void an invoice\"): whether they hold what is about it. Leave out for all they hold, in one call.")]
+    public string? Query { get; init; }
 }
 
 /// <param name="Allows">What the permission lets its holder do or see.</param>
@@ -104,7 +104,7 @@ public sealed class GetMyPermissionsTool(IPermissionManagementService permission
 
     public override string Description =>
         "What this user's own access includes: their role, the businesses and areas they see, and the permissions they hold. " +
-        "With search, whether they hold what is about it, so you can tell something closed to them from something the app doesn't have. " +
+        "With query, whether they hold what is about it, so you can tell something closed to them from something the app doesn't have. " +
         "Only the user's own, read as it is now; someone else's is another tool, for those who manage permissions.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<ProfileController>(nameof(ProfileController.Permissions));
@@ -113,9 +113,9 @@ public sealed class GetMyPermissionsTool(IPermissionManagementService permission
     {
         var access = context.Access;
         var mine = new MyPermissionsResult(access.Role, access.VisibleDomains.Where(context.Shows).Select(ProtonCompanyFactsService.AreaName).ToList());
-        if (input.Search?.Trim() is { Length: > 0 } search)
+        if (input.Query?.Trim() is { Length: > 0 } query)
         {
-            var matches = Matching(search, context);
+            var matches = Matching(query, context);
             return ProtonToolOutput.Of(mine with
             {
                 Matches = matches,
@@ -141,9 +141,9 @@ public sealed class GetMyPermissionsTool(IPermissionManagementService permission
     }
 
     /// <summary>The permissions with the most of these words in them, held or not; one of a business this app doesn't show is left out.</summary>
-    private static List<MyPermissionRow> Matching(string search, ProtonToolContext context)
+    private static List<MyPermissionRow> Matching(string query, ProtonToolContext context)
     {
-        var words = ProtonToolIndex.Words(search).ToHashSet();
+        var words = ProtonToolIndex.Words(query).ToHashSet();
         var scored = PermissionCatalog.Definitions
             .Where(d => context.Shows(d.DomainCode))
             .Select(d => (Definition: d, Score: Score(d)))

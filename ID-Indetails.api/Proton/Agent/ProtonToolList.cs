@@ -19,7 +19,7 @@ public static class ProtonToolList
         new("Projects", "Projects ProjectDepartments ProjectTypes DesignVos Requirements ProjectFiles ProjectPortal ProjectPortalContent ProjectPortalDiscussion Boa Meetings"),
         new("Clients", "Clients"),
         new("Projects' money", "Finance FinanceInsights Invoices Payments ProjectBudgets Expenses ExpenseCategories BlockedChanges BillingSettings AccountLabels"),
-        new("The company's money", "CompanyOverview CompanyCash Overhead"),
+        new("The whole company's money", "CompanyOverview CompanyCash Overhead"),
         new("People, hours and time off", "Employees EmployeeWork Salaries HourExcuses WorkEntries WorkInsights Reports MyWork TimeOff MeTimeOff Holidays Schedules CompanyCalendar ReopenedMonths Teams Invitations Permissions"),
         new("Execution sites", "Boqs Labour Pocket SiteExpenses SiteLogs SiteMoney SiteRecords SupervisionWithdrawals AccountFigures", DomainCodes.Execution),
         new("Company settings and activity", "Company DomainSettings Activity Dashboard"),

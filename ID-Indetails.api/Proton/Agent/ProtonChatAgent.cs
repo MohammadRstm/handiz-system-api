@@ -19,6 +19,7 @@ using ID_Indetails.api.Proton.Conversation;
 using ID_Indetails.api.Proton.Prompts;
 using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Proton.Ui;
+using ID_Indetails.api.Proton.Ui.Targets;
 using ID_Indetails.api.Proton.Usage;
 using ID_Indetails.api.Repositories.Proton.Abstraction;
 using ID_Indetails.api.Services.Auth.Abstraction;
@@ -531,8 +532,13 @@ public sealed class ProtonChatAgent(
         {
             // fixed for the question, and the same for everyone with the same tools, so it stays in the cached prefix
             var deferring = tools.Tools.Count > settings.DeferToolsAbove;
-            var definitions = tools.Tools.Select(t => Define(t, deferring && !ProtonToolSearch.Core.Contains(t.Name))).ToList();
-            var index = deferring ? new Lazy<ProtonToolIndex>(() => new ProtonToolIndex(tools.Tools)) : null;
+            // the tools that open places name only the ones this person can open
+            var reach = await tools.Context.ReachAsync();
+            var definitions = tools.Tools
+                .Where(t => t is not IProtonPlacesTool places || places.OffersAny(reach))
+                .Select(t => Define(t, reach, deferring && !ProtonToolSearch.Core.Contains(t.Name)))
+                .ToList();
+            var finder = deferring ? new ProtonToolFinder(tools.Tools, tools.Closed) : null;
             if (deferring) definitions.Add(ProtonToolSearch.Definition);
             definitions.AddRange(WebTools(settings.Web));
             var prompt = ProtonPrompts.ChatFor(email.Value.ProductName);
@@ -542,7 +548,8 @@ public sealed class ProtonChatAgent(
                 prompt = $"{prompt}\n\n{ProtonPrompts.ToolsFor(ProtonToolList.Write(others, settings.HiddenDomains))}";
             }
 
-            // a breakpoint on the system prompt caches the tools and the prompt for everyone with the same tools; the
+            prompt = $"{prompt}\n\n{ProtonAccessNote.Write(tools.Context, reach, tools.Tools, tools.Closed).Replace(ProtonPrompts.ProductToken, email.Value.ProductName)}";
+            // a breakpoint on the system prompt caches the tools and the prompt for everyone with the same access; the
             // automatic one below caches the conversation so far
             var system = new List<TextBlockParam> { new() { Text = prompt, CacheControl = new CacheControlEphemeral() } };
             turn.Messages.Add(new MessageParam
@@ -688,7 +695,7 @@ public sealed class ProtonChatAgent(
 
                     var run = early ? toolUses.Where(t => t.Name != SuggestReplies).ToList() : toolUses;
                     var results = run.Count > 0
-                        ? await RunToolsAsync(tools, run, turn, conversation.Focus, listener, budget, trip - turn.SearchRounds, index, time)
+                        ? await RunToolsAsync(tools, run, turn, conversation.Focus, listener, budget, trip - turn.SearchRounds, finder, time)
                         : [];
                     if (early)
                     {
@@ -697,7 +704,7 @@ public sealed class ProtonChatAgent(
 
                     turn.Messages.Add(new MessageParam { Role = Role.User, Content = results });
                     budget.EndRound();
-                    if (index is not null && turn.SearchRounds < ProtonToolSearch.FreeRounds && toolUses.All(t => t.Name == ProtonToolSearch.Name))
+                    if (finder is not null && turn.SearchRounds < ProtonToolSearch.FreeRounds && toolUses.All(t => t.Name == ProtonToolSearch.Name))
                     {
                         turn.SearchRounds++;
                     }
@@ -819,7 +826,7 @@ public sealed class ProtonChatAgent(
 
     private async Task<List<ContentBlockParam>> RunToolsAsync(
         ProtonToolSession tools, IReadOnlyList<ToolUseBlock> toolUses, ProtonTurn turn, ConversationFocus focus, IProtonListener? listener,
-        ProtonExecutionBudget budget, int trip, Lazy<ProtonToolIndex>? index, CancellationTokenSource time)
+        ProtonExecutionBudget budget, int trip, ProtonToolFinder? finder, CancellationTokenSource time)
     {
         var cancellationToken = time.Token;
         var results = new List<ContentBlockParam>();
@@ -829,10 +836,10 @@ public sealed class ProtonChatAgent(
         turn.NotStarted.AddRange(changes);
         foreach (var toolUse in toolUses)
         {
-            if (index is not null && toolUse.Name == ProtonToolSearch.Name)
+            if (finder is not null && toolUse.Name == ProtonToolSearch.Name)
             {
                 // it reads nothing, so it is neither a lookup nor something to show the user
-                var (loaded, found) = ProtonToolSearch.Answer(toolUse, index.Value);
+                var (loaded, found) = ProtonToolSearch.Answer(toolUse, finder);
                 turn.ToolSearches.Add(found);
                 results.Add(loaded);
                 continue;
@@ -1056,13 +1063,14 @@ public sealed class ProtonChatAgent(
         return tools;
     }
 
-    private static ToolUnion Define(IProtonTool tool, bool deferred)
+    private static ToolUnion Define(IProtonTool tool, ProtonReach reach, bool deferred)
     {
-        var schema = tool.InputSchema;
+        var places = tool as IProtonPlacesTool;
+        var schema = places?.SchemaFor(reach) ?? tool.InputSchema;
         return new Tool
         {
             Name = tool.Name,
-            Description = tool.Description,
+            Description = places?.DescriptionFor(reach) ?? tool.Description,
             DeferLoading = deferred ? true : null,
             InputSchema = new InputSchema
             {

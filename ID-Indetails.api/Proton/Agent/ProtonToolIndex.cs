@@ -9,7 +9,7 @@ namespace ID_Indetails.api.Proton.Agent;
 /// Finds tools by what they do, for <see cref="ProtonToolSearch"/>. A tool's exact name finds that tool alone; other
 /// words are ranked the BM25 way (rare words count more, a word repeated counts less each time), its name's words above
 /// its description's and those above its inputs'. The same words always find the same tools, and it searches only the
-/// tools it is given: the ones the person asking may use.
+/// tools it is given.
 /// </summary>
 public sealed partial class ProtonToolIndex
 {
@@ -126,7 +126,8 @@ public sealed partial class ProtonToolIndex
         return weights;
     });
 
-    private static IEnumerable<string> Words(string text)
+    /// <summary>The words that count in a text, each in the one form its plural and its tenses share.</summary>
+    internal static IEnumerable<string> Words(string text)
         => Word().Matches(text.ToLowerInvariant()).Select(m => m.Value).Where(w => !Skipped.Contains(w)).Select(Stem);
 
     /// <summary>One form for "invoice" and "invoices", "schedule", "scheduled" and "scheduling": rough, and the same on both sides.</summary>

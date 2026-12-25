@@ -97,7 +97,7 @@ public class ProtonToolDiscoveryTests
         new ProtonToolIndex([]).Find("invoices").ShouldBeEmpty();
     }
 
-    /// <summary>The index holds only the tools of the person asking, so a search can't name one they may not use.</summary>
+    /// <summary>Only the tools of the person asking are loaded or listed: a closed one is only ever said to be closed (ProtonReachTests).</summary>
     [Fact]
     public void A_tool_the_person_does_not_have_is_never_found_or_listed()
     {

@@ -125,15 +125,21 @@ public sealed class ProtonToolbox(
             options.Value.HiddenDomains);
 
         var available = new List<IProtonTool>();
+        var closed = new List<IProtonTool>();
         foreach (var tool in tools)
         {
             if ((tool.OnlyInDomain is null || access.CanSee(tool.OnlyInDomain)) && await context.CanCallAsync(tool.Endpoint))
             {
                 available.Add(tool);
             }
+            // what a super admin lacks is an employee's own, which more access wouldn't give them
+            else if (!access.IsSuperAdmin && context.Shows(Agent.ProtonToolList.DomainOf(tool)))
+            {
+                closed.Add(tool);
+            }
         }
 
-        return new ProtonToolSession(this, context, access, origin, available);
+        return new ProtonToolSession(this, context, access, origin, available) { Closed = closed };
     }
 
     internal async Task<ProtonToolResult> RunAsync(ProtonToolSession session, string name, JsonElement input, CancellationToken cancellationToken)
@@ -142,9 +148,23 @@ public sealed class ProtonToolbox(
         var tool = session.Tools.FirstOrDefault(t => t.Name == name);
         session.Context.BeginCall();
         ProtonToolResult result;
-        if (tool is null || !await session.Context.CanCallAsync(tool.Endpoint))
+        if (!await StillTheirsAsync(session, cancellationToken))
         {
-            result = Fail(name, input, ProtonToolStatus.Forbidden, "This tool isn't available to this user.", watch);
+            // what the question was told of their access is no longer true, so nothing more is read or changed on it
+            result = Fail(name, input, ProtonToolStatus.Forbidden,
+                "This user's access was changed while you were answering, so nothing more can be looked up or changed for this question. " +
+                "Tell them their access has just changed and to ask again: the next answer starts from their new access.", watch);
+        }
+        else if (tool is null && tools.All(t => t.Name != name))
+        {
+            result = Fail(name, input, ProtonToolStatus.Invalid, "There is no tool of this name. Use only the tools you have.", watch);
+        }
+        else if (tool is null || !await session.Context.CanCallAsync(tool.Endpoint))
+        {
+            result = Fail(name, input, ProtonToolStatus.Forbidden,
+                "This tool isn't available to this user." + (session.Closed.Any(t => t.Name == name)
+                    ? " The app has what it is for, but their access doesn't include it: say that, and don't call it missing."
+                    : ""), watch);
         }
         else if (tool is IProtonDecisionTool decision)
         {
@@ -849,6 +869,13 @@ public sealed class ProtonToolbox(
         return await tool.ExecuteAsync(arguments, session.Context, cancellationToken);
     }
 
+    /// <summary>
+    /// Whether the person's access is still the one the question opened with. A permission given or taken away while
+    /// Proton answers counts from the next tool call, not from the next question.
+    /// </summary>
+    private async Task<bool> StillTheirsAsync(ProtonToolSession session, CancellationToken cancellationToken)
+        => FingerprintOf(await permissions.GetAccessAsync(session.Access.UserId, cancellationToken)) == session.Fingerprint;
+
     /// <summary>What answers and proposals depend on: if any of it changes, a conversation ends and its cards can't be confirmed.</summary>
     public static string FingerprintOf(UserAccess access)
         => string.Join('|', access.Role, access.Domain, string.Join(',', access.VisibleDomains), string.Join(',', access.Permissions.Order(StringComparer.Ordinal)));
@@ -878,6 +905,12 @@ public sealed class ProtonToolSession(
     ProtonToolbox toolbox, ProtonToolContext context, UserAccess access, ProtonOrigin origin, IReadOnlyList<IProtonTool> tools)
 {
     public IReadOnlyList<IProtonTool> Tools => tools;
+
+    /// <summary>The app's tools their access leaves out, but not those of a business this app doesn't show: never run, only told apart from what doesn't exist.</summary>
+    public IReadOnlyList<IProtonTool> Closed { get; init; } = [];
+
+    /// <summary>The access the question opened with (<see cref="ProtonToolbox.FingerprintOf"/>).</summary>
+    internal string Fingerprint { get; } = ProtonToolbox.FingerprintOf(access);
 
     internal ProtonToolContext Context => context;
 

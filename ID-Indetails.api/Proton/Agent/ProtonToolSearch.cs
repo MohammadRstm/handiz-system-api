@@ -24,6 +24,11 @@ public static class ProtonToolSearch
         "No tool matches these words. Go through your list of tools, or try other words. If none of them could tell or do what the " +
         "user asks, say plainly what you can't see or do.";
 
+    /// <summary>For words about something the app has and this person's access leaves out.</summary>
+    private static string ClosedToThem(IReadOnlyList<string> closed, IReadOnlyList<string> nearest)
+        => $"Closed to this user: {string.Join(", ", closed)}. The app has this, but their access doesn't include it: say so, and don't call it missing."
+            + (nearest.Count > 0 ? $" The nearest of their own tools: {string.Join(", ", nearest)}. Load one by its name only if it answers what they asked." : "");
+
     /// <summary>What the model sees. It isn't one of the app's tools: it reads no data and stands in for no endpoint.</summary>
     public static Tool Definition { get; } = new()
     {
@@ -54,11 +59,16 @@ public static class ProtonToolSearch
     /// A search's result as the model gets it: references to the tools found, which the provider turns into their
     /// definitions, or words when there are none. The provider takes one or the other, never both together.
     /// </summary>
-    internal static (ToolResultBlockParam Result, IReadOnlyList<string> Found) Answer(ToolUseBlock search, ProtonToolIndex index)
+    internal static (ToolResultBlockParam Result, IReadOnlyList<string> Found) Answer(ToolUseBlock search, ProtonToolFinder finder)
     {
         var query = search.Input.TryGetValue("query", out var asked) && asked.ValueKind == JsonValueKind.String ? asked.GetString()! : "";
         int? limit = search.Input.TryGetValue("limit", out var most) && most.ValueKind == JsonValueKind.Number && most.TryGetInt32(out var number) ? number : null;
-        var found = index.Find(query, limit);
+        var found = finder.Find(query, limit);
+        if (finder.ClosedFor(query) is { Count: > 0 } closed)
+        {
+            return (new ToolResultBlockParam { ToolUseID = search.ID, Content = ClosedToThem(closed, found) }, []);
+        }
+
         return (new ToolResultBlockParam
         {
             ToolUseID = search.ID,

@@ -136,7 +136,13 @@ in versions. Internal projects may have one too. The rules are `Business/Project
   amount, the version number in the payload (money columns only for `financial:view`).
 - A project deleted by mistake takes its budget with it. A team with a line in any version of a budget can't be
   deleted (`422 team_on_projects`), even once it is off the project: rename it instead.
-- Proton reads it with `get_project_budget` ([proton.md](proton.md)); setting a budget through Proton is planned.
+- **Where a line stands** (`BudgetRules.StandingOf`, read by Proton only): `over` when its cost is above its amount,
+  `used_up` exactly at it, `near` past 85% of it (the share the dashboards warn at), `within` otherwise. The whole budget
+  has a standing of its own: a line can be over while the project is within its budget.
+- **It is not a department's share of the price**, which is what the department's work earns the company (above), and it
+  isn't profit: a project over a budget line can still be profitable.
+- Proton reads one with `get_project_budget`, every project's with `get_budget_overview`, and sets one with
+  `propose_project_budget` ([proton.md](proton.md)).
 
 ## Design variation orders
 

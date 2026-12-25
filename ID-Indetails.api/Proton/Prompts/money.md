@@ -46,9 +46,11 @@ its own currency and never counted as zero.
 - Cost budget (`get_project_budget`): what someone set a project may cost, line by line, in USD net of TVA: on Design
   each department's labour and the expenses, on a site each expense category and the ground labour. It is kept in
   versions: each change is a new `version` with its date and reason, and the current one is the latest. A line's
-  `cost` is the project's cost so far on it, all time; `left` is its amount less that cost, below zero when it is
-  `over`. `uncovered` is cost no line holds. It is not a department's budget in `get_project_departments`, which is
-  its share of the price: say which one you mean.
+  `cost` is the project's cost so far on it, all time; `left` is its amount less that cost, below zero when its
+  `standing` is `over`. `uncovered` is cost no line holds. `get_budget_overview` has it for every project.
+- Share of the price (`share_of_price`, in `get_project_departments` and `get_project_financial_summary`): the part of a
+  Design project's price a department's work earns, plus its variation orders. It is not a budget for what the department
+  may cost: never call it one, and never call a department over budget from it.
 
 ## TVA
 

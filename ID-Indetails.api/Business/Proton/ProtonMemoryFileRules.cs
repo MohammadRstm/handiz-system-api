@@ -46,6 +46,35 @@ public static partial class ProtonMemoryFileRules
             : null;
     }
 
+    /// <summary>
+    /// Why the words a note is said to rest on don't carry it, for the model; null when they do. The user has to have
+    /// told it: notes were being made of what someone asked once, of Proton's own way of writing amounts, and of a
+    /// record's status that day.
+    /// </summary>
+    /// <param name="quote">What the model says the user's words were.</param>
+    public static string? NotTold(string quote, string userWords)
+    {
+        const string rule = " Keep notes only of what they tell you, never of what they ask or how you answer. Unless they asked you to remember something, don't mention it to them.";
+        var words = Loose(quote);
+        if (words.Length == 0 || !$" {Loose(userWords)} ".Contains($" {words} ", StringComparison.Ordinal))
+        {
+            return "Those words aren't in what the user typed or said in this chat, so nothing was saved." + rule;
+        }
+
+        // the whole of a question is no statement; a part of one can be ("can you remember that I call it the villa?")
+        return Sentences().Matches(userWords).Any(s => s.Value.TrimEnd() is [.., '?' or '؟'] && Loose(s.Value) is var asked && asked.Length > 0 && Covers(words, asked))
+            ? "That is a question they asked, not something they told you, so nothing was saved. If they asked you to keep something in mind, quote only that part." + rule
+            : null;
+    }
+
+    private static bool Covers(string quote, string sentence) => $" {quote} ".Contains($" {sentence} ", StringComparison.Ordinal);
+
+    private static string Loose(string text)
+        => string.Join(' ', string.Concat(text.Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ')).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    [GeneratedRegex(@"[^.!?؟\n]+[.!?؟]*")]
+    private static partial Regex Sentences();
+
     /// <summary>Whether <paramref name="text"/> names a password, a code, a key or bank or card details: never kept, anywhere.</summary>
     public static bool HoldsSecret(string text) => Secrets().IsMatch(text);
 

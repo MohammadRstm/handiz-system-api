@@ -68,13 +68,14 @@ public sealed class ProtonMemoryFileService(ProtonMemoryFile file)
     }
 
     /// <summary>Proton saves a note it judged worth keeping. The tool has checked the turn; this checks the note.</summary>
+    /// <param name="said">The user's words the note rests on: they must be in <paramref name="userWords"/>, and not be a question.</param>
     /// <param name="userWords">What the user typed or said in this conversation: an address or a long number in a note must be in it.</param>
     /// <returns>The change to show the user, or why the note wasn't kept (for the model).</returns>
     public async Task<(ProtonMemoryChange? Saved, string? Refused)> SaveAsync(
-        long userId, string text, IReadOnlyCollection<string> replaces, string userWords, CancellationToken cancellationToken)
+        long userId, string text, string said, IReadOnlyCollection<string> replaces, string userWords, CancellationToken cancellationToken)
     {
         var note = ProtonMemoryFileRules.Tidy(text);
-        if (ProtonMemoryFileRules.Problem(note) is { } problem)
+        if ((ProtonMemoryFileRules.Problem(note) ?? ProtonMemoryFileRules.NotTold(said, userWords)) is { } problem)
         {
             return (null, problem);
         }

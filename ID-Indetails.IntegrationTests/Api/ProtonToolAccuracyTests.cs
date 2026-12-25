@@ -107,18 +107,18 @@ public class ProtonToolAccuracyTests(ProtonApiFactory api) : IClassFixture<Proto
         first["next_offset"]!.GetValue<int>().ShouldBe(5);
         first["note"]!.GetValue<string>().ShouldContain("A part of the list");
         // 10,000 for 10 days presses more than 1,000 for 40
-        Ids(first, "items", i => i["project"]!["id"]).Take(2).ShouldBe([bigger.Id, older.Id]);
+        Ids(first, "items", i => i["project_id"]).Take(2).ShouldBe([bigger.Id, older.Id]);
         var owed = first["totals"]!.AsArray().Single(t => t!["kind"]!.GetValue<string>() == "overdue_invoice")!;
         (owed["count"]!.GetValue<int>(), owed["projects"]!.GetValue<int>(), owed["usd"]!.GetValue<decimal>(), owed["largest_usd"]!.GetValue<decimal>(),
                 owed["longest_days"]!.GetValue<int>())
             .ShouldBe((2, 2, 11_000m, 10_000m, 40));
 
         // the rest, from where it stopped, until nothing is left
-        var seen = Ids(first, "items", i => i["project"]!["id"]);
+        var seen = Ids(first, "items", i => i["project_id"]);
         for (var next = first["next_offset"]; next is not null;)
         {
             var page = await DataAsync(superAdmin, "get_money_attention", new { domain = "design", limit = 5, offset = next.GetValue<int>() });
-            seen.AddRange(Ids(page, "items", i => i["project"]!["id"]));
+            seen.AddRange(Ids(page, "items", i => i["project_id"]));
             next = page["next_offset"];
         }
 
@@ -193,7 +193,7 @@ public class ProtonToolAccuracyTests(ProtonApiFactory api) : IClassFixture<Proto
 
         // a line over inside a budget that isn't
         var over = Row(lineOver.Id);
-        over["whole"]!["standing"]!.GetValue<string>().ShouldBe("within");
+        over["overall"]!["standing"]!.GetValue<string>().ShouldBe("within");
         var line = over["lines"]!.AsArray().ShouldHaveSingleItem()!;
         (line["standing"]!.GetValue<string>(), line["amount"]!.GetValue<decimal>(), line["cost"]!.GetValue<decimal>(), line["left"]!.GetValue<decimal>(),
                 line["used_pct"]!.GetValue<decimal>())
@@ -201,22 +201,22 @@ public class ProtonToolAccuracyTests(ProtonApiFactory api) : IClassFixture<Proto
         over["other_lines"]!.GetValue<int>().ShouldBe(1);
         Row(near.Id)["lines"]![0]!["standing"]!.GetValue<string>().ShouldBe("near");
         Row(usedUp.Id)["lines"]![0]!["standing"]!.GetValue<string>().ShouldBe("used_up");
-        Row(site.Id)["whole"]!["standing"]!.GetValue<string>().ShouldBe("over");
+        Row(site.Id)["overall"]!["standing"]!.GetValue<string>().ShouldBe("over");
         data["no_budget"]!.AsArray().ShouldContain(p => p!["id"]!.GetValue<long>() == without.Id);
         data["projects"]!.AsArray().ShouldNotContain(p => p!["project"]!["id"]!.GetValue<long>() == without.Id);
 
         // counted per business, never mixed; and it says what it isn't
         var design = data["totals"]!.AsArray().Single(t => t!["domain"]!.GetValue<string>() == DomainCodes.Design)!;
-        (design["with_budget"]!.GetValue<int>(), design["over_as_a_whole"]!.GetValue<int>(), design["with_a_line_over"]!.GetValue<int>(),
+        (design["with_budget"]!.GetValue<int>(), design["over_in_total"]!.GetValue<int>(), design["with_a_line_over"]!.GetValue<int>(),
                 design["over_on_lines"]!.GetValue<decimal>(), design["lines_used_up_or_near"]!.GetValue<int>())
             .ShouldBe((3, 0, 1, 50m, 2));
-        data["totals"]!.AsArray().Single(t => t!["domain"]!.GetValue<string>() == DomainCodes.Execution)!["over_as_a_whole"]!.GetValue<int>().ShouldBe(1);
+        data["totals"]!.AsArray().Single(t => t!["domain"]!.GetValue<string>() == DomainCodes.Execution)!["over_in_total"]!.GetValue<int>().ShouldBe(1);
         data["note"]!.GetValue<string>().ShouldContain("It isn't a department's share of the price");
         data.ToJsonString().ShouldNotContain("set_by");
 
         // the same figures as one project's own budget
         var own = await DataAsync(superAdmin, "get_project_budget", new { project_id = lineOver.Id });
-        own["whole"]!.ToJsonString().ShouldBe(over["whole"]!.ToJsonString());
+        own["overall"]!.ToJsonString().ShouldBe(over["overall"]!.ToJsonString());
         own["lines"]!.AsArray().Single(l => l!["category"]?.GetValue<string>() == "expenses")!.ToJsonString().ShouldBe(line.ToJsonString());
 
         // a part says so, and goes on from where it stopped
@@ -299,7 +299,7 @@ public class ProtonToolAccuracyTests(ProtonApiFactory api) : IClassFixture<Proto
         // one project's own list takes the same filters, and its totals follow them
         var own = await DataAsync(superAdmin, "list_expenses", new { project_id = one.Id, category = "travel", spent_in = "custom", from = Day(month), to = Day(Today) });
         own["total"]!.GetValue<int>().ShouldBe(1);
-        own["totals"]!.AsArray().ShouldHaveSingleItem()!["amount"]!.GetValue<decimal>().ShouldBe(3_000m);
+        own["totals"]!.AsArray().ShouldHaveSingleItem()!["total"]!.GetValue<decimal>().ShouldBe(3_000m);
         (await DataAsync(superAdmin, "list_expenses", new { project_id = one.Id, limit = 2 }))["next_offset"]!.GetValue<int>().ShouldBe(2);
 
         // a site's entries name no supplier, and a site is never found in Design's

@@ -42,7 +42,7 @@ public sealed record BudgetVersionRow(int Version, DateOnly EffectiveFrom, strin
 
 /// <summary>A project's cost budget, as GET /api/projects/{id}/budget returns it, without who set each version.</summary>
 /// <param name="Current">The latest version; empty while the project has no budget.</param>
-/// <param name="Whole">All the project's cost so far against the whole budget; empty while it has none.</param>
+/// <param name="Overall">All the project's cost so far against the whole budget; empty while it has none.</param>
 /// <param name="Uncovered">Cost so far on things with no line in the current version (all of it while there is none).</param>
 /// <param name="Unconverted">Costs with no exchange rate on their day, in their own currency: in no figure here.</param>
 /// <param name="Versions">Every version, the current one included, newest first.</param>
@@ -50,7 +50,7 @@ public sealed record ProjectCostBudget(
     long ProjectId,
     string Domain,
     BudgetVersionRow? Current,
-    BudgetWhole? Whole,
+    BudgetWhole? Overall,
     IReadOnlyList<BudgetLineRow> Lines,
     decimal Uncovered,
     IReadOnlyList<string>? Unconverted,
@@ -108,7 +108,7 @@ public sealed class GetProjectBudgetTool(IProjectBudgetService budgets) : Proton
             b.Current is null
                 ? "The project has no cost budget yet: every cost so far is uncovered. Don't call anything over budget."
                 : "All time, in USD net of TVA. A line's cost is what the project's money counts on it; left = amount − cost, " +
-                  "below zero when it is over. whole counts all the cost, uncovered (cost no line holds) included. " +
+                  "below zero when it is over. overall counts all the cost, uncovered (cost no line holds) included. " +
                   $"{ProtonBudgets.NotProfit} Never work out one person's cost from a department's line.");
 
         return new ProtonToolOutput(budget, [])
@@ -167,13 +167,13 @@ public sealed record BudgetOverviewInput
 }
 
 /// <summary>A business's cost budgets counted, every project included whatever part of the list was shown.</summary>
-/// <param name="OverAsAWhole">Projects whose whole cost is above their whole budget.</param>
+/// <param name="OverInTotal">Projects whose whole cost is above their whole budget.</param>
 /// <param name="WithALineOver">Projects with at least one line over, whether or not the whole is.</param>
 /// <param name="OverOnLines">How far those lines are over, added up, in USD.</param>
 /// <param name="LinesUsedUpOrNear">Lines spent to the cent or past 85% of their amount, and not over.</param>
 /// <param name="WithoutBudget">Projects no one set a budget for: they are neither within nor over one.</param>
 public sealed record BudgetTotals(
-    string Domain, int WithBudget, int OverAsAWhole, int WithALineOver, int LinesOver, decimal OverOnLines, int LinesUsedUpOrNear, int WithoutBudget);
+    string Domain, int WithBudget, int OverInTotal, int WithALineOver, int LinesOver, decimal OverOnLines, int LinesUsedUpOrNear, int WithoutBudget);
 
 /// <param name="Lines">Only the lines that are over, used up or near, worst first.</param>
 /// <param name="OtherLines">How many more lines the budget has, all within their amount.</param>
@@ -183,7 +183,7 @@ public sealed record BudgetOverviewRow(
     ProtonNamed Project,
     string Domain,
     ProjectStatus ProjectStatus,
-    BudgetWhole Whole,
+    BudgetWhole Overall,
     IReadOnlyList<BudgetLineRow> Lines,
     int OtherLines,
     decimal Uncovered,
@@ -229,10 +229,10 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
         var ranked = all
             .Where(p => p.Budget is not null)
             .Select(RowOf)
-            .OrderByDescending(p => p.Whole.Standing == BudgetStanding.Over)
+            .OrderByDescending(p => p.Overall.Standing == BudgetStanding.Over)
             .ThenByDescending(p => OverOn(p.Lines))
             .ThenByDescending(p => p.Lines.Count > 0)
-            .ThenByDescending(p => p.Lines.Count > 0 ? p.Lines.Max(l => l.UsedPct) : p.Whole.UsedPct)
+            .ThenByDescending(p => p.Lines.Count > 0 ? p.Lines.Max(l => l.UsedPct) : p.Overall.UsedPct)
             .ThenBy(p => p.Project.Id)
             .ToList();
         var offset = Math.Max(0, input.Offset ?? 0);
@@ -247,7 +247,7 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
             shown.Count < ranked.Count,
             ProtonAttention.Next(offset, shown.Count, ranked.Count),
             running.Take(MaxNoBudget).Select(p => new ProtonNamed(p.ProjectId, p.Title)).ToList(),
-            $"All time, in USD net of TVA. whole is all the project's cost so far against its whole budget; lines are parts of it. {ProtonBudgets.StandingRule}. " +
+            $"All time, in USD net of TVA. overall is all the project's cost so far against its whole budget; lines are parts of it. {ProtonBudgets.StandingRule}. " +
             $"Say whether it is a line or the whole that is over. {ProtonBudgets.NotProfit} A project with no budget is neither within nor over one. " +
             (part is null ? "Every project with a budget is listed." : $"{part} The totals cover them all.") +
             (running.Count > MaxNoBudget ? $" {running.Count - MaxNoBudget} more running projects have no budget." : string.Empty));
@@ -287,7 +287,7 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
         return new BudgetTotals(
             domain,
             projects.Count,
-            projects.Count(p => p.Whole.Standing == BudgetStanding.Over),
+            projects.Count(p => p.Overall.Standing == BudgetStanding.Over),
             projects.Count(p => p.Lines.Any(l => l.Standing == BudgetStanding.Over)),
             lines.Count(l => l.Standing == BudgetStanding.Over),
             OverOn(lines),
@@ -322,8 +322,8 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
                 "Whole cost budgets",
                 [ProtonDatasets.Label("project", "Project"), .. Figures()],
                 ranked.Take(ProtonDatasets.MaxRows).Select(p => ProtonDatasets.Row(
-                    Link(p), ProtonCell.Of(p.Project.Name), ProtonCell.Of(p.Whole.Budget), ProtonCell.Of(p.Whole.Cost), ProtonCell.Of(p.Whole.Left),
-                    ProtonCell.Of(p.Whole.UsedPct))).ToList(),
+                    Link(p), ProtonCell.Of(p.Project.Name), ProtonCell.Of(p.Overall.Budget), ProtonCell.Of(p.Overall.Cost), ProtonCell.Of(p.Overall.Left),
+                    ProtonCell.Of(p.Overall.UsedPct))).ToList(),
                 "All time",
                 ranked.Count,
                 Notes: ["Net of TVA. All of each project's cost so far against its whole budget."]));

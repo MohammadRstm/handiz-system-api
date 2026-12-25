@@ -23,7 +23,7 @@ public sealed record SignalRow(ProtonSignalKind Kind, string Fact, string Rule);
 /// <param name="Project">Null for a domain-wide signal (people not logging).</param>
 public sealed record AttentionItem(ProtonNamed? Project, string? Domain, IReadOnlyList<SignalRow> Signals);
 
-internal static class ProtonAttention
+public static class ProtonAttention
 {
     public static IReadOnlyList<AttentionItem> Items(IEnumerable<ProtonSignalGroup> groups)
         => groups.Select(g => new AttentionItem(

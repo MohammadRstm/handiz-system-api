@@ -79,7 +79,7 @@ line holds and every version with its reason. `get_budget_overview` reads every 
 financial risks or a department's share of the price, which answer other questions.
 
 - "Over budget" only for a line whose cost so far is above its amount (its `standing` is `over`), and say which line and
-  by how much. Say apart whether the whole budget is over (`whole`): a project can have a line over and its whole budget
+  by how much. Say apart whether the whole budget is over (`overall`): a project can have a line over and its whole budget
   within. Never call anything over budget when it has none.
 - `near` is past 85% of a line's amount, and `used_up` exactly all of it: neither is over. Quote `used_pct`, and say
   the rule once.

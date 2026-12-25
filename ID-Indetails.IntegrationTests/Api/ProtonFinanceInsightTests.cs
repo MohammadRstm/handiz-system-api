@@ -434,7 +434,7 @@ public class ProtonFinanceInsightTests(ProtonApiFactory api) : IClassFixture<Pro
         (line["category"]!.GetValue<string>(), line["cost"]!.GetValue<decimal>(), line["left"]!.GetValue<decimal>(), line["used_pct"]!.GetValue<decimal>(),
                 line["standing"]!.GetValue<string>())
             .ShouldBe(("expenses", 500m, 1_500m, 25m, "within"));
-        (data["whole"]!["cost"]!.GetValue<decimal>(), data["whole"]!["standing"]!.GetValue<string>()).ShouldBe((500m, "within"));
+        (data["overall"]!["cost"]!.GetValue<decimal>(), data["overall"]!["standing"]!.GetValue<string>()).ShouldBe((500m, "within"));
         data["versions"]!.AsArray().Count.ShouldBe(1);
         // no one is named beside an amount
         data.ToJsonString().ShouldNotContain("set_by");

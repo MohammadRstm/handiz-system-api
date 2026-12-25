@@ -167,6 +167,8 @@ public class ProtonToolCatalogTests
                 "read_project_file", "read_discussion", "get_website_analytics",
                 // Financial Intelligence across a domain: every project's money, every expense, or every hour priced
                 "detect_project_financial_risks", "analyze_expense_trends", "analyze_labor_costs",
+                // every project with a cost budget, with all its money
+                "get_budget_overview",
                 // the company's cash ahead: both businesses' billing and the overview's months
                 "forecast_company_cash",
                 // the pipeline: both businesses' billing, their sent BOQs and Lead Search's leads
@@ -429,7 +431,7 @@ public class ProtonToolCatalogTests
             (tool.InputSchema["required"]?.AsArray().Count ?? 0).ShouldBe(0, tool.Name);
         }
 
-        risks.InputSchema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["domain", "limit"], ignoreOrder: true);
+        risks.InputSchema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["domain", "limit", "offset"], ignoreOrder: true);
         expenses.InputSchema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["domain", "months"], ignoreOrder: true);
     }
 

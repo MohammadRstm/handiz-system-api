@@ -13,6 +13,16 @@ public class ProtonAnswerRulesTests
         => ProtonAnswerRules.Join("Library fit-out is 12 days late.", "Want me to open it?")
             .ShouldBe("Library fit-out is 12 days late.\n\nWant me to open it?");
 
+    /// <summary>Null stands for something other than text: a search, a lookup, its reasoning.</summary>
+    [Theory]
+    [InlineData(new[] { "Cement is ", "95 USD a ton", ", up 4%." }, "Cement is 95 USD a ton, up 4%.")]
+    [InlineData(new[] { "I'll look.", null, "It is 95 USD." }, "I'll look.\n\nIt is 95 USD.")]
+    [InlineData(new[] { null, "Costs:\n", "- cement\n", "- steel" }, "Costs:\n- cement\n- steel")]
+    [InlineData(new[] { "First. ", null, " ", null, " Second." }, "First.\n\nSecond.")]
+    [InlineData(new string?[] { null, null }, "")]
+    public void Texts_side_by_side_are_one_and_what_was_done_between_them_starts_a_paragraph(string?[] blocks, string written)
+        => ProtonAnswerRules.Written(blocks).ShouldBe(written);
+
     [Theory]
     [InlineData("The summary is above. I can also pull the money received.")]
     [InlineData("I've written the answer above.")]

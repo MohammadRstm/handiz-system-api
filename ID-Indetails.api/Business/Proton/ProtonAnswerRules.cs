@@ -8,6 +8,31 @@ namespace ID_Indetails.api.Business.Proton;
 /// </summary>
 public static partial class ProtonAnswerRules
 {
+    /// <summary>
+    /// The words of one reply, from its blocks in order; null stands for a block that isn't text (a search, a lookup, its
+    /// reasoning). Words quoted from web pages come as many blocks that are one sentence, so blocks side by side are
+    /// joined as they are; only what the model did in between starts a new paragraph.
+    /// </summary>
+    public static string Written(IEnumerable<string?> blocks)
+    {
+        var written = "";
+        var apart = false;
+        foreach (var block in blocks)
+        {
+            if (block is null)
+            {
+                apart = true;
+            }
+            else if (!string.IsNullOrWhiteSpace(block) || !apart)
+            {
+                written = apart && written.Length > 0 ? $"{written.TrimEnd()}\n\n{block.TrimStart()}" : written + block;
+                apart = false;
+            }
+        }
+
+        return written.Trim();
+    }
+
     /// <summary>A short opening sentence that points at an answer "above".</summary>
     [GeneratedRegex(@"^\s*(?:I've|I have|The|My|Your|That|It)\b[^.!?\n]{0,80}\babove\b[^.!?\n]{0,40}[.!?]\s*", RegexOptions.IgnoreCase)]
     private static partial Regex Pointer();

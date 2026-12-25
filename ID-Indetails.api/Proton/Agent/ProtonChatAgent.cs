@@ -888,13 +888,20 @@ public sealed class ProtonChatAgent(
         var before = kept.Length > 0 ? $"{kept}\n\n" : "";
         try
         {
+        var apart = false;
             await foreach (var streamEvent in patient.Messages.CreateStreaming(request, patience.Token))
             {
                 message.Add(streamEvent.Json);
                 if (streamEvent.TryPickContentBlockDelta(out var block) && block.Delta.TryPickText(out var text))
                 {
-                    await listener.DeltaAsync(trip, before + text.Text, cancellationToken);
-                    before = "";
+                // as in the finished answer (ProtonAnswerRules.Written): what it did between two texts sets them apart
+                if (streamEvent.TryPickContentBlockStart(out var started) && !started.ContentBlock.TryPickText(out _))
+                {
+                    apart = writing;
+                }
+
+                    await listener.DeltaAsync(trip, (apart ? "\n\n" : before) + text.Text, cancellationToken);
+                    (before, apart) = ("", false);
                     writing = true;
                     if (silence is not null)
                     {
@@ -972,9 +979,8 @@ public sealed class ProtonChatAgent(
             IsError = true,
         }).ToList();
 
-    private static string TextOf(Message response) => string.Join("\n\n", response.Content
-        .Select(b => b.TryPickText(out var t) ? t.Text.Trim() : null)
-        .Where(t => !string.IsNullOrEmpty(t)));
+    private static string TextOf(Message response)
+        => ProtonAnswerRules.Written(response.Content.Select(b => b.TryPickText(out var t) ? t.Text : null));
 
     private static string Join(string first, string next)
         => first.Length == 0 ? next : next.Length == 0 ? first : $"{first}\n\n{next}";

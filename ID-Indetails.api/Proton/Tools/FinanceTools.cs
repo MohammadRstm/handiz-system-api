@@ -496,12 +496,14 @@ internal static class BillingDatasets
             "Invoices",
             [Ui.ProtonDatasets.Label("invoice", "Invoice"), Ui.ProtonDatasets.Label("project", "Project"), Ui.ProtonDatasets.Label("client", "Client"),
                 Ui.ProtonDatasets.Label("status", "Status"), Ui.ProtonDatasets.Label("issued", "Issued", Ui.ProtonColumnKind.Date),
-                Ui.ProtonDatasets.Label("due", "Due", Ui.ProtonColumnKind.Date), usd("total", "Total"), usd("paid", "Paid"), usd("balance", "Balance")],
+                Ui.ProtonDatasets.Label("due", "Due", Ui.ProtonColumnKind.Date), usd("total", "Total"), usd("paid", "Paid"), usd("balance", "Balance"),
+                Ui.ProtonDatasets.Figure("days_overdue", "Days overdue", Ui.ProtonUnit.Days)],
             rows.Take(Ui.ProtonDatasets.MaxRows).Select(i => Ui.ProtonDatasets.Row(
                 new ProtonRef(ProtonRefType.Project, i.Project.Id, i.Project.Title, i.Domain),
                 Ui.ProtonCell.Of(i.Number ?? "Draft"), Ui.ProtonCell.Of(i.Project.Title), Ui.ProtonCell.Of(i.Client.DisplayName),
                 Ui.ProtonCell.Of(i.Status.ToString()), Ui.ProtonCell.Of(i.IssuedAt is { } at ? clock.ToCompanyDate(at) : null), Ui.ProtonCell.Of(i.DueOn),
-                Ui.ProtonCell.Of(Invoiced(i) ? i.Total : null), Ui.ProtonCell.Of(i.Paid), Ui.ProtonCell.Of(Invoiced(i) ? i.Balance : null))).ToList(),
+                Ui.ProtonCell.Of(Invoiced(i) ? i.Total : null), Ui.ProtonCell.Of(i.Paid), Ui.ProtonCell.Of(Invoiced(i) ? i.Balance : null),
+                Ui.ProtonCell.Of(i.IsOverdue == true && i.DueOn is { } due ? clock.CompanyToday.DayNumber - due.DayNumber : (decimal?)null))).ToList(),
             issued is null ? null : Ui.ProtonDatasets.Period(issued),
             total,
             Notes: notes.Count > 0 ? notes : null);
@@ -667,6 +669,7 @@ public sealed class ListPaymentsTool(IPaymentService payments) : ProtonTool<Paym
     public override string Description =>
         "Client payments received, newest first, by project, client, invoice or the period they arrived in, with their " +
         "USD value, the rate they were converted at, the account label they are filed under, and why a voided one was voided. " +
+        "Amounts are as received: say nothing about TVA in them unless the project's own figures show it bills TVA. " +
         "To total them, use add_up on the dataset.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<PaymentsController>(nameof(PaymentsController.List));

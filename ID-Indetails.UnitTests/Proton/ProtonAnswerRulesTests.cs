@@ -13,6 +13,16 @@ public class ProtonAnswerRulesTests
         => ProtonAnswerRules.Join("Library fit-out is 12 days late.", "Want me to open it?")
             .ShouldBe("Library fit-out is 12 days late.\n\nWant me to open it?");
 
+    /// <summary>Null stands for something other than text: a search, a lookup, its reasoning.</summary>
+    [Theory]
+    [InlineData(new[] { "Cement is ", "95 USD a ton", ", up 4%." }, "Cement is 95 USD a ton, up 4%.")]
+    [InlineData(new[] { "I'll look.", null, "It is 95 USD." }, "I'll look.\n\nIt is 95 USD.")]
+    [InlineData(new[] { null, "Costs:\n", "- cement\n", "- steel" }, "Costs:\n- cement\n- steel")]
+    [InlineData(new[] { "First. ", null, " ", null, " Second." }, "First.\n\nSecond.")]
+    [InlineData(new string?[] { null, null }, "")]
+    public void Texts_side_by_side_are_one_and_what_was_done_between_them_starts_a_paragraph(string?[] blocks, string written)
+        => ProtonAnswerRules.Written(blocks).ShouldBe(written);
+
     [Theory]
     [InlineData("The summary is above. I can also pull the money received.")]
     [InlineData("I've written the answer above.")]
@@ -46,6 +56,32 @@ public class ProtonAnswerRulesTests
         const string more = "The chart shows the rise started on 10 Dec 2026, when both Anna Khoury and Ben Saad began logging on it, and "
             + "most of the new time sits in the mornings. Nothing in the records says what changed in the brief.";
         ProtonAnswerRules.Join(first, more).ShouldBe($"{first}\n\n{more}");
+    }
+
+    /// <summary>
+    /// Regression (25 December 2026): the model wrote its whole answer beside a look at the user's follow-ups, then ended
+    /// with "I'll keep my answer above as the summary", and that line was all the user got.
+    /// </summary>
+    [Fact]
+    public void An_answer_written_beside_a_last_lookup_is_kept_when_only_a_closing_line_follows()
+    {
+        var draft = string.Join(" ", Enumerable.Repeat(Real, 6));
+        const string pointer = "I've looked at the hours and I'll keep my answer above as the summary.";
+
+        ProtonAnswerRules.Drafted(draft, pointer).ShouldBe(draft);
+        ProtonAnswerRules.Join(draft, pointer).ShouldBe(draft);
+        ProtonAnswerRules.Drafted(Real, pointer).ShouldBe(Real);
+        ProtonAnswerRules.Drafted(draft, "Want me to open it?").ShouldBe(draft);
+    }
+
+    [Fact]
+    public void An_answer_that_follows_a_lookup_replaces_what_was_written_on_the_way()
+    {
+        var onTheWay = string.Join(" ", Enumerable.Repeat("I'll check its hours next.", 20));
+
+        ProtonAnswerRules.Drafted(onTheWay, string.Join(" ", Enumerable.Repeat(Real, 3))).ShouldBe("");
+        ProtonAnswerRules.Drafted("I'll look at its hours and its budget next.", "It is 70% done.").ShouldBe("");
+        ProtonAnswerRules.Drafted(onTheWay, "").ShouldBe("");
     }
 
     [Theory]

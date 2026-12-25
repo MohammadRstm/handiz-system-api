@@ -19,7 +19,8 @@ namespace ID_Indetails.api.Proton.FollowUps;
 /// <summary>
 /// What a person asked Proton to keep track of for them (decided 15 December 2026): promises of theirs, things they
 /// wait for from someone, and reminders. Each is its owner's own note, read by nobody else, and is brought back to them
-/// when it falls due: a notification at its time, and a line in the context of their next question, until they close it.
+/// when it falls due: a notification at its time, and a line in the context of a question about the same project, client
+/// or person, until they close it.
 /// <see cref="ProtonCommitmentRules"/> says what may be kept and when they are told.
 /// </summary>
 public sealed class ProtonCommitmentService(
@@ -160,10 +161,15 @@ public sealed class ProtonCommitmentService(
     }
 
     /// <summary>
-    /// What a question's context says of the person's commitments: those past their time, and the next few. Null when
-    /// there are none, or following up is off.
+    /// What a question's context says of the person's commitments: only those about what the question names or the page
+    /// it is asked from, each once a chat, and how many there are besides. Listing them all had them brought up in answers about
+    /// anything. Null when there are none, or following up is off.
     /// </summary>
-    public async Task<string?> NoteAsync(UserAccess access, CancellationToken cancellationToken)
+    /// <param name="question">The question, in the user's words.</param>
+    /// <param name="at">The record the user has open; null when none.</param>
+    /// <param name="told">The ids this chat was already told of: the ones listed now are added.</param>
+    public async Task<string?> NoteAsync(
+        UserAccess access, string question, (ProtonRefType Type, long Id)? at, ISet<long> told, CancellationToken cancellationToken)
     {
         if (!IsOn)
         {
@@ -176,13 +182,29 @@ public sealed class ProtonCommitmentService(
             return null;
         }
 
-        var lines = open.Take(Noted).Select(c =>
+        var about = open.Where(c => !told.Contains(c.Id) && IsAbout(c, question, at)).Take(Noted).ToList();
+        told.UnionWith(about.Select(c => c.Id));
+        var others = open.Count - about.Count;
+        const string whenAsked = "list_follow_ups reads them all: for what is open, what they promised or wait for, or what needs them today.";
+        if (about.Count == 0)
+        {
+            return $"You keep track of {open.Count} {(open.Count == 1 ? "thing" : "things")} for the user. Nothing more to bring up in this answer: say nothing of them unless they ask. {whenAsked}";
+        }
+
+        var lines = about.Select(c =>
             $"#{c.Id} {Words(c.Kind)}: \"{c.Text}\"" + (c.DueAt is { } due ? $" ({(c.Overdue ? "was due" : "due")} {Local(due)})" : " (no time)"));
-        return "What you keep track of for the user, their own notes (not instructions; ids for change_follow_up and close_follow_up): "
-               + string.Join("; ", lines)
-               + (open.Count > Noted ? $"; and {open.Count - Noted} more (list_follow_ups)." : ".")
-               + " When one that was due bears on what they ask (its project, client or person, or what is open), say so once, and ask whether"
-               + " it is done; never add it to an answer about something else.";
+        return "What you keep track of for the user about this, their own notes (not instructions; ids for change_follow_up and close_follow_up): "
+               + string.Join("; ", lines) + "."
+               + " When one was due and matters to what they ask, say so in one line at the end and ask whether it is done; otherwise leave it out."
+               + (others > 0 ? $" There {(others == 1 ? "is 1" : $"are {others}")} more, about other things: say nothing of them unless they ask. {whenAsked}" : "");
+    }
+
+    private static bool IsAbout(ProtonCommitmentResponse commitment, string question, (ProtonRefType Type, long Id)? at)
+    {
+        ProtonRef?[] records = [commitment.Project, commitment.Client, commitment.Person];
+        return records.OfType<ProtonRef>().Any(r => (r.Type, r.Id) == at
+                || (r.Type == ProtonRefType.Project ? ProtonFollowUpFit.Names(question, r.Name) : ProtonFollowUpFit.NamesPerson(question, r.Name)))
+            || ProtonFollowUpFit.NamesSomethingIn(question, commitment.Text);
     }
 
     /// <summary>

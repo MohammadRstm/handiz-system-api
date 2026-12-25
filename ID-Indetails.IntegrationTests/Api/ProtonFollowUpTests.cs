@@ -145,14 +145,58 @@ public class ProtonFollowUpTests(ProtonApiFactory api) : IClassFixture<ProtonApi
         var listed = (await FollowUpsAsync(superAdmin)).Commitments.Single(c => c.Id == kept.Commitment.Id);
         listed.Project!.Name.ShouldBe(project.Title);
 
-        // a new chat starts with it in front of the model, and with the time of day to work a "tomorrow" out from
-        await AskAsync(superAdmin, new { text = "What did I promise?" });
+        // a new chat about the same project has it in front of the model, and the time of day to work a "tomorrow" out from
+        await AskAsync(superAdmin, new { text = $"How is {project.Title} doing?" });
         var context = api.Anthropic.Requests[^1].ToJsonString();
-        context.ShouldContain("What you keep track of for the user");
+        context.ShouldContain("What you keep track of for the user about this");
         context.ShouldContain($"#{kept.Commitment.Id} their promise");
         context.ShouldContain("Send the revised drawings");
         context.ShouldContain("Time now:");
     }
+
+    /// <summary>
+    /// With all of them in every question's context they were brought up in most answers, whatever was asked: only those
+    /// about what the question names are listed, each once a chat, and the rest are a number and where to read them.
+    /// </summary>
+    [Fact]
+    public async Task Only_what_the_question_or_the_page_is_about_is_told_once_a_chat()
+    {
+        var superAdmin = await SuperAdminAsync();
+        var project = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var about = await SeedCommitmentAsync(superAdmin, ProtonCommitmentKind.WaitingOn, "The signed offer", DateTime.UtcNow.AddDays(-1));
+        await InDbAsync(db => db.ProtonCommitments.Where(c => c.Id == about).ExecuteUpdateAsync(s => s.SetProperty(c => c.ProjectId, project.Id)));
+        await SeedCommitmentAsync(superAdmin, ProtonCommitmentKind.Promise, "Send Quillon Partners the drawings", DateTime.UtcNow.AddDays(-2));
+        api.Anthropic.Reply(
+            FakeAnthropic.Text("Two are."), FakeAnthropic.Text("On track."), FakeAnthropic.Text("Still on track."), FakeAnthropic.Text("They pay late."), FakeAnthropic.Text("On track."));
+
+        // about nothing they name: a number, and none of their words
+        var first = await AskAsync(superAdmin, new { text = "Which invoices are overdue?" });
+        var note = Context();
+        note.ShouldContain("You keep track of 2 things for the user");
+        note.ShouldContain("list_follow_ups");
+        note.ShouldNotContain("The signed offer");
+        note.ShouldNotContain("Quillon");
+
+        // naming the project brings its own, and only that one
+        await AskAsync(superAdmin, new { conversationId = first.ConversationId, text = $"And how is {project.Title}?" });
+        note = Context();
+        note.ShouldContain($"#{about} waiting on someone");
+        note.ShouldContain("There is 1 more, about other things");
+        note.ShouldNotContain("Quillon");
+
+        // told once in a chat
+        await AskAsync(superAdmin, new { conversationId = first.ConversationId, text = $"Is {project.Title} late?" });
+        Context().ShouldContain("Nothing more to bring up in this answer");
+
+        // a name in their own words counts too, and so does the page a new chat is asked from
+        await AskAsync(superAdmin, new { conversationId = first.ConversationId, text = "How do Quillon pay?" });
+        Context().ShouldContain("Send Quillon Partners the drawings");
+        await AskAsync(superAdmin, new { text = "Is it on track?", page = new { area = "design", entityType = "project", entityId = project.Id } });
+        Context().ShouldContain("The signed offer");
+    }
+
+    /// <summary>The app's own note with the latest question, without what earlier questions of the chat were told.</summary>
+    private string Context() => api.Anthropic.Requests[^1]["messages"]!.AsArray().Last(m => m!["role"]!.GetValue<string>() == "user")!["content"]!.ToString();
 
     [Fact]
     public async Task Only_the_users_own_words_start_one_and_never_with_a_secret_pay_or_a_record_it_did_not_find()

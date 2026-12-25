@@ -289,6 +289,7 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         affected["project"]!["id"]!.GetValue<long>().ShouldBe(big.Id);
         (Number(affected["profit"]), Number(affected["profit_changed"]), Number(affected["profit_change"]), affected["at_a_loss"]!.GetValue<bool>())
             .ShouldBe((700_000m, 690_000m, -10_000m, false));
+        affected["basis"]!.GetValue<string>().ShouldBe("when_done_from_now");
         var soFar = dearer["so_far"]!;
         (Number(soFar["changed"]!["cost"]) - Number(soFar["now"]!["cost"])).ShouldBe(-Number(soFar["profit_change"]));
         Number(soFar["changed"]!["price"]).ShouldBe(Number(soFar["now"]!["price"]));

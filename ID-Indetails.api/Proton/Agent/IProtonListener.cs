@@ -73,6 +73,9 @@ public static class ProtonStatus
 
     public const string Default = "Looking into it…";
 
+    /// <summary>The answer is written and being read once more against its lookups.</summary>
+    public const string SecondLook = "Checking the answer…";
+
     public static string Of(string tool)
         => Phrases.TryGetValue(tool, out var phrase) ? phrase
             : tool.StartsWith("propose_", StringComparison.Ordinal) ? "Preparing the change…"

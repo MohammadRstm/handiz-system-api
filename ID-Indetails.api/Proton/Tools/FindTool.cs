@@ -31,7 +31,13 @@ public sealed record FoundRecord(ProtonRefType Type, long Id, string Name, strin
 /// Only when nothing matched: records whose names are spelled or sound nearly like what was asked for. Guesses, kept
 /// apart from <paramref name="Matches"/>.
 /// </param>
-public sealed record FindResult(IReadOnlyList<FoundRecord> Matches, IReadOnlyList<ProtonRefType> NotAllowed, IReadOnlyList<FoundRecord>? Closest = null);
+public sealed record FindResult(IReadOnlyList<FoundRecord> Matches, IReadOnlyList<ProtonRefType> NotAllowed, IReadOnlyList<FoundRecord>? Closest = null)
+{
+    /// <summary>Without it a name that isn't open to the user was taken for one spelled wrong.</summary>
+    public string? Note => NotAllowed.Count == 0 ? null
+        : $"This user may not see any {string.Join(" or ", NotAllowed.Select(t => ProtonTargets.Name(t).Replace('_', ' ')))} records, so none were looked through. If the name may be one of those, say that kind isn't "
+          + "open to them: a fuller name or another spelling won't change it, and neither will another page.";
+}
 
 /// <summary>
 /// Turns a name into ids through the same list endpoints the app's search boxes use. Filler words are dropped, and

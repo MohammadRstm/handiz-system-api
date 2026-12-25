@@ -57,8 +57,11 @@ public sealed record ProtonSignalGroup(long? ProjectId, string? ProjectName, str
 /// <param name="Usd">What is owed on them in all, where the kind is about money owed.</param>
 /// <param name="LargestUsd">The biggest of those.</param>
 /// <param name="LongestDays">The longest one is late, where the kind is about lateness.</param>
+/// <param name="LargestOn">The projects <paramref name="LargestUsd"/> is owed on: more than one when they are level.</param>
+/// <param name="LongestOn">The projects <paramref name="LongestDays"/> is of.</param>
 public sealed record ProtonSignalTotal(
-    ProtonSignalKind Kind, string? Domain, int Count, int Projects, decimal? Usd, decimal? LargestUsd, int? LongestDays);
+    ProtonSignalKind Kind, string? Domain, int Count, int Projects, decimal? Usd, decimal? LargestUsd, int? LongestDays,
+    string? LargestOn = null, string? LongestOn = null);
 
 /// <summary>
 /// The rules behind "what should I look at?". Each reuses an existing business rule where there is one (idle, close-out,
@@ -140,6 +143,16 @@ public static class ProtonSignals
                 g.Where(s => s.ProjectId is not null).Select(s => s.ProjectId).Distinct().Count(),
                 g.Any(s => s.Amount is not null) ? g.Sum(s => s.Amount ?? 0) : null,
                 g.Max(s => s.Amount),
-                g.Max(s => s.Days)))
+                g.Max(s => s.Days),
+                Of(g, s => s.Amount),
+                Of(g, s => s.Days)))
             .ToList();
+
+    /// <summary>Whose the biggest figure of a kind is, or the model picks one from the part of the list it was given.</summary>
+    private static string? Of(IEnumerable<ProtonSignal> signals, Func<ProtonSignal, decimal?> figure)
+    {
+        var most = signals.Max(figure);
+        var names = most is null ? [] : signals.Where(s => figure(s) == most).Select(s => s.ProjectName).OfType<string>().Distinct().ToList();
+        return names.Count is > 0 and <= 3 ? string.Join(", ", names) : null;
+    }
 }

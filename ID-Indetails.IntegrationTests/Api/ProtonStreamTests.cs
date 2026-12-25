@@ -109,6 +109,27 @@ public class ProtonStreamTests(ProtonApiFactory api) : IClassFixture<ProtonApiFa
         events.Where(e => e.Name == "status").ShouldAllBe(e => e.Data["tool"] == null);
     }
 
+    /// <summary>Words quoted from web pages come as a block for each quote, in the middle of a sentence.</summary>
+    [Fact]
+    public async Task An_answer_with_sources_reads_as_its_sentences_on_screen_and_when_done()
+    {
+        var superAdmin = await SuperAdminAsync();
+        api.Anthropic.Reply(FakeAnthropic.Blocks("end_turn",
+            new { type = "text", text = "I'll look it up." },
+            new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "cement price Beirut" } },
+            new { type = "text", text = "Cement costs " },
+            new { type = "text", text = "95 USD a ton" },
+            new { type = "text", text = ", and steel is up.\n\n- One\n" },
+            new { type = "text", text = "- Two" }));
+
+        using var response = await StreamAsync(superAdmin, new { text = "How is the cement price going?" });
+
+        const string whole = "I'll look it up.\n\nCement costs 95 USD a ton, and steel is up.\n\n- One\n- Two";
+        var events = Parse(await response.Content.ReadAsStringAsync()).ToList();
+        string.Concat(events.Where(e => e.Name == "delta").Select(e => e.Data["text"]!.GetValue<string>())).ShouldBe(whole);
+        events.Last().Data["reply"]!.GetValue<string>().ShouldBe(whole);
+    }
+
     [Fact]
     public async Task A_web_search_the_provider_runs_is_named_and_what_was_searched_for_never_is()
     {

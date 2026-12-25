@@ -19,6 +19,34 @@ public class ProtonMemoryFileRulesTests
     public void A_fact_about_how_the_user_works_is_kept(string note)
         => ProtonMemoryFileRules.Problem(note).ShouldBeNull();
 
+    private const string InTheChat = "How are we doing on Mila 2? When I say the villa, I mean Mila 2.\nCan you remember that I check invoices on Mondays?";
+
+    [Theory]
+    [InlineData("When I say the villa, I mean Mila 2")]
+    [InlineData("when i say the VILLA i mean mila 2.")]
+    [InlineData("I check invoices on Mondays")]
+    public void A_note_rests_on_what_they_told_it(string said)
+        => ProtonMemoryFileRules.NotTold(said, InTheChat).ShouldBeNull();
+
+    [Theory]
+    [InlineData("How are we doing on Mila 2?", "a question they asked")]
+    [InlineData("doing on Mila 2? When I say", null)]
+    [InlineData("I watch Mila 2 closely", "aren't in what")]
+    [InlineData("the vill", "aren't in what")]
+    [InlineData("", "aren't in what")]
+    public void What_they_only_asked_or_never_said_makes_no_note(string said, string? why)
+    {
+        var problem = ProtonMemoryFileRules.NotTold(said, InTheChat);
+        if (why is null)
+        {
+            problem.ShouldBeNull();
+        }
+        else
+        {
+            problem.ShouldNotBeNull().ShouldContain(why);
+        }
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("The wifi password is on the board")]

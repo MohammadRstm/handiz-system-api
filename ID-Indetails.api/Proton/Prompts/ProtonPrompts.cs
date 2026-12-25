@@ -33,6 +33,12 @@ public static class ProtonPrompts
     /// <summary>For summarising a chat's older questions, when it has grown long: what to carry over, and how.</summary>
     public static string Summary { get; } = Read("compaction.md");
 
+    /// <summary>For the second look at an analytical answer: what counts as wrong, and only what the lookups show.</summary>
+    public static string SecondLook { get; } = Read("second-look.md");
+
+    /// <summary>For the model that wrote the answer, to rule on what a second look calls wrong.</summary>
+    public static string SecondLookRuling { get; } = Read("second-look-ruling.md");
+
     /// <summary>For the live voice model: when to hand a question to Proton, how to say its answers, and that speech confirms nothing.</summary>
     public static string Voice { get; } = Read("voice-live.md");
 

@@ -76,6 +76,12 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
     /// <summary>When the analysis model last answered a question that was analysis; null once a question after it wasn't.</summary>
     public DateTime? AnalysedAt { get; set; }
 
+    /// <summary>
+    /// What a second look corrected in the last answer. The model's own message keeps the words it wrote, so the next
+    /// question tells it what the user was shown instead.
+    /// </summary>
+    public IReadOnlyList<ProtonCorrection> Corrected { get; set; } = [];
+
     public ProtonChatSnapshot Snapshot() => new([.. _messages], [.. _questions.Select(q => q.Start)], [.. _questions.Select(q => q.Length)]);
 
     /// <summary>
@@ -126,6 +132,9 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
     };
 
     public ConversationFocus Focus { get; } = new();
+
+    /// <summary>What Proton keeps track of for the user that this chat was already told of: each is brought up once.</summary>
+    public HashSet<long> FollowUpsTold { get; } = [];
 
     /// <summary>The records tools have returned in this conversation: the only ones Proton may offer as choices.</summary>
     public Dictionary<(ProtonRefType Type, long Id), ProtonRef> Known { get; } = [];
@@ -259,14 +268,19 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
     }
 
     /// <summary>
-    /// Carries on a saved chat the server no longer held, from its questions and answers. Anything the tools found then
-    /// is gone, so the model looks it up again.
+    /// Carries on a saved chat the server no longer held, from its questions and answers and what was shown with them.
+    /// Anything else the tools found then is gone, so the model looks it up again.
     /// </summary>
-    public void Resume(IEnumerable<ProtonPastExchange> exchanges)
+    public void Resume(IEnumerable<ProtonPastExchange> exchanges, IEnumerable<string> said)
     {
         foreach (var exchange in exchanges)
         {
             RememberExchange(exchange);
+        }
+
+        foreach (var words in said)
+        {
+            RememberSaid(words);
         }
 
         StartAfresh();

@@ -5,7 +5,9 @@ using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.DTO.Response.Reports;
+using ID_Indetails.api.Proton.Conversation;
 using ID_Indetails.api.Proton.Ui;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
@@ -89,6 +91,40 @@ public class ProtonPresentTests(ProtonApiFactory api) : IClassFixture<ProtonApiF
         var saved = chat.Messages[1].Blocks.ShouldHaveSingleItem();
         saved.Title.ShouldBe("Weekly hours");
         saved.Chart!.Points.Select(p => p.Values.Single()).ShouldBe(block.Chart.Points.Select(p => p.Values.Single()));
+    }
+
+    /// <summary>
+    /// After a restart the model has what the user was shown, not only the words: what a figure rested on, the values on
+    /// screen, and what became of a card. What the tools returned besides isn't kept, so it isn't passed off as current.
+    /// </summary>
+    [Fact]
+    public async Task A_chat_carried_on_after_a_restart_keeps_what_its_answers_rested_on_and_what_became_of_its_cards()
+    {
+        var (superAdmin, _, project) = await HoursAsync();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("get_time_summary", Summary(project)),
+            FakeAnthropic.ToolUse("analyze_hours", new { period = "custom", from = From, to = To, group_by = "none", project_id = project.Id }, id: "toolu_1b"),
+            FakeAnthropic.ToolUse("present_data", new { dataset = "d1", @as = "columns", title = "Weekly hours" }, id: "toolu_2"),
+            FakeAnthropic.Text("The last week was the busiest."),
+            FakeAnthropic.ToolUse("propose_change_project_status", new { project_id = project.Id, change = "hold" }, id: "toolu_3"),
+            FakeAnthropic.Text("Confirm to put it on hold."),
+            FakeAnthropic.Text("It was never put on hold."));
+        var first = await OkAsync<ProtonReplyResponse>(AskAsync(superAdmin, $"How did the hours on {project.Title} go in March?"));
+        var asked = await OkAsync<ProtonReplyResponse>(AskAsync(superAdmin, $"Put {project.Title} on hold", first.ConversationId));
+        var card = asked.PendingAction.ShouldNotBeNull();
+        (await Client.PostJsonAsync($"/api/proton/actions/{card.Id}/cancel", new { conversationId = first.ConversationId }, superAdmin.AccessToken))
+            .IsSuccessStatusCode.ShouldBeTrue();
+        api.Services.GetRequiredService<ProtonConversationStore>().Remove(superAdmin.User.Id, first.ConversationId);
+
+        await OkAsync<ProtonReplyResponse>(AskAsync(superAdmin, "Did we put it on hold?", first.ConversationId));
+
+        var sent = string.Concat(api.Anthropic.Requests[^1]["messages"]!.AsArray().ShouldHaveSingleItem()!["content"]!.AsArray().Select(b => b!["text"]!.GetValue<string>()));
+        sent.ShouldContain("Earlier in this chat");
+        sent.ShouldContain("It rested on: ");
+        sent.ShouldContain("Shown with it: \"Weekly hours\"");
+        sent.ShouldContain("Week | Hours; ");
+        sent.ShouldContain("What became of the changes proposed earlier in this chat, from the app's own record: ");
+        sent.ShouldContain("(never confirmed, not done)");
     }
 
     [Fact]

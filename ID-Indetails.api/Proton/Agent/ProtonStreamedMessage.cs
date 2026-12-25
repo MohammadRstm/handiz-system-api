@@ -36,10 +36,8 @@ internal sealed class ProtonStreamedMessage
     }
 
     /// <summary>The text written so far, for an answer cut off before its reply was whole.</summary>
-    public string TextSoFar => string.Join("\n\n", _content
-        .Where(b => b?["type"]?.GetValue<string>() == "text")
-        .Select(b => b!["text"]?.GetValue<string>().Trim())
-        .Where(t => !string.IsNullOrEmpty(t)));
+    public string TextSoFar => Business.Proton.ProtonAnswerRules.Written(_content
+        .Select(b => b?["type"]?.GetValue<string>() == "text" ? b["text"]?.GetValue<string>() ?? "" : null));
 
     /// <summary>The web tool the provider starts with this event; null for any other event, its tool search included.</summary>
     public static string? WebToolIn(JsonElement streamEvent)

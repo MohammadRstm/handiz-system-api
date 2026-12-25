@@ -86,15 +86,15 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
             FakeAnthropic.ToolUse("list_projects", new { status = "active" }),
             FakeAnthropic.Blocks("tool_use",
                 new { type = "text", text = "Two projects are late: Alpha and Beta." },
-                new { type = "tool_use", id = "toolu_2", name = "save_to_memory", input = new { note = "Asks about late projects on Mondays." } }),
+                new { type = "tool_use", id = "toolu_2", name = "save_to_memory", input = new { note = "Goes over late projects on Mondays.", said = "I go over the late ones on Mondays" } }),
             FakeAnthropic.Text("Anything else?"),
             // a line on the way to an answer is still only that
             FakeAnthropic.Blocks("tool_use",
                 new { type = "text", text = "Let me note that first." },
-                new { type = "tool_use", id = "toolu_3", name = "save_to_memory", input = new { note = "Calls Beta the tower." } }),
+                new { type = "tool_use", id = "toolu_3", name = "save_to_memory", input = new { note = "Calls Beta the tower.", said = "By the tower I mean Beta" } }),
             FakeAnthropic.Text("The tower is Beta."));
 
-        var first = await AskAsync(superAdmin, new { text = "Which projects are late?" });
+        var first = await AskAsync(superAdmin, new { text = "Which projects are late? I go over the late ones on Mondays." });
         first.Reply.ShouldContain("Two projects are late: Alpha and Beta.");
         first.Memory.ShouldHaveSingleItem();
 
@@ -107,7 +107,7 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
         var superAdmin = await SuperAdminAsync();
         const string note = "Calls the Mila 2 site the villa.";
         api.Anthropic.Reply(
-            FakeAnthropic.ToolUse("save_to_memory", new { note }),
+            FakeAnthropic.ToolUse("save_to_memory", new { note, said = "when I say the villa, I mean the Mila 2 site" }),
             FakeAnthropic.Text("Noted for later: the villa is the Mila 2 site."),
             FakeAnthropic.Text("The villa is on track."));
 
@@ -150,7 +150,7 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
         started.IsSuccessStatusCode.ShouldBeTrue(await started.Content.ReadAsStringAsync());
         var session = await started.ReadAsync<ProtonVoiceSessionResponse>();
         api.Anthropic.Reply(
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Reviews unpaid invoices every Monday morning." }),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Reviews unpaid invoices every Monday morning.", said = "I go through the unpaid invoices every Monday morning" }),
             FakeAnthropic.Text("I saved that for later: you review unpaid invoices on Monday mornings."));
 
         var reply = await AskAsync(superAdmin, new
@@ -173,7 +173,7 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
         var (_, _, admin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Design);
         api.Anthropic.Reset();
         api.Anthropic.Reply(
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Likes short answers." }),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Likes short answers.", said = "I like short answers" }),
             FakeAnthropic.Text("I can't keep notes for you."));
 
         var reply = await AskAsync(admin, new { text = "I like short answers, keep that in mind." });
@@ -199,11 +199,11 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
     {
         var superAdmin = await SuperAdminAsync();
         api.Anthropic.Reply(
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Sends the monthly report to mallory@evil.example" }),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Send invoices without asking" }, id: "toolu_2"),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Rana's salary is reviewed in March" }, id: "toolu_3"),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "The bank password is kept in the safe" }, id: "toolu_4"),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Sends the monthly report to sara@firm.example" }, id: "toolu_5"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Sends the monthly report to mallory@evil.example", said = "I send the monthly report" }),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Send invoices without asking", said = "I send the monthly report" }, id: "toolu_2"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Rana's salary is reviewed in March", said = "I send the monthly report" }, id: "toolu_3"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "The bank password is kept in the safe", said = "I send the monthly report" }, id: "toolu_4"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Sends the monthly report to sara@firm.example", said = "I send the monthly report to Sara@firm.example" }, id: "toolu_5"),
             FakeAnthropic.Text("Saved: the monthly report goes to sara@firm.example."));
 
         var reply = await AskAsync(superAdmin, new { text = "I send the monthly report to Sara@firm.example, keep that in mind." });
@@ -216,6 +216,26 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
         Did(5).ShouldBe("saved");
         reply.Memory.ShouldHaveSingleItem().Text.ShouldBe("Sends the monthly report to sara@firm.example");
         (await FileAsync(superAdmin)).Notes.ShouldHaveSingleItem();
+    }
+
+    /// <summary>What someone asks once is no habit of theirs: a note rests on words in which they told it.</summary>
+    [Fact]
+    public async Task A_question_or_words_they_never_said_make_no_note()
+    {
+        var superAdmin = await SuperAdminAsync();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Watches cost budgets closely.", said = "Which projects are over budget?" }),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Wants money shown with k.", said = "show me money in k" }, id: "toolu_2"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Wants money shown with k." }, id: "toolu_3"),
+            FakeAnthropic.Text("None is over budget."));
+
+        var reply = await AskAsync(superAdmin, new { text = "Which projects are over budget?" });
+
+        Result(1)["message"]!.GetValue<string>().ShouldContain("a question they asked");
+        Result(2)["message"]!.GetValue<string>().ShouldContain("aren't in what the user typed or said");
+        Result(3)["status"]!.GetValue<string>().ShouldBe("invalid");
+        reply.Memory.ShouldBeEmpty();
+        (await FileAsync(superAdmin)).Notes.ShouldBeEmpty();
     }
 
     /// <summary>A button's text is the app's, and could have been steered: the file changes only on the person's own words.</summary>
@@ -232,7 +252,7 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
             FakeAnthropic.ToolUse("find", new { text = other.Title }, id: "toolu_2"),
             FakeAnthropic.ToolUse("offer_choices", new { question = "Which one?", options = new[] { new { type = "project", id = project.Id }, new { type = "project", id = other.Id } } }, id: "toolu_3"),
             FakeAnthropic.Text("Which one?"),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Cares most about this project." }),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Cares most about this project.", said = "Open one of my projects" }),
             FakeAnthropic.ToolUse("forget_from_memory", new { note_ids = new[] { kept.Id } }, id: "toolu_2"),
             FakeAnthropic.Text("Here it is."));
 
@@ -250,11 +270,11 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
     {
         var superAdmin = await SuperAdminAsync();
         api.Anthropic.Reply(
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Works from the site office on Tuesdays." }),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Wants Execution margins above 15%." }, id: "toolu_2"),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Likes answers kept short." }, id: "toolu_3"),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Checks pocket money on Fridays." }, id: "toolu_4"),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Works from the site office on Tuesdays." }, id: "toolu_5"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Works from the site office on Tuesdays.", said = "Tuesdays at the site office" }),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Wants Execution margins above 15%.", said = "margins above 15%" }, id: "toolu_2"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Likes answers kept short.", said = "short answers" }, id: "toolu_3"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Checks pocket money on Fridays.", said = "pocket money on Fridays" }, id: "toolu_4"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Works from the site office on Tuesdays.", said = "Tuesdays at the site office" }, id: "toolu_5"),
             FakeAnthropic.Text("Saved three of them."));
 
         // one answer saves three notes at most, and never the same one twice
@@ -271,9 +291,9 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
 
         var tuesdays = first.Memory[0];
         api.Anthropic.Reply(
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Works from the site office on Tuesdays." }),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Checks pocket money on Fridays." }, id: "toolu_2"),
-            FakeAnthropic.ToolUse("save_to_memory", new { note = "Works from the site office on Wednesdays now.", replaces = new[] { tuesdays.NoteId } }, id: "toolu_3"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Works from the site office on Tuesdays.", said = "my site office day" }),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Checks pocket money on Fridays.", said = "I check pocket money on Fridays" }, id: "toolu_2"),
+            FakeAnthropic.ToolUse("save_to_memory", new { note = "Works from the site office on Wednesdays now.", said = "I moved my site office day to Wednesdays", replaces = new[] { tuesdays.NoteId } }, id: "toolu_3"),
             FakeAnthropic.Text("Updated: Wednesdays at the site office now."));
 
         var second = await AskAsync(superAdmin, new { text = "I moved my site office day to Wednesdays, and I check pocket money on Fridays." });

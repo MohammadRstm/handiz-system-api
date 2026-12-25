@@ -46,6 +46,23 @@ public class ProtonExtremesTests
         ]);
     }
 
+    /// <summary>Some rows of a list may be about no record: a company expense beside a project's.</summary>
+    [Fact]
+    public void A_row_about_no_record_is_told_by_its_day_alone()
+    {
+        var expenses = new ProtonDataset(
+            "Expenses",
+            [ProtonDatasets.Label("day", "Day", ProtonColumnKind.Date), ProtonDatasets.Figure("amount_usd", "Amount", ProtonUnit.Usd)],
+            Enumerable.Range(1, 4).Select(i => ProtonDatasets.Row(
+                i == 1 ? new ProtonRef(ProtonRefType.Project, i, $"Site {i}") : null, ProtonCell.Of(new DateOnly(2026, 12, i)), ProtonCell.Of(i * 100m))).ToList());
+
+        ProtonExtremes.Of(expenses).ShouldBe(
+        [
+            "amount_usd: most 4 Dec 2026 400 USD, then 3 Dec 2026 300 USD, then 2 Dec 2026 200 USD; least 1 Dec 2026 (Site 1) 100 USD",
+            "day: earliest 1 Dec 2026 Site 1; latest 4 Dec 2026",
+        ]);
+    }
+
     [Fact]
     public void Dates_have_an_earliest_and_a_latest()
     {

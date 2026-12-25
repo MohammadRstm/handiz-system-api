@@ -29,7 +29,7 @@ public static class ProtonExtremes
         var columns = dataset.Columns.Select((column, i) => (Column: column, Index: i)).ToList();
         var names = dataset.Columns[0].Kind;
         var lines = columns.Where(c => c.Column.IsNumber).Take(MaxFigures).Select(c => Figures(c.Column, c.Index, names, rows))
-            .Concat(columns.Where(c => c.Column.Kind == ProtonColumnKind.Date && (c.Index > 0 || rows[0].Ref is not null)).Take(MaxDates)
+            .Concat(columns.Where(c => c.Column.Kind == ProtonColumnKind.Date).Take(MaxDates)
                 .Select(c => Dates(c.Column, c.Index, names, rows)))
             .OfType<string>()
             .ToList();
@@ -81,7 +81,8 @@ public static class ProtonExtremes
         string On(DateOnly day)
         {
             var on = dated.Where(r => r.Day == day).ToList();
-            return $"{Day(day)} {(on.Count > 1 ? $"shared by {on.Count}" : index == 0 ? on[0].Row.Ref!.Name : Named(on[0].Row, names))}";
+            var whose = on.Count > 1 ? $"shared by {on.Count}" : index > 0 ? Named(on[0].Row, names) : on[0].Row.Ref?.Name;
+            return whose is null ? Day(day) : $"{Day(day)} {whose}";
         }
 
         return $"{column.Key}: earliest {On(dated.Min(r => r.Day))}; latest {On(dated.Max(r => r.Day))}";

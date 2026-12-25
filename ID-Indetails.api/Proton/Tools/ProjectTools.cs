@@ -554,7 +554,8 @@ public sealed class GetProjectFinancialsTool(IProjectService projects) : ProtonT
                 ProtonProjection.Of(m.Projected), ProtonText.Hours(m.LabourHours), m.CashProfit, m.ToPocket, m.FromPocket,
                 m.SettledOwedUsd, m.SettledOwedAs,
                 "All-time figures in USD. Agreed revenue and profit are net of TVA; billing is as the client is billed, TVA " +
-                "included, and is measured against agreed_with_tva. Agreed profit is against the agreed revenue, whether or not " +
+                "included, and is measured against agreed_with_tva: outstanding is what the client owes on issued invoices, owed is " +
+                "all of the agreed price not paid yet, invoiced or not (call that left to pay). Agreed profit is against the agreed revenue, whether or not " +
                 "it was paid: billing.received is the cash in. Margin is empty until it means something (project done, 5% " +
                 "progress or 10 hours logged). Costs without an exchange rate for their day are listed as unconverted, not counted."),
             new ProtonRef(ProtonRefType.Project, p.Id, p.Title, p.Domain)) with { Datasets = Datasets(p.Title, m) };

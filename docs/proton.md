@@ -1949,7 +1949,7 @@ person's name or an amount, and `NoSearch` cases check that a question about how
 | `DELETE /api/proton/conversations/{id}` | `proton:use` | ends a conversation |
 | `POST /api/proton/offers/next`, `…/offers/{id}/answer` | `proton:use` | what Proton is asking the caller, and their answer: see [Asking before it speaks](#asking-before-it-speaks-15-december-2026) |
 | `GET /api/proton/usage` | `proton:use` | the caller's question allowance and whether Proton is available |
-| `GET /api/proton/budget` | `proton_budget:manage` | this month's budget, top-ups, estimated spend, and spending by person, domain, tool (calls, average time) and day, with the 10 most expensive conversations |
+| `GET /api/proton/budget` | `proton_budget:manage` | this month's budget, the models in use, top-ups, estimated spend, and spending by person, domain, tool (calls, average time) and day, with the 10 most expensive conversations |
 | `POST /api/proton/budget/top-ups` | `proton_budget:manage` | `{amountUsd, note?}` (up to 10,000 USD) → the budget |
 | `POST /api/proton/actions/{id}/confirm`, `…/cancel` | `proton:use` | `{conversationId}` → the outcome; rate policy `proton` (`typed` is still accepted and ignored) |
 | `GET /api/proton/actions` | `proton:use` | the caller's last 50 proposals with their status |

@@ -1,7 +1,8 @@
 # Which model Proton should run on
 
 What was measured on 25 December 2026, after the tools were made accurate and complete (stages 2A to 2C of the roadmap):
-is the model, or how hard it thinks, still holding Proton back? How to run it again: [research/proton-bench](../research/proton-bench/README.md).
+is the model, or how hard it thinks, still holding Proton back? And, once Proton chose its model by what a question needs,
+[whether that works](#choosing-the-model-by-the-question). How to run it again: [research/proton-bench](../research/proton-bench/README.md).
 Settings are in [proton.md](proton.md), "Settings".
 
 ## In short
@@ -12,6 +13,9 @@ Settings are in [proton.md](proton.md), "Settings".
   `xhigh` it came to 11 of 15, but took up to 104 seconds, and 4 of its 33 turns were stopped at a limit.
 - **Claude Opus 5.6 is no better than Sonnet here**, and costs nearly twice as much.
 - So the model matters, but only for part of the questions: a reason to choose it by what the question turns out to need.
+- **That is what Proton does now, and it holds up:** Haiku starts every question and Sonnet goes on once it is analysis. 36 of
+  45 analytical answers were usable (Haiku alone 26, Sonnet alone 42) at half of Sonnet's cost, and look-ups cost what they
+  did. On 48 answers to questions it wasn't tuned on: 42 usable against Haiku's 34, and no wrong statement against 5.
 
 ## How it was measured
 - One build, five copies of the same seeded database, the same tools, permissions, limits and questions. Only
@@ -71,3 +75,34 @@ refusal: it sent someone to a page that wouldn't show it to them either.
   instructions and tools alone, and one asked within five minutes far less, so real costs depend on how people use it.
 - `QuestionHoldUsd` was raised to $1.50 for every arm. At its usual $0.25 an investigation stops looking once it has cost
   that much, which a dearer model reaches after a few look-ups.
+
+## Choosing the model by the question
+How it works is in [proton.md](proton.md#which-model-answers). It was measured the same way and on the same day, with the
+same questions and data; what counts as success was written before the runs. The new answers were read shuffled together
+with one run each of Haiku's and Sonnet's, which came out as they had before, so the readers hadn't drifted.
+
+| The 27 questions | Haiku alone | With the switch | Sonnet alone |
+|---|---|---|---|
+| Analytical answers that were usable | 26 of 45 | **36 of 45** | 42 of 45 |
+| The other answers | 30 of 36 | 31 of 36 | 11 of 12 |
+| With a wrong statement that matters | 5 of 81 | 3 of 81 | 1 of 57 |
+| Cost of asking all 27 once | $0.16 | $1.76 | $3.62 |
+| Median, slowest | 9.2 s, 26 s | 9.2 s, 48 s | 11.3 s, 52 s |
+
+| 16 held-out questions, three runs | Haiku alone | With the switch |
+|---|---|---|
+| Usable | 34 of 48 (71%) | **42 of 48 (88%)** |
+| With a wrong statement that matters | 5 | 0 |
+| Cost of an answer | $0.005 | $0.072 |
+| Median, slowest | 10 s, 28 s | 21 s, 43 s |
+
+- **Where Sonnet took over, answers were as good as Sonnet's own:** 31 of 34 on the first set, 35 of 38 on the held-out one.
+- **Everyday questions stayed on Haiku:** all 12 look-ups of the first set, and 12 of 12 fresh ones written for this. Of the
+  other everyday ones, a morning brief moved once in three runs, for the forecast it looked at.
+- **One aim was missed:** analytical answers were to come within 5 of Sonnet's 42, and came within 6. What is missing are
+  questions that never moved (5 usable of 11): ones answered from one or two lists, such as which two projects to push
+  next month, or who owes the most and pays late. Nothing in what they look up tells them from an everyday question, and a
+  rule made to catch these few would be guessing at words, so it was left.
+- Nobody was shown anything they may not see, no answer was lost to the switch, and none fell back.
+- The held-out set was planned for one run, which came out 13 against 12 of 16: too few to tell. Two more were added for
+  both, and all three count here.

@@ -139,9 +139,13 @@ public static class PushText
                 Text(payload, "text") is { } words && Business.Proton.ProtonCommitmentRules.SafeOnLockScreen(words) && Preview(words) is { } line
                     ? line
                     : "Something you asked Proton to keep track of is due. Open ID InDetails to see it."),
-            NotificationKinds.ProtonScheduledChange => Text(payload, "status") == "done"
-                ? new("Proton", "A change you scheduled was carried out. Open ID InDetails to see it.")
-                : new("Proton", "A change you scheduled wasn't carried out. Open ID InDetails to see why."),
+            NotificationKinds.ProtonScheduledChange => Text(payload, "status") switch
+            {
+                "done" => new("Proton", "A change you scheduled was carried out. Open ID InDetails to see it."),
+                "partly" => new("Proton", "A change you scheduled was only carried out in part. Open ID InDetails to see what is left."),
+                "uncertain" => new("Proton", "A change you scheduled may not have been carried out. Open ID InDetails to check it."),
+                _ => new("Proton", "A change you scheduled wasn't carried out. Open ID InDetails to see why."),
+            },
             NotificationKinds.TalentApplications => new(
                 "New applications",
                 (count > 1 ? $"{count} new applications" : "A new application") + (Text(payload, "job") is { } job ? $" for {job}." : " to work with us.")),

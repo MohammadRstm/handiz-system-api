@@ -32,7 +32,10 @@ public interface IProtonActionRepository
     /// <summary>The proposals the user confirmed since <paramref name="since"/> (carried out, or tried).</summary>
     Task<int> CountConfirmedSinceAsync(long userId, DateTime since, CancellationToken cancellationToken = default);
 
-    /// <summary>How many of the user's <paramref name="tool"/> actions were carried out (or are running) since <paramref name="since"/>.</summary>
+    /// <summary>
+    /// How many of the user's <paramref name="tool"/> actions were carried out since <paramref name="since"/>: done, running, done in
+    /// part, or tried with no way to know (an email that may have gone out counts as sent).
+    /// </summary>
     Task<int> CountDoneSinceAsync(long userId, string tool, DateTime since, CancellationToken cancellationToken = default);
 
     /// <summary>The same, for any of <paramref name="tools"/>.</summary>
@@ -52,6 +55,16 @@ public interface IProtonActionRepository
     /// confirmed for a later time still waiting, with whose they are.
     /// </summary>
     Task<IReadOnlyList<(ProtonAction Action, string Who)>> ChangesAsync(long? userId, DateTime since, int take, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Makes the user's proposals wait for each other until the transaction ends, so two requests can't both find that a
+    /// change hasn't been made yet. Call inside a transaction.
+    /// </summary>
+    Task LockProposerAsync(long userId, CancellationToken cancellationToken = default);
+
+    /// <summary>The user's changes with this tool on this record that were claimed since <paramref name="since"/>, whatever came of them, newest first.</summary>
+    Task<IReadOnlyList<ProtonAction>> TriedSinceAsync(
+        long userId, string tool, string? targetType, long? targetId, DateTime since, CancellationToken cancellationToken = default);
 
     /// <summary>Pending → executing for its own proposer before it expires. False when another request got there first.</summary>
     Task<bool> TryClaimAsync(Guid publicId, long userId, DateTime at, CancellationToken cancellationToken = default);
@@ -83,8 +96,14 @@ public interface IProtonActionRepository
     /// <summary>The scheduled changes whose time has come, oldest first.</summary>
     Task<IReadOnlyList<Guid>> DueScheduledAsync(DateTime now, int take, CancellationToken cancellationToken = default);
 
-    /// <summary>Executing → succeeded or failed, with what it produced or why it failed.</summary>
-    Task FinishAsync(
+    /// <summary>The scheduled changes claimed before <paramref name="before"/> and still running: the server that ran them is gone.</summary>
+    Task<IReadOnlyList<ProtonAction>> StuckScheduledAsync(DateTime before, int take, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Executing → succeeded or failed, with what it produced or why it failed. How a change really ended also replaces
+    /// "uncertain", which only says that no one knew. False when it had already ended.
+    /// </summary>
+    Task<bool> FinishAsync(
         Guid publicId, ProtonActionStatus status, string? resultType, long? resultId, string? errorCode, string? errorMessage,
         DateTime at, CancellationToken cancellationToken = default);
 }

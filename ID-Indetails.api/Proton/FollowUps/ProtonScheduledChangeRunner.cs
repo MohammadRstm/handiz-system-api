@@ -22,7 +22,7 @@ namespace ID_Indetails.api.Proton.FollowUps;
 /// confirmation is: it is claimed first (so it runs once, on one server), it must still be an everyday change with its
 /// family switched on, its owner must still be active and use Proton, and their access must be exactly what it was
 /// when the card was made; then it runs as them through the same tool, endpoint policies, validators and service as a
-/// press on Confirm. Whatever happens, they are told. A scope runs one change: it takes that person's identity.
+/// press on Confirm (<see cref="ProtonToolbox.CarryOutAsync"/>). Whatever happens, they are told. A scope runs one change: it takes that person's identity.
 /// </summary>
 public sealed class ProtonScheduledChangeRunner(
     IProtonActionRepository actions,
@@ -45,6 +45,26 @@ public sealed class ProtonScheduledChangeRunner(
         => options.Value.FollowUps.Enabled
             ? actions.DueScheduledAsync(clock.UtcNow, options.Value.FollowUps.BatchSize, cancellationToken)
             : Task.FromResult<IReadOnlyList<Guid>>([]);
+
+    /// <summary>
+    /// Settles the changes that were being carried out when their server went away (a restart, a crash), and tells their
+    /// owners once. How they ended isn't known, so they are never run again: only the owner can look and decide.
+    /// </summary>
+    public async Task SettleStuckAsync(CancellationToken cancellationToken)
+    {
+        var before = clock.UtcNow - ProtonActionOutcomes.LongestRun;
+        foreach (var action in await actions.StuckScheduledAsync(before, options.Value.FollowUps.BatchSize, cancellationToken))
+        {
+            const string message = "Hourline stopped while it was being made: it may or may not have been saved. Check before asking again.";
+            if (await actions.FinishAsync(action.PublicId, ProtonActionStatus.Failed, null, null, ErrorCodes.ProtonActionUncertain, message, clock.UtcNow, CancellationToken.None))
+            {
+                _log.LogError("Proton scheduled action {ActionId} ({Tool}) was still running after {Minutes} minutes: its outcome isn't known.",
+                    action.PublicId, action.Tool, ProtonActionOutcomes.LongestRun.TotalMinutes);
+                await TellAsync(action, "uncertain", message,
+                    $"The change the user scheduled, \"{ProtonActionService.Title(action)}\", may or may not have been carried out at its time. {message}");
+            }
+        }
+    }
 
     /// <summary>Runs one due change, unless it was cancelled or taken by another server first. True when it was taken here.</summary>
     public async Task<bool> RunAsync(Guid actionId)
@@ -83,40 +103,29 @@ public sealed class ProtonScheduledChangeRunner(
 
         var principal = StaffPrincipal.For(user);
         using var acting = StaffPrincipal.ActAs(accessor, principal, services);
-        ProtonActionDone done;
-        try
+        var ended = await toolbox.CarryOutAsync(
+            action, call.Args.GetRawText(),
+            () => toolbox.OpenAsync(principal, user.Id, new ProtonOrigin(action.ConversationId, action.Model, action.PromptVersion), CancellationToken.None),
+            "scheduled");
+        var change = $"The change the user scheduled, \"{ProtonActionService.Title(action)}\",";
+        await (ended.Outcome switch
         {
-            var session = await toolbox.OpenAsync(principal, user.Id, new ProtonOrigin(action.ConversationId, action.Model, action.PromptVersion), CancellationToken.None);
-            done = await session.ExecuteAsync(action.Id, action.Tool, call.Args.GetRawText(), CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            // whatever the service staged before it failed must not be saved with the notification below
-            unitOfWork.DiscardChanges();
-            var failure = ProtonActionService.FailureOf(exception);
-            _log.Log(failure.MaybeSaved ? LogLevel.Error : LogLevel.Warning, exception,
-                "Proton scheduled action {ActionId} ({Tool}) failed with {Code}.", actionId, action.Tool, failure.Code);
-            await FailAsync(action, "failed", failure.Code, failure.MaybeSaved
-                ? "Something went wrong while it was being made: it may or may not have been saved. Check before asking again."
-                : $"It wasn't done, and nothing was changed: {failure.Message}");
-            return true;
-        }
-
-        await actions.FinishAsync(actionId, ProtonActionStatus.Succeeded, done.ResultType, done.ResultId, null, null, clock.UtcNow, CancellationToken.None);
-        _log.LogInformation("Proton scheduled action {ActionId} ({Tool}) ran on {ResultType} {ResultId}.", actionId, action.Tool, done.ResultType, done.ResultId);
-        await TellAsync(action, "done", done.Message,
-            $"The change the user scheduled, \"{ProtonActionService.Title(action)}\", was carried out at its time: {done.Message}");
+            ProtonActionOutcome.Done => TellAsync(action, "done", ended.Message, $"{change} was carried out at its time: {ended.Message}"),
+            ProtonActionOutcome.PartlyDone => TellAsync(action, "partly", ended.Message,
+                $"{change} was carried out only in part at its time: {ended.Message} Never propose the done part again."),
+            ProtonActionOutcome.Uncertain => TellAsync(action, "uncertain", ended.Message,
+                $"{change} may or may not have been carried out at its time. {ended.Message}"),
+            _ => TellAsync(action, "failed", $"It wasn't done, and nothing was changed: {ended.Message}",
+                $"{change} was not carried out at its time, and nothing was changed: {ended.Message}"),
+        });
         return true;
     }
 
+    /// <summary>One that was never begun: its time had passed, it is switched off, or its owner's access changed.</summary>
     private async Task FailAsync(ProtonAction action, string status, string code, string message)
     {
         await actions.FinishAsync(action.PublicId, ProtonActionStatus.Failed, null, null, code, ProtonActionService.Short(message), clock.UtcNow, CancellationToken.None);
-        if (status == "missed" || code is ErrorCodes.ProtonActionsOff or ErrorCodes.ProtonActionAccessChanged)
-        {
-            _log.LogWarning("Proton scheduled action {ActionId} ({Tool}) was not run: {Code}.", action.PublicId, action.Tool, code);
-        }
-
+        _log.LogWarning("Proton scheduled action {ActionId} ({Tool}) was not run: {Code}.", action.PublicId, action.Tool, code);
         await TellAsync(action, status, message, $"The change the user scheduled, \"{ProtonActionService.Title(action)}\", was not carried out at its time. {message}");
     }
 

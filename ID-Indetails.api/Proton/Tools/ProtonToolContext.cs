@@ -59,6 +59,9 @@ public sealed class ProtonToolContext(
 
     public ProtonTurnOrigin Turn { get; set; } = ProtonTurnOrigin.Continue;
 
+    /// <summary>A question the app asks for a planning run: no one is there to be shown a card or told what went wrong.</summary>
+    public bool Background { get; set; }
+
     /// <summary>
     /// The page the app says the user is on, if it said: where show_spot scrolls. Context only, never permission: the
     /// spot is still checked against the user's own access.

@@ -407,6 +407,9 @@ public static class ErrorCodes
 
     /// <summary>A confirmed change hit an unexpected error while it was being made: it may or may not have been saved.</summary>
     public const string ProtonActionUncertain = "proton_action_uncertain";
+
+    /// <summary>A change made in several steps was refused after some of them were saved: its message says what was made.</summary>
+    public const string ProtonActionPartial = "proton_action_partial";
     public const string ProtonChoiceInvalid = "proton_choice_invalid";
     public const string ProtonActionsOff = "proton_actions_off";
     public const string ProtonTooManyPending = "proton_too_many_pending";

@@ -13,6 +13,7 @@ using ID_Indetails.api.DTO.Request.Proton;
 using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
+using ProtonAction = ID_Indetails.api.Models.ProtonAction;
 using ProtonUsage = ID_Indetails.api.Models.ProtonUsage;
 using ID_Indetails.api.Proton.Conversation;
 using ID_Indetails.api.Proton.Prompts;
@@ -112,8 +113,10 @@ public sealed class ProtonChatAgent(
             tools.Context.Remember(conversation.Known.Values);
             tools.Context.Hold(conversation.Datasets, conversation.NextDataset);
             // from the database, so a card still waits after a restart or a chat picked up from the saved ones
-            var waiting = Actions.ProtonActionService.Waiting(await actions.InConversationAsync(userId, conversation.Id, cancellationToken), clock.UtcNow);
+            var inChat = await actions.InConversationAsync(userId, conversation.Id, cancellationToken);
+            var waiting = Actions.ProtonActionService.Waiting(inChat, clock.UtcNow);
             tools.Context.ActionPending = waiting.Count > 0;
+            tools.Context.Background = background is not null;
             tools.Context.MaxFileReads = background?.MaxFileReads;
             tools.Context.PlanMedia = background?.Media;
             // known from the request's shape, never from its text
@@ -149,7 +152,7 @@ public sealed class ProtonChatAgent(
                 tools.Context.Turn == ProtonTurnOrigin.Spoken,
                 tools.Context.OwnWords ? ProtonVisualRequest.Detect(text) : null)
             {
-                Waiting = waiting, OwnWords = tools.Context.OwnWords,
+                Waiting = waiting, OwnWords = tools.Context.OwnWords, JustMade = JustMade(inChat),
                 CompanyFacts = await companyFacts.NoteAsync(access, cancellationToken),
                 MemoryFile = await memoryFile.NoteAsync(access, cancellationToken),
                 FollowUps = await FollowUpNoteAsync(access, cancellationToken),
@@ -175,28 +178,23 @@ public sealed class ProtonChatAgent(
         var decided = turn.ToolCalls.Select(t => t.Decided).OfType<Actions.ProtonDecidedAction>().ToList();
         var memory = turn.ToolCalls.SelectMany(t => t.Memory ?? []).ToList();
         var tracked = turn.ToolCalls.SelectMany(t => t.Commitments ?? []).ToList();
-        if (turn.Outcome == ProtonOutcome.Failed)
+        // Something was carried out, so the user is told what became of it whatever happened to the answer: from what was
+        // recorded, never a guess, and nothing runs again to find out. A background run has no one to tell.
+        if (turn.Outcome == ProtonOutcome.Failed && question.Background is null && turn.CarriedOut)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // they left or pressed Stop: a card they never saw isn't left waiting for a yes
+                await DropProposalsAsync(turn);
+                turn.CardsDropped = true;
+            }
+
+            _log.LogWarning("Proton conversation {ConversationId}: the answer was lost after a change, so the app tells what became of it.", conversation.Id);
+            turn.WriteUp();
+        }
+        else if (turn.Outcome == ProtonOutcome.Failed)
         {
             await DropProposalsAsync(turn);
-            // the same for what it started or stopped keeping track of
-            foreach (var change in tracked)
-            {
-                conversation.NoteAction($"While an answer that then failed was being written, this became of something you keep track of for the user: "
-                    + $"{change.Kind.ToString().ToLowerInvariant()}, \"{change.Commitment.Text}\". Tell them so.");
-            }
-
-            // nothing is kept about someone without their being told: the next answer says what this one couldn't
-            foreach (var change in memory)
-            {
-                conversation.NoteAction($"While an answer that then failed was being written, you {(change.Kind == Enums.ProtonMemoryChangeKind.Saved ? "saved to" : "removed from")} "
-                    + $"your memory file for the user: \"{change.Text}\". Tell them so.");
-            }
-
-            // the answer that would have said so is lost, so the next one is told what was already done
-            foreach (var done in decided)
-            {
-                conversation.NoteAction($"While an answer that then failed was being written, \"{done.Action.Preview.Title}\" ended as {done.Status.ToString().ToLowerInvariant()}: {done.Message}");
-            }
         }
 
         var channel = tools.Context.Turn == ProtonTurnOrigin.Spoken ? ProtonChannel.Voice : ProtonChannel.Text;
@@ -231,8 +229,7 @@ public sealed class ProtonChatAgent(
 
         var ok = turn.ToolCalls.Where(t => t.Status == ProtonToolStatus.Ok).ToList();
         // a later proposal for the same tool and record replaced an earlier one in the same answer
-        var proposals = turn.ToolCalls.Select(t => t.Pending).OfType<Actions.ProtonPendingAction>()
-            .GroupBy(p => (p.Tool, p.Target?.Type, p.Target?.Id)).Select(g => g.Last()).ToList();
+        var proposals = turn.CardsDropped ? [] : turn.Cards;
         var pending = proposals.LastOrDefault();
         var choices = ok.LastOrDefault(t => t.Choices is not null)?.Choices ?? [];
         var replies = ok.LastOrDefault(t => t.QuickReplies is not null)?.QuickReplies ?? [];
@@ -314,7 +311,7 @@ public sealed class ProtonChatAgent(
     }
 
     /// <summary>
-    /// A question that failed or was stopped never showed its card, so a change it proposed must not stay waiting for a
+    /// A question that failed or was stopped never showed its cards, so a change it proposed must not stay waiting for a
     /// Confirm that can't come.
     /// </summary>
     private async Task DropProposalsAsync(ProtonTurn turn)
@@ -679,13 +676,14 @@ public sealed class ProtonChatAgent(
         => exception is AnthropicException or HttpRequestException or IOException or OperationCanceledException;
 
     /// <summary>
-    /// A model call failed or ran out of time, and the user can still be given something: what was found, or (once the
-    /// model had ended its turn empty) the cards and notes that go out with the answer. Not when they stopped it, and not
-    /// when a change was prepared or made on the way: that question fails as before, and its cards go with it.
+    /// A model call failed or ran out of time, and the user can still be given something: what was found, what became of
+    /// a change that was carried out, or (once the model had ended its turn empty) the cards and notes that go out with
+    /// the answer. Not when they stopped it, and not when a card was only prepared on the way: nothing was changed, so
+    /// that question fails, and its card goes with it.
     /// </summary>
     private static bool CanStillAnswer(Exception exception, ProtonExecutionBudget budget, ProtonTurn turn, CancellationToken stopped)
         => ModelFailed(exception) && !stopped.IsCancellationRequested && budget.ForChat
-            && (turn.Recovery == ProtonStop.EmptyReply || (budget.Learnt && !turn.ChangedSomething));
+            && (turn.Recovery == ProtonStop.EmptyReply || turn.CarriedOut || (budget.Learnt && !turn.ChangedSomething));
 
     /// <summary>
     /// How long a streamed model call may go without writing: once something has been found to answer from, a call that
@@ -694,7 +692,7 @@ public sealed class ProtonChatAgent(
     /// </summary>
     private ProtonSilence? SilenceAllowed(ProtonExecutionBudget budget, ProtonTurn turn, bool lastTrip)
     {
-        if (budget.LookupsEndAt is not { } end || turn.ChangedSomething)
+        if (budget.LookupsEndAt is not { } end || turn is { ChangedSomething: true, CarriedOut: false })
         {
             return null;
         }
@@ -710,6 +708,10 @@ public sealed class ProtonChatAgent(
     {
         var cancellationToken = time.Token;
         var results = new List<ContentBlockParam>();
+        // asked for again, so what is left of it is this time's
+        var changes = toolUses.Select(t => t.Name).Where(tools.Changes).ToList();
+        turn.NotStarted.RemoveAll(changes.Contains);
+        turn.NotStarted.AddRange(changes);
         foreach (var toolUse in toolUses)
         {
             var input = JsonSerializer.SerializeToElement(toolUse.Input);
@@ -728,6 +730,12 @@ public sealed class ProtonChatAgent(
             }
             else
             {
+                if (tools.Changes(toolUse.Name))
+                {
+                    // a change isn't begun once the question was stopped or its time is over
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
                 // the limits of the stage the question is in now: this very lookup may have made it an investigation
                 KeepTime(time, budget, turn);
                 tools.MaxHeavyCalls = budget.Limits.HeavyToolCalls;
@@ -748,6 +756,12 @@ public sealed class ProtonChatAgent(
             }
 
             turn.ToolCalls.Add(result);
+            // one a limit turned away wasn't begun: should the model not get to say so, the app does
+            if (refused is null)
+            {
+                turn.NotStarted.Remove(toolUse.Name);
+            }
+
             results.Add(new ToolResultBlockParam
             {
                 ToolUseID = toolUse.ID,
@@ -927,6 +941,35 @@ public sealed class ProtonChatAgent(
     private string CompanyTime(DateTime utc) => clock.ToCompanyTime(utc).ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>
+    /// The last changes this chat made, from their records. The answer that told of one can have been lost with the
+    /// connection, and the user asking again must not have it made twice.
+    /// </summary>
+    private string? JustMade(IReadOnlyList<ProtonAction> inChat)
+    {
+        const int named = 5;
+        var now = clock.UtcNow;
+        var made = inChat
+            .Select(a => (Action: a, Outcome: ProtonActionOutcomes.Of(a, now), At: ProtonActionOutcomes.StartedAt(a)))
+            .Where(a => ProtonActionOutcomes.MayBeThere(a.Outcome) && a.At >= now - ProtonActionOutcomes.Recent)
+            .TakeLast(named)
+            .Select(a =>
+            {
+                var at = clock.ToCompanyTime(a.At).ToString("HH:mm", CultureInfo.InvariantCulture);
+                return $"\"{Actions.ProtonActionService.Title(a.Action)}\" " + a.Outcome switch
+                {
+                    ProtonActionOutcome.Done => $"(done at {at})",
+                    ProtonActionOutcome.PartlyDone => $"(at {at}, only part of it was done: {a.Action.ErrorMessage})",
+                    ProtonActionOutcome.Running => $"(still being carried out since {at})",
+                    _ => $"(tried at {at}: it may or may not have been done, so check with a tool before saying either)",
+                };
+            })
+            .ToList();
+        return made.Count == 0 ? null
+            : $"Changes already made from this chat in the last half hour, from the app's own record: {string.Join("; ", made)}. " +
+              "Go by this when the user asks whether one worked, and never propose one of them again unless the user plainly asks for another.";
+    }
+
+    /// <summary>
     /// Facts the model needs each question, written by the app (not the user): today in the company's time zone, who
     /// is asking and what they can see, and what the conversation is about. Sent with the question rather than in the
     /// system prompt, so the prompt stays the same for everyone and is cached.
@@ -1012,6 +1055,11 @@ public sealed class ProtonChatAgent(
                     : "This message is a button they pressed, which can't answer a card: they say yes in their own words, or press Confirm on it.");
         }
 
+        if (notes.JustMade is { } made)
+        {
+            note += $"\n{made}";
+        }
+
         if (actions.Count > 0)
         {
             note += "\nSince the last message (from the confirmation buttons): " + string.Join(" ", actions);
@@ -1035,6 +1083,9 @@ internal sealed record ProtonNotes(string? Page, string? Company, bool Suggested
 {
     /// <summary>The cards still waiting for the user's yes or no when the question arrived.</summary>
     public IReadOnlyList<Actions.ProtonPendingAction> Waiting { get; init; } = [];
+
+    /// <summary>The changes this chat made a moment ago and how each ended; null when there are none.</summary>
+    public string? JustMade { get; init; }
 
     /// <summary>The company's standing facts this user is told; null when there are none for them.</summary>
     public string? CompanyFacts { get; init; }
@@ -1100,8 +1151,24 @@ internal sealed class ProtonTurn(string model)
     /// <summary>The model wrote no answer, so the app said what it could (<see cref="ProtonPartialAnswer"/>).</summary>
     public bool WrittenByApp { get; private set; }
 
+    /// <summary>The changes the model asked for that no one began yet: what is left when a question is interrupted.</summary>
+    public List<string> NotStarted { get; } = [];
+
+    /// <summary>The cards this question prepared were taken back: the person left before seeing them.</summary>
+    public bool CardsDropped { get; set; }
+
     /// <summary>A card, a saved note or a follow-up came of this question.</summary>
     public bool ChangedSomething => ToolCalls.Any(Changes);
+
+    /// <summary>
+    /// Something was really done, or tried: a change with its outcome, a saved note, a follow-up. A card that only waits
+    /// changed nothing.
+    /// </summary>
+    public bool CarriedOut => ToolCalls.Any(t => t.Decided is not null || t.Memory is { Count: > 0 } || t.Commitments is { Count: > 0 });
+
+    /// <summary>The cards this question prepared: a later one for the same tool and record replaced the earlier.</summary>
+    public IReadOnlyList<Actions.ProtonPendingAction> Cards => ToolCalls.Select(t => t.Pending).OfType<Actions.ProtonPendingAction>()
+        .GroupBy(p => (p.Tool, p.Target?.Type, p.Target?.Id)).Select(g => g.Last()).ToList();
 
     private static bool Changes(ProtonToolResult call)
         => call.Pending is not null || call.Decided is not null || call.Memory is { Count: > 0 } || call.Commitments is { Count: > 0 };
@@ -1222,9 +1289,43 @@ internal sealed class ProtonTurn(string model)
             CutOff,
             ToolCalls.Where(t => t.Status == ProtonToolStatus.Ok && t.UiCommand is null && !Changes(t)).Select(t => ProtonToolNames.Of(t.Tool)).OfType<string>(),
             Notes,
-            ChangedSomething));
+            Became()));
         WrittenByApp = true;
         Outcome = ProtonOutcome.Limited;
+    }
+
+    /// <summary>What became of everything this question changed or was about to, in the app's own words, in order.</summary>
+    private List<string> Became()
+    {
+        var cards = Cards;
+        var lines = new List<string>();
+        foreach (var call in ToolCalls)
+        {
+            if (call.Decided is { } decided)
+            {
+                lines.Add(ProtonActionOutcomes.Line(decided.Outcome, decided.Action.Preview.Title, decided.Message));
+            }
+
+            if (call.Pending is { } card && cards.Contains(card))
+            {
+                lines.Add(CardsDropped
+                    ? $"Not done: \"{card.Preview.Title}\". Its card was closed when the answer was interrupted. Ask me again if you still want it."
+                    : ProtonActionOutcomes.Line(ProtonActionOutcome.Waiting, card.Preview.Title, null));
+            }
+
+            lines.AddRange((call.Memory ?? []).Select(m =>
+                $"{(m.Kind == ProtonMemoryChangeKind.Saved ? "Saved to" : "Removed from")} your memory file: \"{m.Text}\""));
+            lines.AddRange((call.Commitments ?? []).Select(c => c.Kind switch
+            {
+                ProtonCommitmentChangeKind.Kept => $"Now keeping track of: \"{c.Commitment.Text}\"",
+                ProtonCommitmentChangeKind.Changed => $"Changed what I keep track of: \"{c.Commitment.Text}\"",
+                ProtonCommitmentChangeKind.Done => $"Marked as done: \"{c.Commitment.Text}\"",
+                _ => $"No longer keeping track of: \"{c.Commitment.Text}\"",
+            }));
+        }
+
+        lines.AddRange(NotStarted.Select(tool => $"Not started, nothing was changed: {ProtonToolNames.Change(tool)}. Ask me again if you still want it."));
+        return lines;
     }
 
     /// <summary>Ends the question with an answer no whole model reply closed.</summary>
@@ -1235,6 +1336,12 @@ internal sealed class ProtonTurn(string model)
         {
             Messages.RemoveRange(from, Messages.Count - from);
             _open = null;
+        }
+
+        // nor can a reply whose tool calls never all got a result
+        if (Messages.Count > 0 && Messages[^1].Role == Role.Assistant)
+        {
+            Messages.RemoveAt(Messages.Count - 1);
         }
 
         Messages.Add(new MessageParam { Role = Role.Assistant, Content = new List<ContentBlockParam> { new TextBlockParam { Text = answer } } });

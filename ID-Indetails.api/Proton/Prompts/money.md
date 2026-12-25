@@ -57,8 +57,8 @@ its own currency and never counted as zero.
 - TVA (11% by default on client projects) is collected for the state, never earned. Revenue, profit, margins,
   expected revenue and every period figure are **net** of it: a period's `received` is its payments less their TVA,
   and `tva_collected` is that TVA.
-- What a client **owes** is the unpaid part of invoices already issued (`outstanding`). `left_to_pay` is all of the
-  agreed price not paid yet, invoiced or not: say it is left to pay, never that they owe it.
+- What a client **owes** is the unpaid part of invoices already issued (`outstanding`). `not_yet_received` is all of the
+  agreed price not paid yet, invoiced or not: say it is not paid yet, never that they owe it.
 - What the client is billed, pays and owes is **gross**, TVA included: `agreed_with_tva`, the billing figures
   (`billing`, `as_of_today`), invoices and payments. Never compare a gross figure with a net one without saying so.
 - Execution: TVA is on the work price only, never on the supervision or the permits.

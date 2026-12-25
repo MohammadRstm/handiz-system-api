@@ -48,7 +48,7 @@ public sealed record InsightDepartmentRow(
 /// <param name="AgreedMarginPct">Agreed profit as a whole percentage of the agreed revenue; empty until it means something.</param>
 /// <param name="Standing">Against the profit floor; empty where the floor doesn't apply (internal work, no agreed amount yet).</param>
 /// <param name="Received">What the client paid, TVA included; <paramref name="ReceivedTva"/> is the TVA in it.</param>
-/// <param name="LeftToPay">All of the agreed price the client hasn't paid, TVA included, invoiced or not: more than what is owed on issued invoices.</param>
+/// <param name="NotYetReceived">All of the agreed price the client hasn't paid, TVA included, invoiced or not: more than what is owed on issued invoices.</param>
 /// <param name="SiteCashProfit">Execution: received net of TVA, less cost, less what was moved to the pocket money, plus what it paid in.</param>
 /// <param name="Bridge">From the base price to the agreed profit, in order; the steps add up to it.</param>
 /// <param name="Departments">Design only.</param>
@@ -71,7 +71,7 @@ public sealed record ProjectFinancialSummary(
     ProtonProjection? Projected,
     decimal Received,
     decimal ReceivedTva,
-    decimal LeftToPay,
+    decimal NotYetReceived,
     decimal? SiteCashProfit,
     decimal? ToPocket,
     decimal? FromPocket,
@@ -147,7 +147,7 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
     public override string Description =>
         "One project's profitability, all time, in USD: agreed revenue (net of TVA) and with TVA, cost by source, agreed profit " +
         "and margin, its standing against the profit floor (fine, close or at_zero), progress, recognised to date and projection; " +
-        "what the client paid and what is left to pay of the agreed price, invoiced or not (TVA included; what they owe on issued invoices " +
+        "what the client paid and what is not yet received of the agreed price, invoiced or not (TVA included; what they owe on issued invoices " +
         "is get_project_financials' outstanding); on a site its site cash profit and the pocket money moved out and " +
         "paid in; the bridge from the base price to the agreed profit (variation orders, a settlement, supervision, permits, " +
         "each cost, pocket money); and on a Design project each department's share of the price, cost, minutes and share of the " +
@@ -171,7 +171,7 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
                 d.Id, d.Name, d.Share * 100, d.Budget, d.Cost, d.Left, d.Minutes, d.LabourShare * 100,
                 d.Unconverted.Count > 0 ? d.Unconverted : null)).ToList(),
             "All time, in USD. Agreed revenue, cost, agreed_profit and the bridge are net of TVA; agreed_with_tva, received " +
-            "and left_to_pay include it. left_to_pay is all of the agreed price not paid yet, invoiced or not: say it is left to pay, " +
+            "and not_yet_received include it. not_yet_received is all of the agreed price not paid yet, invoiced or not: say it is not paid yet, " +
             "never that the client owes it (that is the unpaid part of issued invoices). The bridge's steps add up to agreed_profit. A department's share_of_price is its part of the " +
             "price, not a budget for its cost. Departments carry no people: never work out one person's pay or hourly cost from them.");
         return new ProtonToolOutput(summary, [new ProtonRef(ProtonRefType.Project, p.ProjectId, p.Title, p.Domain)])
@@ -190,7 +190,7 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
         {
             site
                 ? "Agreed revenue, cost and profit are net of TVA; received includes it. Site cash profit: received net of TVA, less cost and pocket money moved out, plus pocket money paid in."
-                : "Agreed revenue, cost and profit are net of TVA; received and left to pay include it. Left to pay is of the whole agreed price, invoiced or not.",
+                : "Agreed revenue, cost and profit are net of TVA; received and not yet received include it. Not yet received is of the whole agreed price, invoiced or not.",
         };
         if (p.Cost.Unconverted.Count > 0)
         {
@@ -207,7 +207,7 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
             $"{p.Title}: profitability",
             [ProtonDatasets.Label("project", "Project"), usd("agreed_revenue", "Agreed revenue"), usd("cost", "Cost"),
                 usd("agreed_profit", "Profit (vs agreed)"), ProtonDatasets.Figure("margin", "Margin", ProtonUnit.Percent),
-                usd("received", "Received (with TVA)"), site ? usd("site_cash_profit", "Site cash profit") : usd("left_to_pay", "Left to pay (with TVA)")],
+                usd("received", "Received (with TVA)"), site ? usd("site_cash_profit", "Site cash profit") : usd("not_yet_received", "Not yet received (with TVA)")],
             [ProtonDatasets.Row(
                 new ProtonRef(ProtonRefType.Project, p.ProjectId, p.Title, p.Domain),
                 ProtonCell.Of(p.Title), ProtonCell.Of(p.AgreedRevenue), ProtonCell.Of(p.Cost.Total), ProtonCell.Of(p.AgreedProfit),
@@ -257,9 +257,9 @@ public sealed record ProjectScenarioInput
 }
 
 /// <param name="AgreedWithTva">What the client would be agreed to pay, TVA included.</param>
-/// <param name="LeftToPay">All of the agreed price the client wouldn't have paid yet, TVA included, invoiced or not.</param>
+/// <param name="NotYetReceived">All of the agreed price the client wouldn't have paid yet, TVA included, invoiced or not.</param>
 public sealed record ScenarioFigures(
-    decimal AgreedRevenue, decimal AgreedWithTva, decimal Cost, decimal AgreedProfit, int? AgreedMarginPct, decimal LeftToPay, ProfitStanding? Standing)
+    decimal AgreedRevenue, decimal AgreedWithTva, decimal Cost, decimal AgreedProfit, int? AgreedMarginPct, decimal NotYetReceived, ProfitStanding? Standing)
 {
     public static ScenarioFigures Of(ScenarioFiguresResponse f)
         => new(f.AgreedRevenue, f.AgreedWithTva, f.Cost, f.AgreedProfit, ProtonAnalysis.Pct(f.Margin), f.Owed, f.Standing);
@@ -288,7 +288,7 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
         "What a change would do to one project's money, simulated: a variation order, an extra cost by source, a site's " +
         "supervision rate or the TVA rate, settling what the client still owes, or finishing some weeks later. Give at least " +
         "one; rates are fractions (0.10 is 10%). Returns the figures before and after (agreed revenue, with TVA, cost, agreed " +
-        "profit, margin, left_to_pay, standing), the change in agreed profit and whether the profit floor would refuse it as a real " +
+        "profit, margin, not_yet_received, standing), the change in agreed profit and whether the profit floor would refuse it as a real " +
         "change. Nothing is saved: it changes nothing in the app.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Scenario));
@@ -310,7 +310,7 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
         var scenario = new ProjectScenario(
             s.ProjectId, ScenarioFigures.Of(s.Before), ScenarioFigures.Of(s.After), s.ProfitChange, s.FloorWouldRefuse, s.WeeklyCost,
             "A simulation: nothing was saved or changed. Agreed revenue, cost and agreed profit are net of TVA; agreed_with_tva " +
-            "and left_to_pay (of the agreed price, invoiced or not) include it. basis.rules says what was changed.");
+            "and not_yet_received (of the agreed price, invoiced or not) include it. basis.rules says what was changed.");
         // the project was found by an earlier tool in this conversation: its name, for a link; the scenario names none
         var known = context.KnownRecord(ProtonRefType.Project, s.ProjectId);
         var name = known?.Name ?? $"project #{s.ProjectId}";
@@ -332,7 +332,7 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
         ProtonDataRow Row(string label, ScenarioFiguresResponse f) => ProtonDatasets.Row(
             null, ProtonCell.Of(label), ProtonCell.Of(f.AgreedRevenue), ProtonCell.Of(f.AgreedWithTva), ProtonCell.Of(f.Cost),
             ProtonCell.Of(f.AgreedProfit), ProtonCell.Of(ProtonAnalysis.Pct(f.Margin)), ProtonCell.Of(f.Owed));
-        var notes = new List<string> { "A simulation: nothing was saved. Agreed revenue, cost and profit are net of TVA; with TVA and left to pay include it." };
+        var notes = new List<string> { "A simulation: nothing was saved. Agreed revenue, cost and profit are net of TVA; with TVA and not yet received include it." };
         if (s.FloorWouldRefuse)
         {
             notes.Add("As a real change, the profit floor would refuse it.");
@@ -344,7 +344,7 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
                 $"{name}: today and with the changes",
                 [ProtonDatasets.Label("scenario", "Scenario"), usd("agreed_revenue", "Agreed revenue"), usd("agreed_with_tva", "Agreed with TVA"),
                     usd("cost", "Cost"), usd("agreed_profit", "Profit (vs agreed)"), ProtonDatasets.Figure("margin", "Margin", ProtonUnit.Percent),
-                    usd("left_to_pay", "Left to pay (with TVA)")],
+                    usd("not_yet_received", "Not yet received (with TVA)")],
                 [Row("With the changes", s.After), Row("Today", s.Before)],
                 Compared: true,
                 Notes: notes),

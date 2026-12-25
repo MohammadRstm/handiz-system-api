@@ -424,7 +424,7 @@ public sealed record InvoicesInput
     [Description("Last day, with issued_in custom.")]
     public DateOnly? To { get; init; }
 
-    [Description("Rows to return, 1 to 25 (default 15): newest first, or the most pressing first with overdue. The dataset holds up to 100, for add_up and present_data.")]
+    [Description("Rows to return, 1 to 25 (default 15): newest first, or the largest balance first with overdue. The dataset holds up to 100, for add_up and present_data.")]
     public int? Limit { get; init; }
 
     [Description("Rows to skip: next_offset of the call before, to read the rest. Default 0.")]
@@ -454,11 +454,19 @@ public sealed record InvoiceRow(
 public sealed record InvoiceBalance(string Currency, decimal Unpaid, int UnpaidInvoices, decimal Overdue, int OverdueInvoices);
 
 /// <param name="Total">How many invoices match, listed or not.</param>
+/// <param name="Order">The order the invoices are listed in, in words.</param>
 /// <param name="Balances">What is left to pay on every match, by currency; empty when there are too many to add up here.</param>
 /// <param name="Truncated">These aren't all the matches.</param>
 /// <param name="NextOffset">The offset the rest starts at; empty when nothing is left.</param>
 public sealed record InvoiceList(
-    int Total, int Shown, IReadOnlyList<InvoiceBalance>? Balances, IReadOnlyList<InvoiceRow> Invoices, bool Truncated, int? NextOffset, string? Note);
+    int Total,
+    int Shown,
+    string Order,
+    IReadOnlyList<InvoiceBalance>? Balances,
+    IReadOnlyList<InvoiceRow> Invoices,
+    bool Truncated,
+    int? NextOffset,
+    string? Note);
 
 /// <summary>Invoices and payments as datasets: every matching row up to a table's worth, for add_up and present_data.</summary>
 internal static class BillingDatasets
@@ -548,10 +556,9 @@ public sealed class ListInvoicesTool(IInvoiceService invoices, IClock clock) : P
         var page = await invoices.ListAsync(query, cancellationToken);
         var whole = page.TotalCount <= Ui.ProtonDatasets.MaxRows;
         int? DaysOf(InvoiceSummaryResponse i) => i.IsOverdue == true && i.DueOn is { } due ? context.Today.DayNumber - due.DayNumber : null;
-        // overdue ones by the amount × the days late, as everywhere Proton ranks them, when all of them are here to rank
-        var ordered = whole && input.Overdue == true
-            ? page.Items.OrderByDescending(i => Business.Finance.MoneyAttention.OverdueWeight(i.Balance ?? 0, DaysOf(i) ?? 0)).ToList()
-            : page.Items;
+        // the order is told with the list: a reader who has to guess it calls any long list "largest first"
+        var byBalance = whole && input.Overdue == true;
+        var ordered = byBalance ? page.Items.OrderByDescending(i => i.Balance ?? 0).ToList() : page.Items;
 
         var rows = ordered.Skip(offset % Ui.ProtonDatasets.MaxRows).Take(ProtonText.Limit(input.Limit, 15, 25)).Select(i => new InvoiceRow(
             i.Id, i.Number, i.Domain,
@@ -562,7 +569,8 @@ public sealed class ListInvoicesTool(IInvoiceService invoices, IClock clock) : P
             i.IssuedAt, i.DueOn, DaysOf(i), i.SendOn)).ToList();
         return new ProtonToolOutput(
             new InvoiceList(
-                page.TotalCount, rows.Count, whole ? Balances(page.Items) : null, rows, rows.Count < page.TotalCount,
+                page.TotalCount, rows.Count, byBalance ? "largest balance first" : "newest first", whole ? Balances(page.Items) : null, rows,
+                rows.Count < page.TotalCount,
                 ProtonAttention.Next(offset, rows.Count, page.TotalCount), Note(offset, rows.Count, page.TotalCount, whole)),
             rows.Select(r => new ProtonRef(ProtonRefType.Project, r.Project.Id, r.Project.Name, r.Domain))
                 .Concat(rows.Select(r => new ProtonRef(ProtonRefType.Client, r.Client.Id, r.Client.Name, r.Domain)))

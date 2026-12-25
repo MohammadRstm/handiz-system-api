@@ -152,6 +152,8 @@ public class ProtonToolAccuracyTests(ProtonApiFactory api) : IClassFixture<Proto
         (balance["overdue"]!.GetValue<decimal>(), balance["overdue_invoices"]!.GetValue<int>()).ShouldBe((11_000m, 2));
         var row = invoices["invoices"]!.AsArray().ShouldHaveSingleItem()!;
         (row["balance"]!.GetValue<decimal>(), row["days_overdue"]!.GetValue<int>()).ShouldBe((10_000m, 10));
+        // told in words: Proton once called a list ranked another way "largest first"
+        invoices["order"]!.GetValue<string>().ShouldBe("largest balance first");
 
         // money stays with whoever may see it: no amount and no money signal for a plain admin, and nothing for another business
         (await StatusAsync(admin, "get_money_attention", new { domain = "design" })).ShouldBe("forbidden");

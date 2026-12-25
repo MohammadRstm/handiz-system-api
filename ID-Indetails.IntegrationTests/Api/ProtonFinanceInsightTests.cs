@@ -67,8 +67,8 @@ public class ProtonFinanceInsightTests(ProtonApiFactory api) : IClassFixture<Pro
         (data["agreed_revenue"]!.GetValue<decimal>(), data["cost"]!["expenses"]!.GetValue<decimal>(), data["agreed_profit"]!.GetValue<decimal>())
             .ShouldBe((5000m, 1000m, 4000m));
         data["standing"]!.GetValue<string>().ShouldBe("fine");
-        // nothing is invoiced yet: the whole price is left to pay, which isn't what the client owes
-        data["left_to_pay"]!.GetValue<decimal>().ShouldBe(5000m);
+        // nothing is invoiced yet: the whole price is not yet received, which isn't what the client owes
+        data["not_yet_received"]!.GetValue<decimal>().ShouldBe(5000m);
         data["owed"].ShouldBeNull();
         Bridge(data).ShouldBe([("base_price", 5000m), ("expenses", -1000m)]);
         data["site_cash_profit"].ShouldBeNull();

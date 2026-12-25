@@ -70,7 +70,10 @@ public abstract class ProtonTool<TInput> : IProtonTool where TInput : class
 
     public virtual JsonObject InputSchema => ProtonJson.SchemaOf(typeof(TInput));
 
-    public Task<ProtonToolOutput> RunAsync(JsonElement input, ProtonToolContext context, CancellationToken cancellationToken)
+    /// <summary>The schema as this user's model has it, to say what is wrong with an input in its terms.</summary>
+    protected virtual Task<JsonObject> InputSchemaAsync(ProtonToolContext context) => Task.FromResult(InputSchema);
+
+    public async Task<ProtonToolOutput> RunAsync(JsonElement input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         TInput? typed;
         try
@@ -79,10 +82,10 @@ public abstract class ProtonTool<TInput> : IProtonTool where TInput : class
         }
         catch (JsonException exception)
         {
-            throw new ProtonToolInputException(ProtonInputErrors.Explain(input, InputSchema, exception));
+            throw new ProtonToolInputException(ProtonInputErrors.Explain(input, await InputSchemaAsync(context), exception));
         }
 
-        return RunAsync(typed ?? throw new ProtonToolInputException("The input is missing."), context, cancellationToken);
+        return await RunAsync(typed ?? throw new ProtonToolInputException("The input is missing."), context, cancellationToken);
     }
 
     protected abstract Task<ProtonToolOutput> RunAsync(TInput input, ProtonToolContext context, CancellationToken cancellationToken);

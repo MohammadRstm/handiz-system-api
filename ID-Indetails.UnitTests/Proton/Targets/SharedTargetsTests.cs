@@ -77,7 +77,7 @@ public class SharedTargetsTests
     public void The_messages_page_and_settings_glosses_say_what_they_are_not()
     {
         SharedTargets.Area.Pages[ProtonPage.Messages].Words.ShouldContain("not one chat");
-        SharedTargets.Area.Surfaces[ProtonSurface.SettingsSection].Words.ShouldContain("not the company settings page (company_settings)");
+        SharedTargets.Area.Surfaces[ProtonSurface.SettingsSection].Words.ShouldContain("not the company's settings page");
     }
 
     [Fact]
@@ -90,7 +90,10 @@ public class SharedTargetsTests
         (await rules.ItemAsync(input, null, manager, CancellationToken.None)).ShouldBe(41);
         await Should.ThrowAsync<NotFoundException>(() => rules.ItemAsync(input with { ItemId = 99 }, null, manager, CancellationToken.None));
         await Should.ThrowAsync<ProtonToolInputException>(() => rules.ItemAsync(input with { ItemId = null }, null, manager, CancellationToken.None));
-        await Should.ThrowAsync<ForbiddenException>(() => rules.ItemAsync(input, null, ContextOf(), CancellationToken.None));
+        // managing groups is asked before the window's own rules, as for every window
+        (await ProtonPlaces.SurfaceAsync(ProtonSurface.ManageChatGroup, ProtonTestPeople.Context(ProtonTestPeople.All["design admin"])))
+            .ShouldNotBeNull().Refusal().ShouldBeOfType<ForbiddenException>();
+        (await ProtonPlaces.SurfaceAsync(ProtonSurface.ManageChatGroup, ProtonTestPeople.Context(ProtonTestPeople.All["super admin"]))).ShouldBeNull();
     }
 
     [Fact]

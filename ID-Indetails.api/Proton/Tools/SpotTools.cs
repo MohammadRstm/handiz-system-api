@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Nodes;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.Proton.Ui;
@@ -73,20 +74,23 @@ public sealed record ShowSpotInput
 /// the overdue invoices?" on the Financials page. A part of another page opens there through open_page or open_record
 /// with their spot, so it is checked as that page is. The part must be one this user sees.
 /// </summary>
-public sealed class ShowSpotTool(ProtonRecords records) : ProtonTool<ShowSpotInput>
+public sealed class ShowSpotTool(ProtonRecords records) : ProtonPlacesTool<ShowSpotInput>
 {
     public const string ToolName = "show_spot";
 
-    /// <summary>Built once from the table, so it stays the same for every turn (it is sent with each one, cached).</summary>
-    private static readonly string Described =
-        "Scroll to a part of the page the user is on and light it up for a moment, without leaving the page (\"show me the chart\", " +
-        "\"where's the list?\" while they are on that page). To show a part of another page, open that page with open_page or " +
-        "open_record and its spot instead: do that without being asked whenever you open a page to show something on it. The " +
-        "spots, by page, with the words people use for them (and the tab, business or row_id they take):" + ProtonSpots.Glossary();
-
     public override string Name => ToolName;
 
-    public override string Description => Described;
+    public override string DescriptionFor(ProtonReach reach)
+        => "Scroll to a part of the page the user is on and light it up for a moment, without leaving the page (\"show me the chart\", " +
+           "\"where's the list?\" while they are on that page). To show a part of another page, open that page with open_page or " +
+           "open_record and its spot instead: do that without being asked whenever you open a page to show something on it. The " +
+           "spots this user sees, by page, with the words people use for them (and the tab, business or row_id they take):" +
+           ProtonSpots.Glossary(reach);
+
+    public override bool OffersAny(ProtonReach reach) => reach.Spots.Count > 0;
+
+    protected override void Narrow(JsonObject schema, ProtonReach reach)
+        => schema.Keep("spot", Names(reach.Spots)).Drop("row_id", !reach.Spots.Any(s => ProtonSpots.All[s].Rows is not null));
 
     // anyone who uses Proton, service staff included: the part's own page and permission are checked below
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationsController>(nameof(NotificationsController.List));
@@ -96,23 +100,11 @@ public sealed class ShowSpotTool(ProtonRecords records) : ProtonTool<ShowSpotInp
         var spec = ProtonSpots.All[input.Spot];
         Here(input.Spot, spec, context);
 
-        // the part's page as its own tool checks it: its endpoint and area
-        if (spec.Page is { } page)
+        // the part's page as its own tool checks it
+        var closed = spec.Page is { } page ? await ProtonPlaces.PageAsync(page, context) : await ProtonPlaces.RecordAsync(spec.Record!.Value, context);
+        if (closed is not null)
         {
-            var pageSpec = ProtonTargets.Pages[page];
-            if (pageSpec.Endpoint is { } endpoint)
-            {
-                await context.RequireAsync(endpoint);
-            }
-
-            if (pageSpec.Area is { } area && !context.Access.VisibleDomains.Contains(area))
-            {
-                throw new ProtonToolInputException($"This user doesn't have the {OpenPageTool.ServiceAreas[area]} area.");
-            }
-        }
-        else
-        {
-            await context.RequireAsync(ProtonRecords.EndpointOf(spec.Record!.Value));
+            throw closed.Refusal();
         }
 
         var at = context.Page;

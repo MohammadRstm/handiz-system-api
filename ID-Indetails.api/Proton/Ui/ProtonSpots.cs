@@ -542,15 +542,15 @@ public static class ProtonSpots
 
         if (spec.Permission is { } permission && !access.Has(permission))
         {
-            throw new ProtonToolInputException($"{Capital(spec.Label)} isn't shown to this user: open the page without a spot.");
+            throw new ProtonClosed($"{Capital(spec.Label)} isn't shown to this user: their access doesn't include it. The page opens without a spot.", true).Refusal();
         }
     }
 
-    /// <summary>Every spot with its gloss, by page, for show_spot's description: the one place the words are given.</summary>
-    public static string Glossary()
+    /// <summary>The spots someone sees with their gloss, by page, for show_spot's description: the one place the words are given.</summary>
+    public static string Glossary(Targets.ProtonReach reach)
     {
         var text = new StringBuilder();
-        foreach (var place in All.GroupBy(s => PlaceOf(s.Value)))
+        foreach (var place in All.Where(s => reach.Spots.Contains(s.Key)).GroupBy(s => PlaceOf(s.Value)))
         {
             text.Append($"\n{place.Key}: ");
             text.AppendJoin("; ", place.Select(s => $"{Name(s.Key)} ({string.Join("; ", [s.Value.Words, .. Where(s.Value)])})"));

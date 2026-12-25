@@ -33,27 +33,33 @@ public static class ProtonTargets
     /// <summary>A value as the model writes it: <c>social_posts</c>.</summary>
     public static string Name<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
 
-    /// <summary>The pages by area, each with its gloss and what it takes, for open_page's description.</summary>
-    public static string PageGlossary() => Glossary(a => a.Pages.Select(p => (Name(p.Key), $"{p.Value.Words}{Takes(p.Key, p.Value)}")));
+    /// <summary>The pages open to someone by area, each with its gloss and what it takes, for open_page's description.</summary>
+    public static string PageGlossary(ProtonReach reach) => Glossary(a => a.Pages
+        .Where(p => reach.Pages.ContainsKey(p.Key))
+        .Select(p => (Name(p.Key), $"{p.Value.Words}{Takes(p.Key, p.Value, reach)}")));
 
-    /// <summary>The forms and windows by area, each with its gloss and what it takes, for open_surface's description.</summary>
-    public static string SurfaceGlossary() => Glossary(a => a.Surfaces.Select(s => (Name(s.Key), $"{s.Value.Words}{Takes(s.Value)}")));
+    /// <summary>The forms and windows open to someone by area, each with its gloss and what it takes, for open_surface's description.</summary>
+    public static string SurfaceGlossary(ProtonReach reach) => Glossary(a => a.Surfaces
+        .Where(s => reach.Surfaces.Contains(s.Key))
+        .Select(s => (Name(s.Key), $"{s.Value.Words}{Takes(s.Value)}")));
 
-    /// <summary>The record kinds by area, each with its gloss and where its id comes from, for open_record's description.</summary>
-    public static string RecordGlossary() => Glossary(a => a.Records.Select(r => (Name(r.Key), $"{r.Value.Words}{IdsOf(r.Key, r.Value)}{SpotsOf(r.Key)}")));
+    /// <summary>The record kinds open to someone by area, each with its gloss and where its id comes from, for open_record's description.</summary>
+    public static string RecordGlossary(ProtonReach reach) => Glossary(a => a.Records
+        .Where(r => reach.Records.Contains(r.Key))
+        .Select(r => (Name(r.Key), $"{r.Value.Words}{IdsOf(r.Key, r.Value)}{SpotsOf(r.Key, reach)}")));
 
     private static string IdsOf(ProtonRefType type, ProtonRecordKind kind)
         => kind.Search is not null ? $"; find type {Name(type)}" : kind.IdsFrom is { } tool ? $"; id from {tool}" : "";
 
-    private static string SpotsOf(ProtonRefType type)
-        => ProtonSpots.OfRecord(type) is { Count: > 0 } spots ? $"; spot {ProtonSpots.Names(spots)}" : "";
+    private static string SpotsOf(ProtonRefType type, ProtonReach reach)
+        => ProtonSpots.OfRecord(type).Where(reach.Spots.Contains).ToList() is { Count: > 0 } spots ? $"; spot {ProtonSpots.Names(spots)}" : "";
 
-    private static string Takes(ProtonPage key, ProtonPageSpec page)
+    private static string Takes(ProtonPage key, ProtonPageSpec page, ProtonReach reach)
     {
         var takes = new List<string>();
-        if (page.Tabs.Count > 0)
+        if (reach.Pages[key] is { Count: > 0 } tabs)
         {
-            takes.Add($"tab {string.Join('/', page.Tabs.Keys.Select(t => Name(t)))}");
+            takes.Add($"tab {string.Join('/', tabs.Select(Name))}");
         }
 
         if (page.TakesProject)
@@ -62,7 +68,7 @@ public static class ProtonTargets
         }
 
         takes.AddRange(page.Options.Select(o => $"option {Name(o)}"));
-        if (ProtonSpots.OfPage(key) is { Count: > 0 } spots)
+        if (ProtonSpots.OfPage(key).Where(reach.Spots.Contains).ToList() is { Count: > 0 } spots)
         {
             takes.Add($"spot {ProtonSpots.Names(spots)}");
         }

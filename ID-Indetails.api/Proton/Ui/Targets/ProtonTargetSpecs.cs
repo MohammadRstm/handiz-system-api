@@ -26,6 +26,12 @@ public sealed record ProtonPageSpec(
     /// <summary>The tabs it opens on, each with the extra endpoint the tab needs (null: the page's own).</summary>
     public IReadOnlyDictionary<ProtonPageTab, ProtonEndpoint?> Tabs { get; init; } = new Dictionary<ProtonPageTab, ProtonEndpoint?>();
 
+    /// <summary>The permission a tab's own page checks where no endpoint is only the tab's (the Reports page's money and entries).</summary>
+    public IReadOnlyDictionary<ProtonPageTab, string> TabNeeds { get; init; } = new Dictionary<ProtonPageTab, string>();
+
+    /// <summary>The business it is about, where people of another have it too: where the app doesn't show that business, it goes as well.</summary>
+    public string? About { get; init; }
+
     /// <summary>
     /// Every area has it (messages, notifications, help, settings): it opens in the user's own area, a service area
     /// included, and the app keeps it in the area the user is in.

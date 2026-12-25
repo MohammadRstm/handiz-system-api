@@ -3,6 +3,7 @@ using FluentValidation.TestHelper;
 using ID_Indetails.api.DTO.Request.Proton;
 using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Proton.Ui;
+using ID_Indetails.api.Proton.Ui.Targets;
 using ID_Indetails.api.Validators.Proton;
 using Shouldly;
 
@@ -84,7 +85,7 @@ public class ProtonUiTests
         OpenPageTool.KnownPages.ShouldBe(Enum.GetValues<ProtonPage>(), ignoreOrder: true);
         OpenPageTool.KnownTabs.ShouldBe(Enum.GetValues<ProtonPageTab>(), ignoreOrder: true);
         OpenRecordTool.KnownParts.ShouldBe(Enum.GetValues<ProtonProjectPart>(), ignoreOrder: true);
-        OpenSurfaceTool.SettingsSections.Keys.ShouldBe(Enum.GetValues<ProtonSettingsSection>(), ignoreOrder: true);
+        ProtonPlaces.SettingsSections.Keys.ShouldBe(Enum.GetValues<ProtonSettingsSection>(), ignoreOrder: true);
     }
 
     /// <summary>The endpoints the navigation tools name all resolve: a name that doesn't is found here, not on a user's question.</summary>

@@ -19,7 +19,7 @@ public static class SharedTargets
         {
             [ProtonPage.Settings] = new("settings", "this area's settings page; one section is open_surface settings_section", null) { Everywhere = true },
             [ProtonPage.Notifications] = new("notifications", "the user's notifications; notification_id opens what one is about", null) { Everywhere = true },
-            [ProtonPage.Messages] = new("messages", "the list of all the user's chats, not one chat; one chat is open_surface message_person, message_team or message_group", null)
+            [ProtonPage.Messages] = new("messages", "the list of all the user's chats, not one chat (a window of open_surface)", null)
             {
                 Everywhere = true,
             },
@@ -32,7 +32,10 @@ public static class SharedTargets
             // the app's own page, outside every area
             [ProtonPage.ChangePassword] = new("the change password page", "where the user changes their own password", null, Company: true),
             [ProtonPage.Launcher] = new("the start page", "the area picker, for people with several areas", null, Company: true),
-            [ProtonPage.CompanyProfile] = new("your profile", "an admin's or super admin's own profile, not an employee's (my_profile)", null, Company: true),
+            [ProtonPage.CompanyProfile] = new("your profile", "an admin's or super admin's own profile", null, Company: true)
+            {
+                Refuses = access => access.Role == RoleCodes.Employee ? "An employee's own profile is my_profile." : null,
+            },
             // the person's own page: their route decides who has it (employees)
             [ProtonPage.MyProfile] = new("your profile", "an employee's own profile, without their pay; not an admin's", null) { EmployeeOnly = true },
         },
@@ -56,7 +59,7 @@ public static class SharedTargets
             {
                 Everywhere = true,
             },
-            [ProtonSurface.SettingsSection] = new("settings", "one section of a settings page, when the user names the section; not the company settings page (company_settings); a business's admins manage departments here (teams)", null) { Everywhere = true },
+            [ProtonSurface.SettingsSection] = new("settings", "one section of a settings page, when the user names the section; not the company's settings page; a business's admins manage departments here (teams)", null) { Everywhere = true },
             // everyone may read their own permissions and change their own name, phone and picture
             [ProtonSurface.MyAccess] = new("your permissions", "the user's own permissions, each explained", null) { Everywhere = true },
             [ProtonSurface.EditMyProfile] = new("your profile form", "the user's own profile form: name, phone and picture, never pay", null) { Everywhere = true },
@@ -91,11 +94,6 @@ public sealed class SharedSurfaceRules(IMessagingService messaging, IPortalConte
         switch (input.Surface)
         {
             case ProtonSurface.ManageChatGroup:
-                if (!context.Access.Has(PermissionCodes.MessageManageGroups))
-                {
-                    throw new Exceptions.Base.ForbiddenException(ErrorCodes.Forbidden, "This user isn't allowed to see that.");
-                }
-
                 var group = input.ItemId ?? throw new ProtonToolInputException("Which chat group? Give its id from find_recipient.");
                 return (await messaging.GroupsAsync(cancellationToken)).Any(g => g.Id == group)
                     ? group

@@ -22,6 +22,18 @@ public sealed record ProtonSurfaceSpec(
     bool Company = false,
     bool EmailsSomeone = false)
 {
+    /// <summary>What the page it is on reads besides: the billing windows open only for those who see the money.</summary>
+    public IReadOnlyList<ProtonEndpoint> AlsoReads { get; init; } = [];
+
+    /// <summary>The permissions its page checks itself, beyond its endpoint's, before it offers the window: all of them.</summary>
+    public IReadOnlyList<string> AlsoNeeds { get; init; } = [];
+
+    /// <summary>The permission its page checks in one business only: who sets a budget differs between Design and a site.</summary>
+    public IReadOnlyDictionary<string, string> NeedsIn { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Only employees have it: logging hours and asking for time off from them (<see cref="Constants.PermissionCatalog.OwnWork"/>).</summary>
+    public bool EmployeeOnly { get; init; }
+
     /// <summary>With <see cref="Record"/>: it opens without one too (log work, a new meeting, optionally on a project).</summary>
     public bool RecordOptional { get; init; }
 

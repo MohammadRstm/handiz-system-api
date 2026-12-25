@@ -553,7 +553,7 @@ public class ProtonNavigationTests(ProtonApiFactory api) : IClassFixture<ProtonA
         var hidden = await CallAsync(designAdmin, "find", new { text = title, types = new[] { "website_project" } });
         hidden.Result["data"]!["not_allowed"]!.AsArray().Select(t => t!.GetValue<string>()).ShouldBe(["website_project"]);
         hidden.Result.ToJsonString().ShouldNotContain(title);
-        Status((await CallAsync(designAdmin, "open_record", new { type = "website_project", id = shown.Id })).Result).ShouldBe("not_found");
+        Status((await CallAsync(designAdmin, "open_record", new { type = "website_project", id = shown.Id })).Result).ShouldBe("forbidden");
         Status((await CallAsync(designAdmin, "open_page", new { page = "website_projects" })).Result).ShouldBe("forbidden");
         Status((await CallAsync(designAdmin, "open_surface", new { surface = "new_website_project" })).Result).ShouldBe("forbidden");
 

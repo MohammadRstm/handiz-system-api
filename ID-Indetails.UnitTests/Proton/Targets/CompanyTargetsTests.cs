@@ -267,9 +267,11 @@ public class CompanyTargetsTests
     [Fact]
     public async Task A_user_who_does_not_see_the_money_is_refused_the_editor()
     {
-        _invoices.Setup(i => i.GetAsync(8, It.IsAny<CancellationToken>())).ReturnsAsync(Invoice(8, 40, null, InvoiceStatus.Draft));
-        var rules = new CompanySurfaceRules(_invoices.Object);
-
-        await Should.ThrowAsync<ForbiddenException>(() => rules.ItemAsync(Edit(8), Project(40), Context(allowed: false), default));
+        // asked before the window's own rules, so the invoice isn't even read
+        var writesOnly = ProtonTestPeople.Of(RoleCodes.Admin, DomainCodes.Design, give: [PermissionCodes.InvoiceCreate]);
+        (await ProtonPlaces.SurfaceAsync(ProtonSurface.EditInvoice, DomainCodes.Design, ProtonTestPeople.Context(writesOnly)))
+            .ShouldNotBeNull().Refusal().ShouldBeOfType<ForbiddenException>();
+        var both = ProtonTestPeople.Of(RoleCodes.Admin, DomainCodes.Design, give: [PermissionCodes.InvoiceCreate, PermissionCodes.FinancialView]);
+        (await ProtonPlaces.SurfaceAsync(ProtonSurface.EditInvoice, DomainCodes.Design, ProtonTestPeople.Context(both))).ShouldBeNull();
     }
 }

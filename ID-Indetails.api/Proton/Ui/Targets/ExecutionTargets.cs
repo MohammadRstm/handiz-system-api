@@ -35,6 +35,7 @@ public static class ExecutionTargets
                 Refuses = access => access.Has(PermissionCodes.ProjectPricingManage)
                     ? "Whoever manages pricing reads a site's BOQs on the site's own page: open the site with part boqs."
                     : null,
+                About = DomainCodes.Execution,
             },
         },
         new Dictionary<ProtonSurface, ProtonSurfaceSpec>
@@ -45,13 +46,25 @@ public static class ExecutionTargets
             [ProtonSurface.ViewBoq] = new("the BOQ", "a client site's BOQ or variation order (VO) in its editor (item_id from list_boqs)",
                 ProtonEndpoint.Of<BoqsController>(nameof(BoqsController.Get)), ProtonRefType.Project, DomainCodes.Execution),
             [ProtonSurface.NewBoqDraft] = new("a new BOQ draft", "an engineer's private BOQ draft on a site, not a client BOQ",
-                ProtonEndpoint.OfWrite<BoqsController>(nameof(BoqsController.Create)), ProtonRefType.Project, DomainCodes.Execution),
+                ProtonEndpoint.OfWrite<BoqsController>(nameof(BoqsController.Create)), ProtonRefType.Project, DomainCodes.Execution)
+            {
+                AlsoNeeds = [PermissionCodes.BoqCreate],
+            },
             [ProtonSurface.NewClientBoq] = new("a new client BOQ", "a BOQ for a site's client to agree, not a new client",
-                ProtonEndpoint.OfWrite<BoqsController>(nameof(BoqsController.Create)), ProtonRefType.Project, DomainCodes.Execution),
+                ProtonEndpoint.OfWrite<BoqsController>(nameof(BoqsController.Create)), ProtonRefType.Project, DomainCodes.Execution)
+            {
+                AlsoNeeds = [PermissionCodes.ProjectPricingManage],
+            },
             [ProtonSurface.NewSiteVo] = new("a new site variation order", "a variation order (VO) changing a site's agreed price, not Design's",
-                ProtonEndpoint.OfWrite<BoqsController>(nameof(BoqsController.Create)), ProtonRefType.Project, DomainCodes.Execution),
+                ProtonEndpoint.OfWrite<BoqsController>(nameof(BoqsController.Create)), ProtonRefType.Project, DomainCodes.Execution)
+            {
+                AlsoNeeds = [PermissionCodes.ProjectPricingManage],
+            },
             [ProtonSurface.SendBoq] = new("the send BOQ window", "emails a site's client BOQ or VO to the client (item_id from list_boqs)",
-                ProtonEndpoint.OfWrite<BoqsController>(nameof(BoqsController.Email)), ProtonRefType.Project, DomainCodes.Execution, EmailsSomeone: true),
+                ProtonEndpoint.OfWrite<BoqsController>(nameof(BoqsController.Email)), ProtonRefType.Project, DomainCodes.Execution, EmailsSomeone: true)
+            {
+                AlsoNeeds = [PermissionCodes.ProjectPricingManage],
+            },
             [ProtonSurface.ToPocket] = new("the move to pocket money form", "move part of a site's profit into the pocket money, optionally its round-off",
                 ProtonEndpoint.OfWrite<PocketController>(nameof(PocketController.Contribute)), ProtonRefType.Project, DomainCodes.Execution)
             {
@@ -60,7 +73,10 @@ public static class ExecutionTargets
             [ProtonSurface.AskPocket] = new("the ask the pocket money form", "ask the pocket money to pay a site that runs short",
                 ProtonEndpoint.OfWrite<PocketController>(nameof(PocketController.Ask)), ProtonRefType.Project, DomainCodes.Execution),
             [ProtonSurface.SupervisionTaken] = new("the supervision taken form", "records supervision taken from a site (not a cost), not its rate; to read it: part supervision",
-                ProtonEndpoint.OfWrite<SupervisionWithdrawalsController>(nameof(SupervisionWithdrawalsController.Create)), ProtonRefType.Project, DomainCodes.Execution),
+                ProtonEndpoint.OfWrite<SupervisionWithdrawalsController>(nameof(SupervisionWithdrawalsController.Create)), ProtonRefType.Project, DomainCodes.Execution)
+            {
+                AlsoReads = [ProtonEndpoint.Of<SupervisionWithdrawalsController>(nameof(SupervisionWithdrawalsController.List))],
+            },
             // a site's records: its expenses sheet, a week of ground labour and who oversees it
             [ProtonSurface.NewSiteExpense] = new("the add expenses sheet", "add expenses to an Execution site (costs only), not a Design project's or the company's",
                 ProtonEndpoint.OfWrite<SiteExpensesController>(nameof(SiteExpensesController.Add)), ProtonRefType.Project, DomainCodes.Execution),

@@ -1977,7 +1977,7 @@ one question per campaign, in the background, as the person who started the run:
 |---|---|---|
 | `Enabled` | `false` | must be true, with `ApiKey`, for Proton to answer |
 | `ApiKey` | — | user secrets locally; `Proton__ApiKey` (`PROTON_API_KEY` in the server's `.env`) in production. Required when enabled: the API won't start without it |
-| `Model` | `claude-haiku-5-5` | change `Prices` with it |
+| `Model` | `claude-haiku-5-5` | change `Prices` with it. How the models compare on Proton's own questions: [proton-models.md](proton-models.md) |
 | `Effort` | `medium` | `low` … `max`. Medium since the money fixes: answers must keep agreed and received figures apart |
 | `MaxOutputTokens` | 8000 | per model call |
 | `MaxRoundTrips`, `MaxToolCallsPerQuestion` | 8, 12 | an ordinary question's model calls and lookups ([How far a question goes](#how-far-a-question-goes)) |

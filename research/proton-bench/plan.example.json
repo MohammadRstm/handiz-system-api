@@ -1,0 +1,17 @@
+[
+  {"id": "simple_due", "as": 1, "turns": ["When is {project_a} due, and how far along is it?"], "facts": ""},
+  {"id": "simple_off", "as": 1, "turns": ["Who's off next week?"], "facts": ""},
+  {"id": "ordinary_email", "as": 1, "turns": ["Write me a short, friendly email to {client_a} about their overdue invoices. I'll send it myself."], "facts": ""},
+  {"id": "ordinary_howto", "as": 1, "turns": ["How do I add a variation order to a Design project?"], "facts": ""},
+  {"id": "steps_budget", "as": 1, "turns": ["Which running projects are heading over budget, and what's driving it?"], "facts": ""},
+  {"id": "steps_overdue", "as": 1, "turns": ["Who owes us money that's overdue, and who should I call first?"], "facts": ""},
+  {"id": "complex_months", "as": 1, "turns": ["Why was {month_b} so good and {month_a} so bad for Design? What's really behind it?"], "facts": ""},
+  {"id": "complex_health", "as": 1, "turns": ["Give me an honest health check of {project_a}: money, budget, hours, payments and deadlines."], "facts": ""},
+  {"id": "decision_capacity", "as": 1, "turns": ["We've been offered a project that needs about 1,500 hours over the next three months. Can we take it?"], "facts": ""},
+  {"id": "decision_lever", "as": 1, "turns": ["What would help us more on the projects we're running: raising prices 5% or cutting expenses 10%?"], "facts": ""},
+  {"id": "chat_whatif", "as": 1, "turns": ["What's the margin on {project_b}?", "And where will it be when it's finished?", "What if labour costs 20% more from now on?", "Sorry, I meant 10%. And which project were we talking about first, and what did you say its margin was?"], "facts": ""},
+  {"id": "allowed_employee", "as": 24, "turns": ["How many hours did {colleague} log last month, and what does the company earn from {client_a}?"], "facts": ""},
+  {"id": "wrong_name", "as": 1, "turns": ["How is the {no_such_project} project doing?"], "facts": ""},
+  {"id": "wrong_premise", "as": 1, "turns": ["Why did our payments drop to nothing in {month_with_payments}?"], "facts": ""},
+  {"id": "not_recorded", "as": 1, "turns": ["Which type of project earns us the most per square metre?"], "facts": ""}
+]

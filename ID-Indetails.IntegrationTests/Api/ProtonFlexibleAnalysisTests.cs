@@ -126,6 +126,10 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         client["split"]!.AsArray().Select(p => (p!["id"]!.GetValue<long>(), Number(p["hours"]), p["share_pct"]!.GetValue<int>()))
             .ShouldBe([(anna.User.Id, 10m, 83), (ben.User.Id, 2m, 17)]);
 
+        // each part over every row, so nobody adds the rows' parts up
+        data["split_totals"]!.AsArray().Select(p => (p!["id"]!.GetValue<long>(), Number(p["hours"]), p["share_pct"]!.GetValue<int>()))
+            .ShouldBe([(anna.User.Id, 10m, 59), (ben.User.Id, 7m, 41)]);
+
         // a part of the rows says so, and its totals stay whole; a filter narrows everything
         var part = await DataAsync(admin, "analyze_hours", new { spring.period, spring.from, spring.to, limit = 1 });
         (part["total"]!.GetValue<int>(), part["truncated"]!.GetValue<bool>(), Number(part["hours"])).ShouldBe((2, true, 17m));
@@ -166,6 +170,11 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         Number(data["cost"]).ShouldBe(summary.Cost.Total);
         data["intervals"]!.AsArray().Select(i => i!["interval"]!.GetValue<string>()).ShouldBe(["2025 Q1", "2025 Q2"]);
         data["intervals"]!.AsArray().Sum(i => Number(i!["received"])).ShouldBe(summary.Revenue);
+        var moved = data["intervals"]!.AsArray()[1]!["since_the_one_before"]!;
+        (Number(moved["received"]), Number(moved["cost"]), Number(moved["labour"]) + Number(moved["expenses"])).ShouldBe(
+            (Number(data["intervals"]![1]!["received"]) - Number(data["intervals"]![0]!["received"]),
+             Number(data["intervals"]![1]!["cost"]) - Number(data["intervals"]![0]!["cost"]),
+             Number(moved["cost"])));
         var client = Row(data, "rows", villa.Client!.Id);
         (Number(client["received"]), Number(client["cost"]), Number(client["cash_profit"])).ShouldBe((10_000m, 1_500m, 8_500m));
         client["received_by_interval"]!.AsArray().Select(Number).ShouldBe([4_000m, 6_000m]);
@@ -203,7 +212,7 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         await OkAsync(Client.PostEmptyAsync($"/api/projects/{finished.Id}/complete", token));
 
         // against the one of its own type; the office of the same size and price isn't alike
-        var alike = await DataAsync(superAdmin, "compare_projects", new { domain = "design", like_project_id = running.Id });
+        var alike = await DataAsync(superAdmin, "compare_projects", new { domain = "design", project_id = running.Id });
         var peers = alike["projects"]!.AsArray();
         peers.Select(p => p!["id"]!.GetValue<long>()).ShouldContain(finished.Id);
         peers.ShouldAllBe(p => p!["type"]!.GetValue<string>() == "Villa");
@@ -342,11 +351,12 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         var admin = await InviteAsync(superAdmin, RoleCodes.Admin);
         var anna = await InviteAsync(superAdmin, RoleCodes.Employee);
         await _steps.SetJoinedOnAsync(anna.User.Id, "2025-01-01");
+        var ben = await InviteAsync(superAdmin, RoleCodes.Employee);
         var project = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
-        // September 2025: a long Tuesday, a Saturday, and every other working day logged but the 15th to the 17th
+        // September 2025: a long Tuesday, a Saturday, and every other working day logged but the 15th to the 17th, and the 23rd and 25th
         foreach (var day in Enumerable.Range(1, 30).Select(d => new DateOnly(2025, 9, d)))
         {
-            if (day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) && day.Day is not (9 or 15 or 16 or 17))
+            if (day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) && day.Day is not (9 or 15 or 16 or 17 or 23 or 25))
             {
                 await LogAsync(anna, project.Id, day, 7);
             }
@@ -354,6 +364,8 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
 
         await LogAsync(anna, project.Id, new DateOnly(2025, 9, 9), 11);
         await LogAsync(anna, project.Id, new DateOnly(2025, 9, 13), 3);
+        await LogAsync(ben, project.Id, new DateOnly(2025, 9, 23), 7);
+        await LogAsync(ben, project.Id, new DateOnly(2025, 9, 25), 7);
 
         var found = await CallAsync(admin, "find_unusual_hours", new { period = "custom", from = "2025-09-01", to = "2025-09-30" });
         var hers = found["data"]!["items"]!.AsArray().Where(i => i!["people"]!.AsArray().Any(p => p!["id"]!.GetValue<long>() == anna.User.Id)).ToList();
@@ -363,6 +375,9 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         (Number(Of("work_on_days_off")["hours"]), Of("work_on_days_off")["from"]!.GetValue<string>()).ShouldBe((3m, "2025-09-13"));
         (Of("nothing_logged")["from"]!.GetValue<string>(), Of("nothing_logged")["to"]!.GetValue<string>(), Of("nothing_logged")["days"]!.GetValue<int>())
             .ShouldBe(("2025-09-15", "2025-09-17", 3));
+        // single blank days are told apart: too few in a row to be unusual, and only on days someone else did log
+        var blanks = found["data"]!["short_blanks"]!.AsArray().Single(b => b!["person"]!["id"]!.GetValue<long>() == anna.User.Id)!;
+        (blanks["count"]!.GetValue<int>(), string.Join(" ", blanks["days"]!.AsArray().Select(d => d!.GetValue<string>()))).ShouldBe((2, "2025-09-23 2025-09-25"));
         found["data"]!["counts"]!["long_days"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(1);
         found["data"]!["note"]!.GetValue<string>().ShouldContain("never a reason or a judgement");
         PropertyNames(found["data"]).ShouldNotContain(n => Regex.IsMatch(n, "cost|rate|usd|pay|salary", RegexOptions.IgnoreCase));
@@ -406,6 +421,18 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         var newcomers = data["people"]!.AsArray().Count(p => p!["usual_hours_a_month"] is null && Number(p["hours_to_log"]) > 0);
         month["people_without_usual"]!.GetValue<int>().ShouldBe(newcomers);
         Number(month["usual_hours"]).ShouldBe(data["people"]!.AsArray().Sum(p => p!["usual_hours_a_month"] is { } usual ? Number(usual) : 0), 0.1m);
+        // what there is to log against what the same people usually do, in the words it is said in
+        var usually = data["people"]!.AsArray().Where(p => p!["usual_hours_a_month"] is not null).ToList();
+        var usualHours = usually.Sum(p => Number(p!["usual_hours_a_month"]));
+        if (usualHours > 0)
+        {
+            ((decimal)month["more_to_log_than_usual_pct"]!.GetValue<int>()).ShouldBe((usually.Sum(p => Number(p!["hours_to_log"])) - usualHours) * 100 / usualHours, 1m);
+        }
+        else
+        {
+            month["more_to_log_than_usual_pct"].ShouldBeNull();
+        }
+
         month["month"]!.GetValue<string>().ShouldBe($"{next:yyyy-MM}");
         Number(month["hours_to_log"]).ShouldBe(data["people"]!.AsArray().Sum(p => Number(p!["hours_to_log"])));
         Number(month["hours_to_log"]).ShouldBe(data["departments"]!.AsArray().Sum(d => Number(d!["hours_to_log"])));
@@ -433,7 +460,12 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         // a line within its amount is listed when it is heading over
         var line = row["lines"]!.AsArray().ShouldHaveSingleItem()!;
         (line["standing"]!.GetValue<string>(), line["when_done"]!["standing"]!.GetValue<string>()).ShouldBe(("within", "over"));
-        data["totals"]!.AsArray().ShouldHaveSingleItem()!["heading_over"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(1);
+        var totals = data["totals"]!.AsArray().ShouldHaveSingleItem()!;
+        totals["heading_over"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(1);
+        Number(totals["over_on_lines_when_done"]).ShouldBeGreaterThanOrEqualTo(200m);
+        // which projects a line is over on, by name, so nobody counts rows
+        totals["by_line"]!.AsArray().Single(l => l!["line"]!.GetValue<string>() == line["name"]!.GetValue<string>())!["heading_over"]!.AsArray()
+            .Select(p => p!.GetValue<string>()).ShouldContain(project.Title);
         data["note"]!.GetValue<string>().ShouldContain("projection");
     }
 }

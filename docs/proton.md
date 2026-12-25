@@ -368,7 +368,7 @@ of their own.
 | `find_unusual_hours` | What stated rules call unusual in up to 92 days of hours (`HourAnomalyRules`), each with its fact and rule | `report:view` | yes |
 | `forecast_team_capacity` | The hours each Design employee has to log in the next 1 to 6 months, less holidays and approved time off, beside their average month | `report:view` (`GET /api/reports/workload/{domain}`); time off still waiting only for `time_off:decide` | yes |
 | `analyze_money` | Received, cost and cash profit by client, project, status or type, followed by month, quarter or year, up to 5 years; `ProjectPeriodsAsync`, the Financials' own | `financial:view` (`GET /api/finance/{domain}/summary`) | yes |
-| `compare_projects` | Projects over their whole life: chosen ones, all, or the ones most like one (`like_project_id`), with totals and medians by status, client or type | `project:view`; the money only with `financial:view`, the hours only with `report:view` | yes |
+| `compare_projects` | Projects over their whole life: chosen ones, all, or the ones most like one (`project_id`), with totals and medians by status, client or type | `project:view`; the money only with `financial:view`, the hours only with `report:view` | yes |
 | `simulate_business_scenario` | Prices, labour or other costs up or down by a percentage, or without some clients or projects, over all the projects together; nothing is saved | `financial:view` (`GET /api/finance/{domain}/projects`) | yes |
 
 - **Like for like** (`Business/Projects/ProjectComparison.cs`): a running project's cost and hours are only part of what
@@ -384,10 +384,14 @@ of their own.
 - **Unusual hours** (`Business/WorkEntries/HourAnomalyRules.cs`): 10 hours or more on a day and past the person's own
   schedule; hours on a day off, a holiday or time off; 3 or more working days in a row with nothing logged and no time
   off; a whole week far from its average (the rule for unusual weekly hours below). A fact and a rule, never a reason or
-  a judgement of anyone.
+  a judgement of anyone. Blanks of a day or two (`short_blanks`) and working days nobody logged on (`nobody_logged`) are
+  told apart: no rule calls them unusual.
 - **Hours ahead**: `hours_to_log` leaves the paid break out, as people log; `with_paid_break` has it, as Salaries and
-  Utilization expect it. Usual hours are held against the same people's: someone who has left by then, or has no full
-  month behind them, isn't in the percentage.
+  Utilization expect it. `more_to_log_than_usual_pct` holds the month against the same people's usual one: someone who
+  has left by then, or has no full month behind them, isn't in it.
+- **Worked out so nobody has to**: what labour and expenses moved from one whole interval to the next
+  (`since_the_one_before`), each `split_by` over every row (`split_totals`), and which projects a budget line is over or
+  heading over on (`get_budget_overview`'s `by_line`).
 - **Not in them**: labour cost per hour or per person, and any name beside an amount. Which project someone works on
   next isn't recorded, so the hours ahead never say who is free for what.
 

@@ -69,6 +69,7 @@ public sealed class WorkAnalysisService(
 
         var items = new List<UnusualHoursItemResponse>();
         var silent = new List<(PersonRefResponse Person, DateOnly From, DateOnly To, int Days)>();
+        var read = new List<(PersonRefResponse Person, IReadOnlyList<HourAnomalyRules.Day> Days)>();
         foreach (var person in people)
         {
             var who = new PersonRefResponse(person.Id, NameOf(person));
@@ -86,8 +87,22 @@ public sealed class WorkAnalysisService(
                     $"{who.Name} logged {Hours(offDays.Sum(d => d.Logged))} h on {Count(offDays.Count, "day")} off ({Dates(offDays)})."));
             }
 
-            silent.AddRange(HourAnomalyRules.Silent(days.Where(d => d.Date < today)).Select(r => (who, r.From, r.To, r.Days)));
+            var past = days.Where(d => d.Date < today).ToList();
+            read.Add((who, past));
+            silent.AddRange(HourAnomalyRules.Silent(past).Select(r => (who, r.From, r.To, r.Days)));
         }
+
+        var nobody = read.SelectMany(p => p.Days)
+            .GroupBy(d => d.Date)
+            .Where(g => g.All(d => d.Logged == 0) && g.Any(d => d is { Expected: > 0, Off: false, Due: true }))
+            .Select(g => g.Key)
+            .ToHashSet();
+        var shortBlanks = read
+            .Select(p => new ShortBlanksResponse(p.Person, HourAnomalyRules.ShortBlanks(p.Days, nobody)))
+            .Where(p => p.Days.Count > 0)
+            .OrderByDescending(p => p.Days.Count)
+            .ThenBy(p => p.Person.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         // the same days for several people are one thing to say
         items.AddRange(silent
@@ -123,6 +138,8 @@ public sealed class WorkAnalysisService(
                 .ThenByDescending(i => i.People.Count)
                 .ThenByDescending(i => i.UsualMinutes is { } usual ? Math.Abs(i.Minutes - usual) : i.Days * 1000 + i.Minutes)
                 .ToList(),
+            shortBlanks,
+            nobody.Where(d => !silent.Any(s => d >= s.From && d <= s.To)).Order().ToList(),
             new InsightBasisResponse(
                 "Design employees' logged hours against their own schedules, the company holidays and approved time off; and whole weeks " +
                 $"against the average of the {thresholds.BaselinePeriods} before them.",

@@ -76,6 +76,7 @@ public sealed record HoursGroupRow(
     IReadOnlyList<HoursPart>? Split,
     int? MoreParts);
 
+/// <param name="SplitTotals">Each <c>split_by</c> over all the rows together, most first, at most 12: use it for a total, never add the parts up.</param>
 /// <param name="Total">How many rows there are; <paramref name="Rows"/> holds the first ones.</param>
 /// <param name="OutsideScopeHours">Part of <paramref name="Hours"/> marked as outside the agreed scope.</param>
 public sealed record HoursAnalysis(
@@ -86,6 +87,7 @@ public sealed record HoursAnalysis(
     decimal OutsideScopeHours,
     HoursGrouping GroupedBy,
     IReadOnlyList<HoursSliceRow>? Intervals,
+    IReadOnlyList<HoursPart>? SplitTotals,
     int Total,
     IReadOnlyList<HoursGroupRow> Rows,
     bool Truncated,
@@ -99,6 +101,7 @@ public sealed class AnalyzeHoursTool(IWorkAnalysisService work) : ProtonTool<Ana
 {
     private const int MaxDays = 3 * 366;
     private const int MaxParts = 8;
+    private const int MaxSplitTotals = 12;
 
     public override string Name => "analyze_hours";
 
@@ -148,6 +151,7 @@ public sealed class AnalyzeHoursTool(IWorkAnalysisService work) : ProtonTool<Ana
             ProtonText.Hours(facts.Where(f => f.OutsideScope).Sum(f => f.Minutes)),
             grouping,
             slices.Count == 0 ? null : slices.Select(s => SliceOf(s, facts, context.Today)).ToList(),
+            split == HoursGrouping.None ? null : PartsOf(facts, split).Take(MaxSplitTotals).ToList(),
             rows.Count,
             shown,
             shown.Count < rows.Count,
@@ -181,12 +185,7 @@ public sealed class AnalyzeHoursTool(IWorkAnalysisService work) : ProtonTool<Ana
     {
         var (id, name) = KeyOf(facts[^1], grouping);
         var minutes = facts.Sum(f => f.Minutes);
-        var parts = split == HoursGrouping.None ? null : facts
-            .GroupBy(f => KeyOf(f, split).Id)
-            .Select(g => (Key: KeyOf(g.Last(), split), Minutes: g.Sum(f => f.Minutes)))
-            .OrderByDescending(p => p.Minutes)
-            .Select(p => new HoursPart(p.Key.Id, p.Key.Name, ProtonText.Hours(p.Minutes), ProtonTrends.SharePct(p.Minutes, minutes)))
-            .ToList();
+        var parts = split == HoursGrouping.None ? null : PartsOf(facts, split);
         return new HoursGroupRow(
             id,
             name,
@@ -199,6 +198,17 @@ public sealed class AnalyzeHoursTool(IWorkAnalysisService work) : ProtonTool<Ana
             slices.Count == 0 ? null : slices.Select(s => ProtonText.Hours(facts.Where(f => f.Day >= s.From && f.Day <= s.To).Sum(f => f.Minutes))).ToList(),
             parts?.Take(MaxParts).ToList(),
             parts is { Count: > MaxParts } ? parts.Count - MaxParts : null);
+    }
+
+    private static List<HoursPart> PartsOf(IReadOnlyList<WorkFactResponse> facts, HoursGrouping split)
+    {
+        var minutes = facts.Sum(f => f.Minutes);
+        return facts
+            .GroupBy(f => KeyOf(f, split).Id)
+            .Select(g => (Key: KeyOf(g.Last(), split), Minutes: g.Sum(f => f.Minutes)))
+            .OrderByDescending(p => p.Minutes)
+            .Select(p => new HoursPart(p.Key.Id, p.Key.Name, ProtonText.Hours(p.Minutes), ProtonTrends.SharePct(p.Minutes, minutes)))
+            .ToList();
     }
 
     private static (long? Id, string Name) KeyOf(WorkFactResponse f, HoursGrouping grouping) => grouping switch
@@ -273,9 +283,15 @@ public sealed record UnusualHoursRow(
 
 /// <param name="PeopleRead">How many employees' days were read.</param>
 /// <param name="Counts">How many of each kind there are, listed or not; a kind with none was looked for and not found.</param>
+/// <param name="ShortBlanks">People with one or two working days in a row with nothing logged and no time off, at most 12: not unusual by the rule, so tell them only when asked about gaps.</param>
+/// <param name="MoreShortBlanks">How many more people have some than are listed.</param>
+/// <param name="NobodyLogged">Working days nobody logged on at all: about the day, not about anyone.</param>
 public sealed record UnusualHours(
     DateOnly From, DateOnly To, int PeopleRead, DateOnly? LastDayLogged, IReadOnlyDictionary<string, int> Counts, IReadOnlyList<UnusualHoursRow> Items, bool Truncated,
-    string Note);
+    IReadOnlyList<ShortBlankRow>? ShortBlanks, int? MoreShortBlanks, IReadOnlyList<DateOnly>? NobodyLogged, string Note);
+
+/// <param name="Days">The days, at most 10.</param>
+public sealed record ShortBlankRow(ProtonNamed Person, int Count, IReadOnlyList<DateOnly> Days);
 
 /// <summary>What stated rules call unusual in the logged hours: long days, work on days off, days with nothing logged, weeks far from their average.</summary>
 public sealed class FindUnusualHoursTool(IWorkAnalysisService work) : ProtonTool<FindUnusualHoursInput>
@@ -283,13 +299,15 @@ public sealed class FindUnusualHoursTool(IWorkAnalysisService work) : ProtonTool
     private const int MaxDays = 92;
     private const int MaxItems = 25;
     private const int MaxPeople = 12;
+    private const int MaxBlankDays = 10;
 
     public override string Name => "find_unusual_hours";
 
     public override string Description =>
         "What stands out in Design's logged hours over a period, each found by a stated rule with its fact: days of 10 hours or more, " +
         "work on weekends, holidays or time off, 3 or more working days in a row with nothing logged and no time off, and weeks of a " +
-        "person or a project far from their average. Checked against each person's own schedule. Use it for \"anything odd in the " +
+        "person or a project far from their average; and apart, shorter blanks and days nobody logged. Checked against each " +
+        "person's own schedule. Use it for \"anything odd in the " +
         "hours\", \"is anyone working too much\", \"are there gaps in the timesheets\". It never says why, and it is no judgement of " +
         "anyone. Unusual spending is analyze_expense_trends.";
 
@@ -320,7 +338,13 @@ public sealed class FindUnusualHoursTool(IWorkAnalysisService work) : ProtonTool
             Enum.GetValues<UnusualHoursKind>().ToDictionary(k => System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(k.ToString()), k => found.Items.Count(i => i.Kind == k)),
             items.Select(RowOf).ToList(),
             items.Count < found.Items.Count,
+            found.ShortBlanks.Count == 0 ? null : found.ShortBlanks.Take(MaxPeople)
+                .Select(b => new ShortBlankRow(new ProtonNamed(b.Person.Id, b.Person.Name), b.Days.Count, b.Days.Take(MaxBlankDays).ToList())).ToList(),
+            found.ShortBlanks.Count > MaxPeople ? found.ShortBlanks.Count - MaxPeople : null,
+            found.NobodyLogged.Count == 0 ? null : found.NobodyLogged,
             "Hours people recorded, which isn't all the work done: nothing logged can be work not written down yet. Say the fact and its rule, never a reason or a judgement." +
+            (found.ShortBlanks.Count + found.NobodyLogged.Count > 0
+                ? " No rule calls short_blanks (a working day or two with nothing logged) or nobody_logged unusual: tell them when asked about gaps." : "") +
             (items.Count < found.Items.Count ? $" {items.Count} of {found.Items.Count} are listed; counts covers them all." : ""));
 
         return new ProtonToolOutput(
@@ -367,11 +391,11 @@ public sealed record TeamCapacityInput
 /// <param name="PendingTimeOffHours">What time off still waiting for an answer would take off; empty when the user doesn't decide on it.</param>
 /// <param name="WithPaidBreak">The same days with their paid break, as Salaries and Utilization count them.</param>
 /// <param name="UsualHours">What the people here that month logged in an average month lately.</param>
-/// <param name="UsualPct">usual_hours as a percentage of the same people's hours to log: near or past 100 leaves no slack.</param>
-/// <param name="PeopleWithoutUsual">New people: in hours_to_log, in neither usual figure. Empty when there are none.</param>
+/// <param name="MoreToLogThanUsualPct">The same people's hours to log against their usual_hours: 5 is 5% more to log than usual, -13 is 13% less.</param>
+/// <param name="PeopleWithoutUsual">New people: in hours_to_log, in neither of the two before. Empty when there are none.</param>
 public sealed record CapacityMonthRow(
-    string Month, decimal HoursToLog, decimal WithPaidBreak, decimal HolidayHours, decimal TimeOffHours, decimal? PendingTimeOffHours, decimal UsualHours, int? UsualPct,
-    int? PeopleWithoutUsual);
+    string Month, decimal HoursToLog, decimal WithPaidBreak, decimal HolidayHours, decimal TimeOffHours, decimal? PendingTimeOffHours, decimal UsualHours,
+    int? MoreToLogThanUsualPct, int? PeopleWithoutUsual);
 
 /// <param name="PeopleWithoutUsual">New people: in hours_to_log, not in usual_hours_a_month. Empty when there are none.</param>
 public sealed record CapacityDepartmentRow(string Department, int People, decimal HoursToLog, decimal UsualHoursAMonth, int? PeopleWithoutUsual);
@@ -393,7 +417,8 @@ public sealed class ForecastTeamCapacityTool(IWorkAnalysisService work) : Proton
     public override string Description =>
         "Design's capacity in the months ahead: the hours each person and department has to log, by their own schedules, less company " +
         "holidays and approved time off (time off still waiting apart), beside what they usually log in a month. Use it for \"how many " +
-        "hours do we have next month\", \"can we take on 300 hours in February\". The hours open projects still need aren't recorded: " +
+        "hours do we have next month\", \"how much working time is there in February and March\", " +
+        "\"can we take on 300 hours in February\". The hours open projects still need aren't recorded: " +
         "compare_projects projects them from progress. Who is overloaded now is analyze_team_workload. Hours only, never pay.";
 
     public override string? OnlyInDomain => DomainCodes.Design;
@@ -410,7 +435,8 @@ public sealed class ForecastTeamCapacityTool(IWorkAnalysisService work) : Proton
             c.Months.Select(m => new CapacityMonthRow(
                 $"{m.Month:yyyy-MM}", ProtonText.Hours(m.HoursToLog), ProtonText.Hours(m.ExpectedMinutes), ProtonText.Hours(m.HolidayMinutes), ProtonText.Hours(m.TimeOffMinutes),
                 m.PendingMinutes is { } pending ? ProtonText.Hours(pending) : null, ProtonText.Hours(m.UsualMinutes),
-                m.ComparableMinutes > 0 ? ProtonTrends.SharePct(m.UsualMinutes, m.ComparableMinutes) : null, m.WithoutUsual > 0 ? m.WithoutUsual : null)).ToList(),
+                m.UsualMinutes > 0 ? (int)Math.Round((m.ComparableMinutes - m.UsualMinutes) * 100m / m.UsualMinutes, MidpointRounding.AwayFromZero) : null,
+                m.WithoutUsual > 0 ? m.WithoutUsual : null)).ToList(),
             c.Departments.Select(d => new CapacityDepartmentRow(
                 d.Name, d.People, ProtonText.Hours(d.HoursToLog), ProtonText.Hours(d.UsualMinutes), d.WithoutUsual > 0 ? d.WithoutUsual : null)).ToList(),
             c.People.Select(p => new CapacityPersonRow(

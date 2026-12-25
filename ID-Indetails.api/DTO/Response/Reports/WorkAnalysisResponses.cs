@@ -41,13 +41,19 @@ public sealed record UnusualHoursItemResponse(
 
 /// <param name="People">How many people's days were read.</param>
 /// <param name="LastDayLogged">The latest day anyone logged work in the period; null when nobody did.</param>
+/// <param name="ShortBlanks">Working days someone logged nothing on with no time off, too few in a row to be an item; without the days nobody logged on.</param>
+/// <param name="NobodyLogged">Working days nobody logged anything on, outside the runs that are items.</param>
 public sealed record UnusualHoursResponse(
     DateOnly From,
     DateOnly To,
     int People,
     DateOnly? LastDayLogged,
     IReadOnlyList<UnusualHoursItemResponse> Items,
+    IReadOnlyList<ShortBlanksResponse> ShortBlanks,
+    IReadOnlyList<DateOnly> NobodyLogged,
     InsightBasisResponse Basis);
+
+public sealed record ShortBlanksResponse(PersonRefResponse Person, IReadOnlyList<DateOnly> Days);
 
 /// <param name="HoursToLog">Minutes: the required hours of the working days, less company holidays and approved time off.</param>
 /// <param name="PendingMinutes">What time off still waiting for an answer would take off that; null when the caller doesn't decide on it.</param>

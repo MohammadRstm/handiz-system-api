@@ -192,6 +192,31 @@ public class AnalysisRulesTests
         HourAnomalyRules.DaysOffWorked(before).ShouldBeEmpty();
     }
 
+    [Fact]
+    public void A_blank_day_or_two_is_told_apart_and_a_day_nobody_logged_is_no_ones_gap()
+    {
+        HourAnomalyRules.Day[] days = [Day(1, 0), Day(2, 8), Day(3, 0), Day(4, 0), Day(5, 8), Day(6, 0, off: true), Day(7, 0, expected: 0), Day(8, 0), Day(9, 0), Day(10, 0), Day(11, 8)];
+        // the 8th to the 10th are a run of three, so an item of their own
+        HourAnomalyRules.ShortBlanks(days, new HashSet<DateOnly>()).Select(d => d.Day).ShouldBe([1, 3, 4]);
+        HourAnomalyRules.ShortBlanks(days, new HashSet<DateOnly> { D(12, 1), D(12, 4) }).Select(d => d.Day).ShouldBe([3]);
+        // three in a row stay one item, even when nobody logged on one of them
+        HourAnomalyRules.ShortBlanks(days, new HashSet<DateOnly> { D(12, 9) }).Select(d => d.Day).ShouldBe([1, 3, 4]);
+        HourAnomalyRules.ShortBlanks([Day(1, 0) with { Due = false }, Day(2, 8)], new HashSet<DateOnly>()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void What_moved_between_two_intervals_is_worked_out_only_between_whole_ones()
+    {
+        MoneySliceRow Of(string name, bool whole, decimal labour, decimal expenses)
+            => new(name, D(1, 1), D(3, 31), whole, 10m, labour + expenses, labour, expenses, 10m - labour - expenses);
+
+        var first = Of("Q1", true, 100m, 20m);
+        first.After(null).SinceTheOneBefore.ShouldBeNull();
+        Of("Q2", true, 90m, 35m).After(first).SinceTheOneBefore.ShouldBe(new MoneyMove(0m, 5m, -10m, 15m));
+        Of("Q2", false, 90m, 35m).After(first).SinceTheOneBefore.ShouldBeNull();
+        Of("Q2", true, 90m, 35m).After(Of("Q1", false, 100m, 20m)).SinceTheOneBefore.ShouldBeNull();
+    }
+
     // --- where a budget is heading ---
 
     [Theory]

@@ -199,7 +199,11 @@ public sealed record BudgetOverviewInput
 /// <param name="WithoutBudget">Projects no one set a budget for: they are neither within nor over one.</param>
 public sealed record BudgetTotals(
     string Domain, int WithBudget, int OverInTotal, int WithALineOver, int LinesOver, decimal OverOnLines, int LinesUsedUpOrNear, int HeadingOver,
-    int LinesHeadingOver, int WithoutBudget);
+    int LinesHeadingOver, decimal OverOnLinesWhenDone, IReadOnlyList<BudgetLineProjects> ByLine, int WithoutBudget);
+
+/// <param name="Over">The projects whose line of this name is over now: count them here.</param>
+/// <param name="HeadingOver">The ones not over yet that are heading over when done.</param>
+public sealed record BudgetLineProjects(string Line, IReadOnlyList<string> Over, IReadOnlyList<string> HeadingOver);
 
 /// <param name="WhenDone">Where a running project's whole cost is heading.</param>
 /// <param name="Lines">Only the lines that are over, used up, near or heading over, worst first.</param>
@@ -328,6 +332,18 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
             lines.Count(l => l.Standing is BudgetStanding.UsedUp or BudgetStanding.Near),
             projects.Count(p => p.Overall.Standing != BudgetStanding.Over && p.WhenDone?.Standing == BudgetStanding.Over),
             lines.Count(l => l.Standing != BudgetStanding.Over && l.WhenDone?.Standing == BudgetStanding.Over),
+            lines.Sum(l => l.WhenDone is { Standing: BudgetStanding.Over } done ? -done.Left : l.Standing == BudgetStanding.Over ? -l.Left : 0),
+            projects
+                .SelectMany(p => p.Lines.Select(l => (Project: p.Project.Name, Line: l)))
+                .Where(x => x.Line.Standing == BudgetStanding.Over || x.Line.WhenDone?.Standing == BudgetStanding.Over)
+                .GroupBy(x => x.Line.Name)
+                .Select(g => new BudgetLineProjects(
+                    g.Key,
+                    g.Where(x => x.Line.Standing == BudgetStanding.Over).Select(x => x.Project).ToList(),
+                    g.Where(x => x.Line.Standing != BudgetStanding.Over).Select(x => x.Project).ToList()))
+                .OrderByDescending(l => l.Over.Count)
+                .ThenByDescending(l => l.HeadingOver.Count)
+                .ToList(),
             withoutBudget);
     }
 

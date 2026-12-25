@@ -44,9 +44,29 @@ public static class HourAnomalyRules
     public static IReadOnlyList<Day> DaysOffWorked(IEnumerable<Day> days)
         => days.Where(d => d.Logged > 0 && (d.Off || d.Expected == 0)).ToList();
 
-    /// <summary>Runs of working days with nothing logged. Days off, and days nothing was due on, neither count nor break a run.</summary>
+    /// <summary>The runs of working days with nothing logged long enough to be unusual (<see cref="SilentRule"/>).</summary>
     /// <param name="days">Oldest first, up to yesterday: today isn't over.</param>
     public static IReadOnlyList<(DateOnly From, DateOnly To, int Days)> Silent(IEnumerable<Day> days)
+        => Blanks(days).Where(r => r.Days >= SilentDays).ToList();
+
+    /// <summary>
+    /// The working days with nothing logged in runs too short to be unusual. Days nobody logged on are left out: that
+    /// is something about the day, not about each of them.
+    /// </summary>
+    public static IReadOnlyList<DateOnly> ShortBlanks(IEnumerable<Day> days, IReadOnlySet<DateOnly> nobodyLogged)
+    {
+        var read = days.ToList();
+        var runs = Blanks(read).Where(r => r.Days < SilentDays).ToList();
+        return read
+            .Where(d => IsBlank(d) && !nobodyLogged.Contains(d.Date) && runs.Any(r => d.Date >= r.From && d.Date <= r.To))
+            .Select(d => d.Date)
+            .ToList();
+    }
+
+    private static bool IsBlank(Day day) => day is { Logged: 0, Expected: > 0, Off: false, Due: true };
+
+    /// <summary>Runs of working days with nothing logged. Days off, and days nothing was due on, neither count nor break a run.</summary>
+    private static IReadOnlyList<(DateOnly From, DateOnly To, int Days)> Blanks(IEnumerable<Day> days)
     {
         var runs = new List<(DateOnly, DateOnly, int)>();
         DateOnly? from = null;
@@ -55,7 +75,7 @@ public static class HourAnomalyRules
 
         void Close()
         {
-            if (from is { } start && count >= SilentDays)
+            if (from is { } start)
             {
                 runs.Add((start, to, count));
             }
@@ -70,7 +90,7 @@ public static class HourAnomalyRules
             {
                 Close();
             }
-            else if (day.Expected > 0 && !day.Off && day.Due)
+            else if (IsBlank(day))
             {
                 from ??= day.Date;
                 to = day.Date;

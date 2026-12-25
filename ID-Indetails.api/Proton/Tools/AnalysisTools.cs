@@ -192,7 +192,8 @@ public sealed class CompareWorkTool(ProtonAnalysisService analysis) : ProtonTool
     public override string Description =>
         "Hours logged in a period compared with another (the previous one by default, like for like), in total and by " +
         "project, person or client, with the differences, percentages and biggest movers already calculated. Filter by " +
-        "project, person or client: e.g. a project grouped by person shows who drove its change. Design only.";
+        "project, person or client: e.g. a project grouped by person shows who drove its change. Over more than two periods: " +
+        "analyze_hours. Design only.";
 
     public override string? OnlyInDomain => DomainCodes.Design;
 

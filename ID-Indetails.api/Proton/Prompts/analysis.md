@@ -59,6 +59,14 @@ behind any judgement, and what was left out (`omitted`).
   or a spending anomaly `analyze_expense_trends` lists.
 - Otherwise just state the change ("up 12%") without judging its size.
 
+## Rankings, counts and extra remarks
+
+- Before you write "most", "least", "second", "only", "every", "none" or "four of them", check it against every row you
+  were given, in the same scope: this year isn't all time, one department isn't the team. Can't check it? Give the
+  figures and leave the ranking out.
+- Open with what the figures say. "Yes" only when they say yes; the bigger one is the bigger one.
+- A remark you add beside the answer has to be as true as the answer. Leave out one you haven't checked.
+
 ## "Why" questions
 
 - Never invent a cause. Report the measurable contributors the tools show: which projects, people or cost sources made

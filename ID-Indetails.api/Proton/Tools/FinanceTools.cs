@@ -164,7 +164,7 @@ public sealed class GetMoneyByMonthTool(IDomainFinanceService finance) : ProtonT
     public override string Description =>
         "A domain's money month by month, oldest first, in USD: money received, expected revenue (agreed in the month), " +
         "cost by source (labour, expenses, site expenses, ground labour) and period cash profit (received − cost). Use it for monthly " +
-        "trends of money received, cost or profit, and for money charts by month.";
+        "trends of money received, cost or profit, and for money charts by month. By quarter or year, or by client: analyze_money.";
 
     public override bool Heavy => true;
 
@@ -183,7 +183,8 @@ public sealed class GetMoneyByMonthTool(IDomainFinanceService finance) : ProtonT
         var period = rows.Count == 0 ? null : new DayRange(rows[0].Month, rows[^1].SoFar ? context.Today : rows[^1].Month.AddMonths(1).AddDays(-1));
         return new ProtonToolOutput(
             new MoneyByMonth(domain, rows,
-                "Received: payments on the day they arrived. Expected revenue: what was agreed in the month, not a forecast. Cost: every " +
+                "Received: payments on the day they arrived. Expected revenue: whole contract prices set or changed that month; " +
+                "it can be years of work, so never call it what the month earned or a forecast. Cost: every " +
                 "cost dated in the month, in USD at the rate of its day; costs with no rate are listed apart, not counted. Period cash profit is " +
                 "received less cost, so it swings with when clients pay."),
             [],

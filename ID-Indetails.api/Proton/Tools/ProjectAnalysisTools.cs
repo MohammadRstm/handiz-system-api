@@ -61,8 +61,19 @@ public sealed record AnalyzeMoneyInput
 }
 
 /// <param name="Whole">False when the period cuts it, or it is still running: not comparable with a whole one.</param>
+/// <param name="SinceTheOneBefore">What moved from the interval before; empty on the first, and where either isn't whole.</param>
 public sealed record MoneySliceRow(
-    string Interval, DateOnly From, DateOnly To, bool Whole, decimal Received, decimal Cost, decimal Labour, decimal Expenses, decimal CashProfit);
+    string Interval, DateOnly From, DateOnly To, bool Whole, decimal Received, decimal Cost, decimal Labour, decimal Expenses, decimal CashProfit,
+    MoneyMove? SinceTheOneBefore = null)
+{
+    public MoneySliceRow After(MoneySliceRow? before)
+        => before is { Whole: true } && Whole
+            ? this with { SinceTheOneBefore = new(Received - before.Received, Cost - before.Cost, Labour - before.Labour, Expenses - before.Expenses) }
+            : this;
+}
+
+/// <summary>Differences: below zero is less than in the interval before.</summary>
+public sealed record MoneyMove(decimal Received, decimal Cost, decimal Labour, decimal Expenses);
 
 /// <param name="Projects">How many projects it covers that had money in the period.</param>
 /// <param name="CashProfit">Received − cost in these days: cash, not the profit agreed on the project.</param>
@@ -96,8 +107,9 @@ public sealed class AnalyzeMoneyTool(ProtonAnalysisService analysis) : ProtonToo
 
     public override string Description =>
         "A domain's money over any period up to 5 years: received, cost and cash profit (received − cost) by client, project, status " +
-        "or project type, and followed by month, quarter or year, with shares already worked out. Use it for \"which client paid us " +
-        "most this quarter\", \"cash profit month by month\", \"money from Atlas by quarter\". What was agreed (price, profit, margin) " +
+        "or project type, and followed by month, quarter or year, with the shares and what labour and expenses moved from one to the " +
+        "next already worked out. Use it for \"which client paid us most this quarter\", \"how did our costs move by quarter, and was it " +
+        "labour\", \"money from Atlas by quarter\". What was agreed (price, profit, margin) " +
         "over a project's whole life is compare_projects; two periods side by side with the biggest movers, compare_money. In USD.";
 
     public override bool Heavy => true;
@@ -135,7 +147,7 @@ public sealed class AnalyzeMoneyTool(ProtonAnalysisService analysis) : ProtonToo
             total.Cost.Total,
             total.Profit,
             grouping,
-            slices.Count == 0 ? null : slices.Select((s, i) => SliceOf(s, money.Totals[i + 1], context.Today)).ToList(),
+            slices.Count == 0 ? null : Moves(slices.Select((s, i) => SliceOf(s, money.Totals[i + 1], context.Today)).ToList()),
             rows.Count,
             shown,
             shown.Count < rows.Count,
@@ -185,6 +197,9 @@ public sealed class AnalyzeMoneyTool(ProtonAnalysisService analysis) : ProtonToo
             key.Id, key.Name, projects.Count, all, ProtonTrends.SharePct(all, received), projects.Sum(p => p.Periods[0].Cost.Total), projects.Sum(p => p.Periods[0].Profit),
             Follow(m => m.Received), Follow(m => m.Cost.Total), Follow(m => m.Profit));
     }
+
+    private static List<MoneySliceRow> Moves(IReadOnlyList<MoneySliceRow> intervals)
+        => intervals.Select((s, i) => s.After(i > 0 ? intervals[i - 1] : null)).ToList();
 
     private static MoneySliceRow SliceOf(ProtonSlice s, FinanceDomainPeriodResponse m, DateOnly today)
         => new(
@@ -250,7 +265,7 @@ public sealed record CompareProjectsInput
     public IReadOnlyList<long>? ProjectIds { get; init; }
 
     [Description("Finds the projects most like this one (type, size, price, planned duration, whatever is recorded) and compares it with them. Not with project_ids.")]
-    public long? LikeProjectId { get; init; }
+    public long? ProjectId { get; init; }
 
     [Description("all, running (active or on hold) or finished. Default all.")]
     public ProjectSet? Projects { get; init; }
@@ -280,7 +295,7 @@ public sealed record ProjectWhenDone(
 /// <param name="CostIncomplete">Some of its cost couldn't be counted (no exchange rate, or work nobody priced), so it cost more than this. Empty when all of it is in.</param>
 /// <param name="WhenDone">Empty while it is too early to project.</param>
 /// <param name="Departments">Where its hours went.</param>
-/// <param name="AlikeBy">With like_project_id: what it has in common with that project.</param>
+/// <param name="AlikeBy">With project_id: what it has in common with that project.</param>
 public sealed record ComparedProject(
     long Id,
     string Title,
@@ -315,8 +330,8 @@ public sealed record ProjectGroupWhenDone(
 public sealed record PeerDifference(string Measure, decimal Project, decimal PeersMedian, decimal Difference, int? DifferencePct);
 
 /// <param name="Total">How many projects there are; <paramref name="Projects"/> holds the first ones, <paramref name="Groups"/> covers them all.</param>
-/// <param name="Subject">With like_project_id: the project the others are compared with.</param>
-/// <param name="AgainstPeers">With like_project_id: how it differs from them.</param>
+/// <param name="Subject">With project_id: the project the others are compared with.</param>
+/// <param name="AgainstPeers">With project_id: how it differs from them.</param>
 /// <param name="NotRecorded">What nobody recorded on any of these projects: nothing can be compared by it.</param>
 public sealed record ProjectsCompared(
     ComparedProject? Subject,
@@ -356,12 +371,12 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
         var ids = input.ProjectIds?.Distinct().ToList();
         if (ids is { Count: < 2 or > MaxIds })
         {
-            throw new ProtonToolInputException($"project_ids takes 2 to {MaxIds} projects. For one project against the ones like it, use like_project_id; for all, leave both out.");
+            throw new ProtonToolInputException($"project_ids takes 2 to {MaxIds} projects. For one project against the ones like it, give it as project_id; for all, leave both out.");
         }
 
-        if (ids is not null && input.LikeProjectId is not null)
+        if (ids is not null && input.ProjectId is not null)
         {
-            throw new ProtonToolInputException("Give project_ids or like_project_id, not both.");
+            throw new ProtonToolInputException("Give project_ids (the ones to compare) or project_id (one, against the ones like it), not both.");
         }
 
         var domain = context.DomainOf(input.Domain);
@@ -372,7 +387,7 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
         }
 
         var known = await analysis.ProjectsAsync(domain, cancellationToken);
-        var missing = (ids ?? [.. input.LikeProjectId is { } like ? new[] { like } : []]).Except(known.Select(p => p.Id)).ToList();
+        var missing = (ids ?? [.. input.ProjectId is { } like ? new[] { like } : []]).Except(known.Select(p => p.Id)).ToList();
         if (missing.Count > 0)
         {
             throw new ProtonToolInputException($"No {domain} project #{string.Join(", #", missing)} this user can see: get the id with find.");
@@ -408,7 +423,7 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
 
         ComparedProject? subject = null;
         List<ComparedProject> chosen;
-        if (input.LikeProjectId is { } likeId)
+        if (input.ProjectId is { } likeId)
         {
             subject = rows[likeId];
             chosen = ProjectComparison.PeersOf(profiles.Single(p => p.ProjectId == likeId), profiles.Where(p => In(rows[p.ProjectId], input.Projects)))

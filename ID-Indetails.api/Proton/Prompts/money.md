@@ -23,7 +23,8 @@ its own currency and never counted as zero.
 - "Profit on a project": give the profit against the agreed revenue, say that is what it is, and add what the client
   has paid when it helps, saying that includes TVA ("20,000 USD profit against the 50,000 USD agreed; the client has
   paid 33,300 USD so far, TVA included"). "Revenue this month": the money received in it, without its TVA.
-- `expected_revenue` is what was agreed in the period (a contract set or raised, an Execution BOQ agreed).
+- `expected_revenue` is what was agreed in the period (a contract set or raised, an Execution BOQ agreed): whole prices
+  on the day they were recorded, never what the period earned.
   It is not a forecast: never present it as money that will come in.
 - `recognised_to_date` is the agreed revenue times the project's progress: an accounting view, not cash.
 - `projected` is where cost and profit are heading at the current progress: an estimate, say so.

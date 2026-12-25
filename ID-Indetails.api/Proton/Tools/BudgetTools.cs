@@ -13,11 +13,30 @@ namespace ID_Indetails.api.Proton.Tools;
 /// <param name="DepartmentId">A Design department's line; null for a category.</param>
 /// <param name="Category">expenses, a site expense category or ground_labour; null for a department.</param>
 /// <param name="UsedPct">The cost so far as a percentage of the amount, to one decimal; empty on an amount of 0.</param>
+/// <param name="WhenDone">Where a running project's line is heading (get_budget_overview).</param>
 public sealed record BudgetLineRow(
-    string Name, long? DepartmentId, string? Category, decimal Amount, decimal Cost, decimal Left, decimal? UsedPct, BudgetStanding Standing)
+    string Name, long? DepartmentId, string? Category, decimal Amount, decimal Cost, decimal Left, decimal? UsedPct, BudgetStanding Standing,
+    BudgetHeading? WhenDone = null)
 {
     public static BudgetLineRow Of(ProjectBudgetLineResponse l)
         => new(l.Name, l.TeamId, l.Category, l.Amount, l.Cost, l.Left, BudgetRules.UsedPct(l.Amount, l.Cost), BudgetRules.StandingOf(l.Amount, l.Cost));
+}
+
+/// <summary>What a budget, or a line of it, is heading for when the project is done: the cost so far ÷ its progress.</summary>
+/// <param name="Left">Below zero when it is heading over.</param>
+public sealed record BudgetHeading(decimal Cost, decimal Left, decimal? UsedPct, BudgetStanding Standing)
+{
+    /// <summary>Null for a finished project, whose cost is what it is, and for one too early to project.</summary>
+    public static BudgetHeading? Of(decimal amount, decimal cost, ProjectWithBudgetResponse p)
+    {
+        if (!ProtonProjects.IsRunning(p.Status) || ProjectComparison.AtCompletion(cost, p.ProgressPct, false) is not { } projected)
+        {
+            return null;
+        }
+
+        var whenDone = Math.Round(projected, 2, MidpointRounding.AwayFromZero);
+        return new BudgetHeading(whenDone, amount - whenDone, BudgetRules.UsedPct(amount, whenDone), BudgetRules.StandingOf(amount, whenDone));
+    }
 }
 
 /// <summary>A project's whole budget against all its cost so far.</summary>
@@ -63,6 +82,10 @@ internal static class ProtonBudgets
     public static string StandingRule { get; } =
         $"over: cost so far above the amount; used_up: exactly at it, nothing left and not over; near: past {BudgetRules.NearShare * 100:0}% of it; " +
         "within: the rest. A line has its own standing and the whole budget another: a line can be over while the project is within its budget";
+
+    public const string HeadingRule =
+        "when_done: the cost so far ÷ the project's progress, a straight line, from 5% progress on; rough before half-way, and off for a line whose " +
+        "work comes mostly early or late (a research department can have done its part)";
 
     public const string CostRule =
         "Each line's cost is the project's cost so far on what it holds, from the shared calculator, net of TVA, " +
@@ -171,11 +194,15 @@ public sealed record BudgetOverviewInput
 /// <param name="WithALineOver">Projects with at least one line over, whether or not the whole is.</param>
 /// <param name="OverOnLines">How far those lines are over, added up, in USD.</param>
 /// <param name="LinesUsedUpOrNear">Lines spent to the cent or past 85% of their amount, and not over.</param>
+/// <param name="HeadingOver">Running projects not over yet whose whole cost is heading above their budget when done.</param>
+/// <param name="LinesHeadingOver">Lines not over yet that are heading over when their project is done.</param>
 /// <param name="WithoutBudget">Projects no one set a budget for: they are neither within nor over one.</param>
 public sealed record BudgetTotals(
-    string Domain, int WithBudget, int OverInTotal, int WithALineOver, int LinesOver, decimal OverOnLines, int LinesUsedUpOrNear, int WithoutBudget);
+    string Domain, int WithBudget, int OverInTotal, int WithALineOver, int LinesOver, decimal OverOnLines, int LinesUsedUpOrNear, int HeadingOver,
+    int LinesHeadingOver, int WithoutBudget);
 
-/// <param name="Lines">Only the lines that are over, used up or near, worst first.</param>
+/// <param name="WhenDone">Where a running project's whole cost is heading.</param>
+/// <param name="Lines">Only the lines that are over, used up, near or heading over, worst first.</param>
 /// <param name="OtherLines">How many more lines the budget has, all within their amount.</param>
 /// <param name="Uncovered">Cost so far no line holds: in the whole, on no line.</param>
 /// <param name="Unconverted">Costs with no exchange rate on their day, in their own currency: in no figure here.</param>
@@ -183,7 +210,9 @@ public sealed record BudgetOverviewRow(
     ProtonNamed Project,
     string Domain,
     ProjectStatus ProjectStatus,
+    int ProgressPct,
     BudgetWhole Overall,
+    BudgetHeading? WhenDone,
     IReadOnlyList<BudgetLineRow> Lines,
     int OtherLines,
     decimal Uncovered,
@@ -215,9 +244,10 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
     public override string Description =>
         "Every project's cost budget against its cost so far, in one call, in USD net of TVA, most pressing first: the whole " +
         "budget and each line that is over, used up or near its amount (past 85%), with the budget, the cost, what is left and " +
-        "the percentage used; how many projects and lines are over or near in all; and the projects with no budget. These are " +
+        "the percentage used; where each running project and line is heading when done, from its progress; how many are over, near " +
+        "or heading over in all; and the projects with no budget. These are " +
         "the cost budgets someone set, not departments' shares of the price, and not profit. Use it for \"which projects are over " +
-        "budget\", \"which are close to their budget\", \"how are our budgets\"; get_project_budget has one project line by line.";
+        "budget\", \"which will go over\", \"how are our budgets\"; get_project_budget has one project line by line.";
 
     public override bool Heavy => true;
 
@@ -231,6 +261,7 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
             .Select(RowOf)
             .OrderByDescending(p => p.Overall.Standing == BudgetStanding.Over)
             .ThenByDescending(p => OverOn(p.Lines))
+            .ThenByDescending(p => p.WhenDone?.Standing == BudgetStanding.Over)
             .ThenByDescending(p => p.Lines.Count > 0)
             .ThenByDescending(p => p.Lines.Count > 0 ? p.Lines.Max(l => l.UsedPct) : p.Overall.UsedPct)
             .ThenBy(p => p.Project.Id)
@@ -248,6 +279,7 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
             ProtonAttention.Next(offset, shown.Count, ranked.Count),
             running.Take(MaxNoBudget).Select(p => new ProtonNamed(p.ProjectId, p.Title)).ToList(),
             $"All time, in USD net of TVA. overall is all the project's cost so far against its whole budget; lines are parts of it. {ProtonBudgets.StandingRule}. " +
+            $"{ProtonBudgets.HeadingRule}: say it is a projection. " +
             $"Say whether it is a line or the whole that is over. {ProtonBudgets.NotProfit} A project with no budget is neither within nor over one. " +
             (part is null ? "Every project with a budget is listed." : $"{part} The totals cover them all.") +
             (running.Count > MaxNoBudget ? $" {running.Count - MaxNoBudget} more running projects have no budget." : string.Empty));
@@ -261,7 +293,7 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
                 false,
                 null,
                 $"{(input.Domain is null ? "every business you see" : ProtonInsights.DomainName(input.Domain.Code()!))}: projects with a cost budget, all time",
-                [ProtonBudgets.CostRule, $"{ProtonBudgets.StandingRule}."],
+                [ProtonBudgets.CostRule, $"{ProtonBudgets.StandingRule}.", $"{ProtonBudgets.HeadingRule}."],
                 without.Count > 0 ? [$"{without.Count} projects with no cost budget: nothing to measure them against."] : []),
             Datasets = Datasets(ranked),
         };
@@ -270,14 +302,16 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
     private static BudgetOverviewRow RowOf(ProjectWithBudgetResponse p)
     {
         var b = p.Budget!;
+        var whole = BudgetWhole.Of(b)!;
         var lines = b.Lines
-            .Select(BudgetLineRow.Of)
-            .Where(l => l.Standing != BudgetStanding.Within)
+            .Select(l => BudgetLineRow.Of(l) with { WhenDone = BudgetHeading.Of(l.Amount, l.Cost, p) })
+            .Where(l => l.Standing != BudgetStanding.Within || l.WhenDone?.Standing == BudgetStanding.Over)
             .OrderBy(l => l.Standing)
             .ThenByDescending(l => l.Standing == BudgetStanding.Over ? -l.Left : l.UsedPct ?? 0)
             .ToList();
         return new BudgetOverviewRow(
-            new ProtonNamed(p.ProjectId, p.Title), p.Domain, p.Status, BudgetWhole.Of(b)!, lines, b.Lines.Count - lines.Count, b.Uncovered,
+            new ProtonNamed(p.ProjectId, p.Title), p.Domain, p.Status, p.ProgressPct, whole,
+            BudgetHeading.Of(whole.Budget, whole.Cost, p), lines, b.Lines.Count - lines.Count, b.Uncovered,
             b.Unconverted.Count > 0 ? ProtonInsights.Amounts(b.Unconverted) : null);
     }
 
@@ -291,7 +325,9 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
             projects.Count(p => p.Lines.Any(l => l.Standing == BudgetStanding.Over)),
             lines.Count(l => l.Standing == BudgetStanding.Over),
             OverOn(lines),
-            lines.Count(l => l.Standing != BudgetStanding.Over),
+            lines.Count(l => l.Standing is BudgetStanding.UsedUp or BudgetStanding.Near),
+            projects.Count(p => p.Overall.Standing != BudgetStanding.Over && p.WhenDone?.Standing == BudgetStanding.Over),
+            lines.Count(l => l.Standing != BudgetStanding.Over && l.WhenDone?.Standing == BudgetStanding.Over),
             withoutBudget);
     }
 
@@ -307,7 +343,7 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
             ProtonDatasets.Figure("left", "Left", ProtonUnit.Usd), ProtonDatasets.Figure("used", "Used", ProtonUnit.Percent),
         ];
         ProtonRef Link(BudgetOverviewRow p) => new(ProtonRefType.Project, p.Project.Id, p.Project.Name, p.Domain);
-        var lines = ranked.SelectMany(p => p.Lines.Select(l => (Project: p, Line: l))).ToList();
+        var lines = ranked.SelectMany(p => p.Lines.Where(l => l.Standing != BudgetStanding.Within).Select(l => (Project: p, Line: l))).ToList();
         return ProtonDatasets.WithRows(
             new ProtonDataset(
                 "Budget lines over, used up or near",
@@ -320,12 +356,12 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
                 Notes: ["Net of TVA. Lines of a cost budget, not the project's whole budget and not profit."]),
             new ProtonDataset(
                 "Whole cost budgets",
-                [ProtonDatasets.Label("project", "Project"), .. Figures()],
+                [ProtonDatasets.Label("project", "Project"), .. Figures(), ProtonDatasets.Figure("when_done", "Cost when done", ProtonUnit.Usd)],
                 ranked.Take(ProtonDatasets.MaxRows).Select(p => ProtonDatasets.Row(
                     Link(p), ProtonCell.Of(p.Project.Name), ProtonCell.Of(p.Overall.Budget), ProtonCell.Of(p.Overall.Cost), ProtonCell.Of(p.Overall.Left),
-                    ProtonCell.Of(p.Overall.UsedPct))).ToList(),
+                    ProtonCell.Of(p.Overall.UsedPct), ProtonCell.Of(p.WhenDone?.Cost))).ToList(),
                 "All time",
                 ranked.Count,
-                Notes: ["Net of TVA. All of each project's cost so far against its whole budget."]));
+                Notes: ["Net of TVA. All of each project's cost so far against its whole budget. Cost when done: so far ÷ progress, for a running project."]));
     }
 }

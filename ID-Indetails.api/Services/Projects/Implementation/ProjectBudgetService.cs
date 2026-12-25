@@ -73,7 +73,7 @@ public sealed class ProjectBudgetService(
         var described = await DescribeAsync(
             all.Where(p => current.ContainsKey(p.Id)).Select(p => (p, (IReadOnlyList<ProjectBudgetRow>)[current[p.Id]])).ToList(), cancellationToken);
         return all
-            .Select(p => new ProjectWithBudgetResponse(p.Id, p.Title, p.DomainCode, p.Status, described.GetValueOrDefault(p.Id)))
+            .Select(p => new ProjectWithBudgetResponse(p.Id, p.Title, p.DomainCode, p.Status, p.ProgressPct, described.GetValueOrDefault(p.Id)))
             .ToList();
     }
 

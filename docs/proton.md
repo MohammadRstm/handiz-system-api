@@ -110,7 +110,8 @@ POST /api/proton/messages
 | `analyze_team_workload` | `GET /api/reports/workload/{domain}` | `report:view` and the business (`domain`, chosen for someone who sees one): who is overloaded and who has room, each person's level with the signs that fired (their facts and rules), what shows room, caveats (away, too few hours) and `room_rank` (1 = most room); Design employees' hours over the 4 weeks to yesterday (logged, hours to log, overtime, pace), their open projects of the last 2 weeks (at most 5) and target dates, requirements overdue and due, meetings in the next 7 days and time off ahead; site staff's sites. `department_id` or `person_id` narrow it. Hours only, never pay; admins aren't read ([design.md](design.md#workload)). Dataset: a table by person (department, level, overtime and pace or active sites, things due, room rank). Heavy; deferred |
 | `analyze_employee_utilization` | `GET /api/reports/utilization` | `report:view`, Design only: each Design employee's month (`month`, any of its days, this month by default; a future month is refused): logged, expected, excused and available hours, overtime as employees see it, utilization (logged ÷ (expected − excused)) and their top 5 projects with their share; each department and the whole studio. Hours only: no pay, rate, cost, shortfall, made-up hours or paid overtime (the owner allowed per-person hours to `report:view` holders, 11 Nov 2026). Datasets: a table by person (name, department, logged and expected hours, utilization) and one by department. Heavy; deferred |
 | `get_project_budget` | `GET /api/projects/{id}/budget` | `financial:view`, either business, internal projects too: the current version's lines (a Design project's departments and expenses; a site's expense categories and ground labour), each with its amount, cost so far, what is left, `used_pct` and `standing` (`over`: cost above the amount, the only rule that calls a line over budget; `used_up`: exactly at it; `near`: past 85% of it; `within`), and the same for the whole budget (`overall`); `uncovered` (cost no line holds); costs with no exchange rate, apart; and every version (number, date, reason, total), newest first. A version never says who set it (no one beside an amount; the catalogue test keeps it so). Not a department's share of the price (`get_project_departments`). Dataset: the lines (table). Deferred |
-| `get_budget_overview` | `GET /api/projects/{id}/budget`'s policy; `IProjectBudgetService.OverviewAsync` | `financial:view`, over the businesses the user sees (or one, `domain`; one they don't see is not found): every project's cost budget against its cost so far, from one load and the same rules as `get_project_budget`, most pressing first (`limit` 12 by default, at most 25, and `offset`): the whole budget, and only the lines over, used up or near; totals per business (projects over as a whole, with a line over, lines near, without a budget) and the running projects with no budget. No endpoint of its own: no page shows it. Datasets: the lines over, used up or near, and the whole budgets. Heavy; deferred |
+| `get_budget_overview` | `GET /api/projects/{id}/budget`'s policy; `IProjectBudgetService.OverviewAsync` | `financial:view`, over the businesses the user sees (or one, `domain`; one they don't see is not found): every project's cost budget against its cost so far, from one load and the same rules as `get_project_budget`, most pressing first (`limit` 12 by default, at most 25, and `offset`): the whole budget, and only the lines over, used up, near or heading over; for a running project from 5% progress on, `when_done`: where the whole and each listed line is heading (cost so far ÷ progress, a straight line); totals per business (projects over as a whole, with a line over, lines near, heading over, without a budget) and the running projects with no budget. No endpoint of its own: no page shows it. Datasets: the lines over, used up or near, and the whole budgets with their cost when done. Heavy; deferred |
+| `analyze_hours`, `find_unusual_hours`, `forecast_team_capacity`, `analyze_money`, `compare_projects`, `simulate_business_scenario` | see [Flexible analysis](#flexible-analysis-25-december-2026) | |
 | `list_domain_expenses` | `GET /api/finance/{domain}/costs`'s policy; `IDomainFinanceService.ExpenseEntriesAsync` | `financial:view`: the expense entries behind a business's spending, across its projects, biggest first, by period, category, project or words (`limit` 20 by default, at most 50, and `offset`): project, item, category, day, amount, USD and note, with the total, each project's part of it and what had no exchange rate. No supplier and no one who added them. Why money was spent is recorded only in an item or a note, and the result says so. Dataset: up to 100 entries. Deferred |
 | `get_site_summary` | `GET /api/projects/site-summary` | Execution only: how many site expenses and labour weeks, their cost for those who see money |
 | `list_site_expenses` | `GET /api/projects/{id}/site-expenses` | Execution only: the expenses with their ids (for `propose_site_expense_step`), currency, category, account label and who added them, by period, category or words; totals of what matches |
@@ -354,6 +355,36 @@ existing services; the model only reads and explains them. Design and decisions:
   answer as "Based on …".
 - Figures as `{current, previous, diff, pct}`. `pct` is null when there was nothing before, never ∞ or 100%.
 - Shares of the total and of the change; the biggest increases and decreases.
+
+### Flexible analysis (25 December 2026)
+
+Questions no fixed report answers used to take one call per project, person or month, or a sum the model did itself.
+Six reads cut the same records the way the question asks, in one call. All are deferred, write nothing and have no page
+of their own.
+
+| Tool | What it cuts | Permission (from the endpoint) | Heavy |
+|---|---|---|---|
+| `analyze_hours` | Design's hours by project, person, client or department (`group_by`), split again by another (`split_by`), followed by week, month, quarter or year (`interval`), up to 3 years or `all_time`; `IWorkAnalysisService.FactsAsync`, the entries of the work report | `report:view` (`GET /api/reports/work`) | |
+| `find_unusual_hours` | What stated rules call unusual in up to 92 days of hours (`HourAnomalyRules`), each with its fact and rule | `report:view` | yes |
+| `forecast_team_capacity` | The hours each Design employee has to log in the next 1 to 6 months, less holidays and approved time off, beside their average month | `report:view` (`GET /api/reports/workload/{domain}`); time off still waiting only for `time_off:decide` | yes |
+| `analyze_money` | Received, cost and cash profit by client, project, status or type, followed by month, quarter or year, up to 5 years; `ProjectPeriodsAsync`, the Financials' own | `financial:view` (`GET /api/finance/{domain}/summary`) | yes |
+| `compare_projects` | Projects over their whole life: chosen ones, all, or the ones most like one (`like_project_id`), with totals and medians by status, client or type | `project:view`; the money only with `financial:view`, the hours only with `report:view` | yes |
+| `simulate_business_scenario` | Prices, labour or other costs up or down by a percentage, or without some clients or projects, over all the projects together; nothing is saved | `financial:view` (`GET /api/finance/{domain}/projects`) | yes |
+
+- **Like for like** (`Business/Projects/ProjectComparison.cs`): a running project's cost and hours are only part of what
+  it will take, so it is compared on `when_done`: so far ÷ progress, the straight line the app already projects cost by,
+  from 5% progress on and `rough` before half-way. A finished one is as recorded.
+- **Similar projects**: the same type where others have it; otherwise a size or price from half to twice. A like
+  duration only ranks them. What nobody recorded (`not_recorded`) is said, never guessed from a title.
+- **What-ifs** (`Business/Finance/Intelligence/BusinessScenarioRules.cs`): on the work so far, and when done, from now on
+  (only the cost still to come changes) and from the start. Internal projects and company costs aren't in it, and it
+  says so.
+- **Unusual hours** (`Business/WorkEntries/HourAnomalyRules.cs`): 10 hours or more on a day and past the person's own
+  schedule; hours on a day off, a holiday or time off; 3 or more working days in a row with nothing logged and no time
+  off; a whole week far from its average (the rule for unusual weekly hours below). A fact and a rule, never a reason or
+  a judgement of anyone.
+- **Not in them**: labour cost per hour or per person, and any name beside an amount. Which project someone works on
+  next isn't recorded, so the hours ahead never say who is free for what.
 
 **Comparisons** (`ProtonPeriods.Compare`):
 - **Running period** (this week, month, quarter, year): compared with the same number of days at the start of the

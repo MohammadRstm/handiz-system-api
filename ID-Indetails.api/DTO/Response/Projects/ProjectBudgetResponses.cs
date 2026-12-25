@@ -23,7 +23,8 @@ public sealed record ProjectBudgetResponse(
 
 /// <summary>A project with its cost budget, among many: the same figures as its own budget page.</summary>
 /// <param name="Budget">Its latest version against the cost so far (its history holds only that one); null while it has none.</param>
-public sealed record ProjectWithBudgetResponse(long ProjectId, string Title, string Domain, ProjectStatus Status, ProjectBudgetResponse? Budget);
+public sealed record ProjectWithBudgetResponse(
+    long ProjectId, string Title, string Domain, ProjectStatus Status, int ProgressPct, ProjectBudgetResponse? Budget);
 
 /// <param name="Total">Its lines added up.</param>
 public sealed record ProjectBudgetVersionResponse(

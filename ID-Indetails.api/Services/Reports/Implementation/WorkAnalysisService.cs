@@ -169,12 +169,17 @@ public sealed class WorkAnalysisService(
                 pending is null ? null : p.Ahead.Sum(a => a.PendingDays), UsualOf(p.User)))
             .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var usualOfAll = listed.Sum(p => p.UsualMinutes ?? 0);
+        var usual = listed.ToDictionary(p => p.UserId, p => p.UsualMinutes);
         CapacityMonthResponse MonthOf(DateOnly month)
         {
-            var all = rows.Where(r => r.Month == month).Select(r => r.Ahead).ToList();
+            var here = rows.Where(r => r.Month == month).ToList();
+            var all = here.Select(r => r.Ahead).ToList();
+            // usual hours are held against the same people's: not of someone who has left by then or has only just joined
+            var working = here.Where(r => r.Ahead.ToLog > 0).ToList();
+            var known = working.Where(r => usual[r.User.Id] is not null).ToList();
             return new CapacityMonthResponse(
-                month, all.Sum(a => a.ToLog), all.Sum(a => a.Holidays), all.Sum(a => a.TimeOff), pending is null ? null : all.Sum(a => a.Pending), usualOfAll);
+                month, all.Sum(a => a.ToLog), all.Sum(a => a.Expected), all.Sum(a => a.Holidays), all.Sum(a => a.TimeOff), pending is null ? null : all.Sum(a => a.Pending),
+                known.Sum(r => usual[r.User.Id]!.Value), known.Sum(r => r.Ahead.ToLog), working.Count - known.Count);
         }
 
         return new TeamCapacityResponse(
@@ -182,7 +187,7 @@ public sealed class WorkAnalysisService(
             listed
                 .GroupBy(p => (p.TeamId, p.Department))
                 .Select(g => new CapacityDepartmentResponse(
-                    g.Key.TeamId, g.Key.Department ?? "No department", g.Count(), g.Sum(p => p.HoursToLog), g.Sum(p => p.UsualMinutes ?? 0)))
+                    g.Key.TeamId, g.Key.Department ?? "No department", g.Count(), g.Sum(p => p.HoursToLog), g.Sum(p => p.UsualMinutes ?? 0), g.Count(p => p.UsualMinutes is null)))
                 .OrderByDescending(d => d.HoursToLog)
                 .ToList(),
             listed,
@@ -190,7 +195,7 @@ public sealed class WorkAnalysisService(
             thisMonth.AddDays(-1),
             new InsightBasisResponse(
                 "Each Design employee's working days in the months to come, by their own schedule: the required hours of each (the paid break " +
-                "aside), less company holidays and approved time off.",
+                "apart), less company holidays and approved time off.",
                 [
                     $"Usual hours are what someone logged in an average month of the last {UsualMonths} full ones.",
                     "A department is the person's department today.",
@@ -202,14 +207,14 @@ public sealed class WorkAnalysisService(
                 ]));
     }
 
-    private sealed record MonthAhead(int WorkingDays, int ToLog, int Holidays, int TimeOffDays, int TimeOff, int PendingDays, int Pending);
+    private sealed record MonthAhead(int WorkingDays, int ToLog, int Expected, int Holidays, int TimeOffDays, int TimeOff, int PendingDays, int Pending);
 
     private static MonthAhead AheadOf(SalaryCalculator.Input input, IReadOnlyList<(DateOnly First, DateOnly Last)>? pending)
     {
         var days = HoursLedger.WorkingDaysIn(input.Month, input.Month.AddMonths(1), input.JoinedOn, input.LeftOn, input.Calendar, input.Gaps);
         if (input.Excuses.Any(e => e.Kind == ExcuseKind.WholeMonth))
         {
-            return new MonthAhead(0, 0, 0, days.Count, days.Sum(d => d.Hours.Required), 0, 0);
+            return new MonthAhead(0, 0, 0, 0, days.Count, days.Sum(d => d.Hours.Required), 0, 0);
         }
 
         var off = input.Excuses.SelectMany(e => e.Days).ToHashSet();
@@ -221,6 +226,7 @@ public sealed class WorkAnalysisService(
         return new MonthAhead(
             left.Count,
             Math.Max(0, left.Sum(d => d.Hours.Required) - excused),
+            Math.Max(0, left.Sum(d => d.Hours.Expected) - excused),
             holidays.Sum(d => d.Hours.Required),
             away.Count,
             away.Sum(d => d.Hours.Required) + excused,
@@ -242,8 +248,8 @@ public sealed class WorkAnalysisService(
         for (var day = first; day < end; day = day.AddDays(1))
         {
             yield return new HourAnomalyRules.Day(
-                day, logged.GetValueOrDefault(day), input.Calendar.ExpectedHoursOn(day)?.Span ?? 0, whole || off.Contains(day) || input.Calendar.Holidays.Contains(day),
-                employed.Contains(day));
+                day, logged.GetValueOrDefault(day), input.Calendar.ExpectedHoursOn(day)?.Span ?? 0, off.Contains(day) || input.Calendar.Holidays.Contains(day),
+                employed.Contains(day) && !whole);
         }
     }
 

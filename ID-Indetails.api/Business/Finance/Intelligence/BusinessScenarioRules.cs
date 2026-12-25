@@ -16,20 +16,22 @@ public static class BusinessScenarioRules
 {
     /// <param name="Labour">Employee and ground labour.</param>
     /// <param name="Expenses">Everything else it cost.</param>
-    public sealed record ProjectFacts(long ProjectId, string Title, bool Done, int ProgressPct, decimal Price, decimal Labour, decimal Expenses);
+    /// <param name="PocketNet">Execution: what pocket money paid to it less what was moved from it. Part of its profit; no change here moves it.</param>
+    public sealed record ProjectFacts(
+        long ProjectId, string Title, bool Done, int ProgressPct, decimal Price, decimal Labour, decimal Expenses, decimal PocketNet = 0);
 
     public sealed record Changes(decimal Price, decimal Labour, decimal Expenses);
 
-    public sealed record Money(decimal Price, decimal Cost)
+    public sealed record Money(decimal Price, decimal Cost, decimal PocketNet = 0)
     {
-        public decimal Profit => Price - Cost;
+        public decimal Profit => Price - Cost + PocketNet;
 
         public decimal? Margin => Price > 0 ? Profit / Price : null;
 
         public static Money Sum(IEnumerable<Money> all)
         {
             var list = all.ToList();
-            return new Money(list.Sum(m => m.Price), list.Sum(m => m.Cost));
+            return new Money(list.Sum(m => m.Price), list.Sum(m => m.Cost), list.Sum(m => m.PocketNet));
         }
     }
 
@@ -42,8 +44,8 @@ public static class BusinessScenarioRules
     public static ProjectResult Of(ProjectFacts p, Changes c)
     {
         var price = p.Price * (1 + c.Price);
-        var soFar = new Money(p.Price, p.Labour + p.Expenses);
-        var soFarChanged = new Money(price, p.Labour * (1 + c.Labour) + p.Expenses * (1 + c.Expenses));
+        var soFar = new Money(p.Price, p.Labour + p.Expenses, p.PocketNet);
+        var soFarChanged = new Money(price, p.Labour * (1 + c.Labour) + p.Expenses * (1 + c.Expenses), p.PocketNet);
         if (ProjectComparison.AtCompletion(p.Labour, p.ProgressPct, p.Done) is not { } labour
             || ProjectComparison.AtCompletion(p.Expenses, p.ProgressPct, p.Done) is not { } expenses)
         {
@@ -54,8 +56,8 @@ public static class BusinessScenarioRules
             p,
             soFar,
             soFarChanged,
-            new Money(p.Price, labour + expenses),
-            new Money(price, p.Labour + (labour - p.Labour) * (1 + c.Labour) + p.Expenses + (expenses - p.Expenses) * (1 + c.Expenses)),
-            new Money(price, labour * (1 + c.Labour) + expenses * (1 + c.Expenses)));
+            new Money(p.Price, labour + expenses, p.PocketNet),
+            new Money(price, p.Labour + (labour - p.Labour) * (1 + c.Labour) + p.Expenses + (expenses - p.Expenses) * (1 + c.Expenses), p.PocketNet),
+            new Money(price, labour * (1 + c.Labour) + expenses * (1 + c.Expenses), p.PocketNet));
     }
 }

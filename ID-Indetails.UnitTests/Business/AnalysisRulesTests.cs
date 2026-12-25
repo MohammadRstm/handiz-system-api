@@ -152,6 +152,18 @@ public class AnalysisRulesTests
         result.AtCompletionFromStart.ShouldBeNull();
     }
 
+    [Fact]
+    public void Pocket_money_is_in_a_sites_profit_and_no_change_moves_it()
+    {
+        // 1,000 agreed, 600 spent at 80%, 50 moved to the pocket: heading for 750 and a profit of 200
+        var result = BusinessScenarioRules.Of(new(1, "Site", false, 80, 1_000, 0, 600, -50), new(0, 0, 0.10m));
+
+        result.SoFar.Profit.ShouldBe(350);
+        result.AtCompletion!.Profit.ShouldBe(200);
+        result.AtCompletionFromStart!.Profit.ShouldBe(125);
+        BusinessScenarioRules.Money.Sum([result.SoFar, result.SoFar]).Profit.ShouldBe(700);
+    }
+
     // --- unusual hours ---
 
     private static HourAnomalyRules.Day Day(int day, int hours, int expected = 8, bool off = false) => new(D(12, day), hours * 60, expected * 60, off);
@@ -174,8 +186,8 @@ public class AnalysisRulesTests
             .ShouldBe([(D(12, 4), D(12, 8), 3)]);
         HourAnomalyRules.Silent([Day(1, 0), Day(2, 0), Day(3, 8), Day(4, 0), Day(5, 0)]).ShouldBeEmpty();
         HourAnomalyRules.Silent([Day(1, 0, off: true), Day(2, 0, off: true), Day(3, 0, off: true)]).ShouldBeEmpty();
-        // before they joined nothing is missing, and work logged then is no work on a day off
-        HourAnomalyRules.Day[] before = [.. Enumerable.Range(1, 4).Select(d => Day(d, 0) with { Employed = false }), Day(5, 7) with { Employed = false }];
+        // before they joined, or in a month excused whole, nothing is missing, and work logged then is no work on a day off
+        HourAnomalyRules.Day[] before = [.. Enumerable.Range(1, 4).Select(d => Day(d, 0) with { Due = false }), Day(5, 7) with { Due = false }];
         HourAnomalyRules.Silent(before).ShouldBeEmpty();
         HourAnomalyRules.DaysOffWorked(before).ShouldBeEmpty();
     }

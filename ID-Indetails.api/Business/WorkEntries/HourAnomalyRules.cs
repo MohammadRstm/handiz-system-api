@@ -35,8 +35,8 @@ public static class HourAnomalyRules
 
     /// <param name="Expected">The minutes their schedule has for the day; 0 on a day they don't work.</param>
     /// <param name="Off">A company holiday, time off or an excused day.</param>
-    /// <param name="Employed">False outside their recorded employment: hours can be logged on it, but nothing is missing from it.</param>
-    public sealed record Day(DateOnly Date, int Logged, int Expected, bool Off, bool Employed = true);
+    /// <param name="Due">False when nothing was due of them, outside their recorded employment or in a month excused whole: hours logged on it are no work on a day off.</param>
+    public sealed record Day(DateOnly Date, int Logged, int Expected, bool Off, bool Due = true);
 
     public static IReadOnlyList<Day> LongDays(IEnumerable<Day> days)
         => days.Where(d => d.Logged >= LongDayMinutes && d.Logged > d.Expected).ToList();
@@ -44,7 +44,7 @@ public static class HourAnomalyRules
     public static IReadOnlyList<Day> DaysOffWorked(IEnumerable<Day> days)
         => days.Where(d => d.Logged > 0 && (d.Off || d.Expected == 0)).ToList();
 
-    /// <summary>Runs of working days with nothing logged. Days off, and days outside their employment, neither count nor break a run.</summary>
+    /// <summary>Runs of working days with nothing logged. Days off, and days nothing was due on, neither count nor break a run.</summary>
     /// <param name="days">Oldest first, up to yesterday: today isn't over.</param>
     public static IReadOnlyList<(DateOnly From, DateOnly To, int Days)> Silent(IEnumerable<Day> days)
     {
@@ -70,7 +70,7 @@ public static class HourAnomalyRules
             {
                 Close();
             }
-            else if (day.Expected > 0 && !day.Off && day.Employed)
+            else if (day.Expected > 0 && !day.Off && day.Due)
             {
                 from ??= day.Date;
                 to = day.Date;

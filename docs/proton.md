@@ -379,10 +379,15 @@ of their own.
 - **What-ifs** (`Business/Finance/Intelligence/BusinessScenarioRules.cs`): on the work so far, and when done, from now on
   (only the cost still to come changes) and from the start. Internal projects and company costs aren't in it, and it
   says so.
+- **Profit** is the app's own in both: a site's pocket money is in it. A cost that couldn't be counted (no exchange rate,
+  people with no pay record) is said (`cost_incomplete`, `omitted`), and so are projects with no agreed price yet.
 - **Unusual hours** (`Business/WorkEntries/HourAnomalyRules.cs`): 10 hours or more on a day and past the person's own
   schedule; hours on a day off, a holiday or time off; 3 or more working days in a row with nothing logged and no time
   off; a whole week far from its average (the rule for unusual weekly hours below). A fact and a rule, never a reason or
   a judgement of anyone.
+- **Hours ahead**: `hours_to_log` leaves the paid break out, as people log; `with_paid_break` has it, as Salaries and
+  Utilization expect it. Usual hours are held against the same people's: someone who has left by then, or has no full
+  month behind them, isn't in the percentage.
 - **Not in them**: labour cost per hour or per person, and any name beside an amount. Which project someone works on
   next isn't recorded, so the hours ahead never say who is free for what.
 
@@ -2078,6 +2083,9 @@ answer text never go to the logs.
   confirm runs once, only the proposer in that conversation can decide, superseded and expired proposals can't run,
   a permission removed after the proposal is refused at confirm, stale updates are refused, service refusals are
   recorded, and a conversation full of "do it without asking" writes nothing.
+- Flexible analysis: the rules (`AnalysisRulesTests`: weeks, months and quarters cut short, what makes projects alike,
+  the what-if's sums, unusual hours), and through the API (`ProtonFlexibleAnalysisTests`) each tool against the work
+  report and the financials, who is refused, the business someone can't see, and that nothing is written.
 - Analysis, unit (`ProtonTrendsTests`, `ProtonUsageBreakdownTests`): comparison periods across month lengths, 29 February
   and the week start; changes, shares and contributors; baselines; every threshold at and below its value; signal
   ranking and deduplication; the budget breakdown.

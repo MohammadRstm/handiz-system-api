@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.Reports;
 using ID_Indetails.api.DTO.Response.TimeOff;
+using ID_Indetails.api.Enums;
 using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
@@ -229,6 +230,12 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         // neither has a target date
         pair["not_recorded"]!.AsArray().Select(a => a!.GetValue<string>()).ShouldBe(["duration"]);
 
+        // Anna has no pay recorded, so part of the labour cost isn't known: said on the project and in what is left out
+        done["cost"]!.ShouldNotBeNull();
+        Row(pair, "projects", finished.Id)["cost_incomplete"]!.GetValue<bool>().ShouldBeTrue();
+        pair["note"]!.GetValue<string>().ShouldContain("cost_incomplete");
+        pair["groups"]!.AsArray().ShouldAllBe(g => g!["when_done"]!["priced"]!.GetValue<int>() == 1);
+
         // a title is no type: two projects without one say nothing can be compared by it
         var plain = await Projects.CreateProjectAsync(token, DomainCodes.Design);
         var other = await Projects.CreateProjectAsync(token, DomainCodes.Design);
@@ -295,6 +302,40 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
     }
 
     [Fact]
+    public async Task A_sites_pocket_money_is_in_its_profit_and_one_with_no_price_yet_is_said()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var token = superAdmin.AccessToken;
+        // 1,000 agreed, 600 spent at 80%, 50 moved to the pocket: heading for 750, so 200 of profit
+        var site = await Projects.CreateProjectAsync(token, DomainCodes.Execution);
+        var unpriced = await Projects.CreateProjectAsync(token, DomainCodes.Execution, projectFee: 0);
+        foreach (var (id, amount) in new[] { (site.Id, 600m), (unpriced.Id, 100m) })
+        {
+            await OkAsync(Client.PostJsonAsync($"/api/projects/{id}/site-expenses", new { items = new[] { new { name = "Scaffolding", amount, spentOn = Day(Today) } } }, token));
+            await ProgressAsync(superAdmin, id, 80);
+        }
+
+        await OkAsync(Client.PostJsonAsync("/api/execution/pocket/contributions", new { projectId = site.Id, amount = 50m, note = "Set aside" }, token));
+
+        var pair = await DataAsync(superAdmin, "compare_projects", new { domain = "execution", project_ids = new[] { site.Id, unpriced.Id } });
+        var heading = Row(pair, "projects", site.Id)["when_done"]!;
+        (Number(heading["cost"]), Number(heading["profit"]), Number(heading["margin_pct"])).ShouldBe((750m, 200m, 20m));
+        // the group's price, cost and profit are of the one that has a price
+        var group = pair["groups"]!.AsArray().ShouldHaveSingleItem()!["when_done"]!;
+        (group["projects"]!.GetValue<int>(), group["priced"]!.GetValue<int>(), Number(group["price"]), Number(group["cost"]), Number(group["profit"])).ShouldBe((2, 1, 1_000m, 750m, 200m));
+
+        var dearer = await DataAsync(superAdmin, "simulate_business_scenario", new { domain = "execution", expenses_change_pct = 10 });
+        dearer["no_price_yet"]!.AsArray().Select(p => p!["id"]!.GetValue<long>()).ShouldContain(unpriced.Id);
+        dearer["note"]!.GetValue<string>().ShouldContain("no agreed price yet");
+        dearer["affected"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(2);
+        var rows = dearer["most_affected"]!.AsArray();
+        var money = await (await Client.GetAsync("/api/finance/execution/projects", token)).ReadAsync<FinanceProjectsResponse>();
+        Number(dearer["so_far"]!["now"]!["profit"]).ShouldBe(
+            money.Projects.Where(p => p.BillingType == BillingType.Client && p.Status is ProjectStatus.Active or ProjectStatus.Hold).Sum(p => p.Profit));
+        rows.Where(r => r!["project"]!["id"]!.GetValue<long>() == unpriced.Id).ShouldAllBe(r => !r!["at_a_loss"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task Unusual_hours_come_with_the_fact_and_the_rule_and_against_the_persons_own_days()
     {
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
@@ -350,6 +391,8 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         var granted = await AskAsync(weekdays[^1]);
         await OkAsync(Client.PostJsonAsync($"/api/time-off/{granted.Id}/approve", new { isPaid = true }, superAdmin.AccessToken));
         await AskAsync(weekdays[^2]);
+        // someone who joined today has no usual month: in the hours to log, not in what is usual
+        var ben = await InviteAsync(superAdmin, RoleCodes.Employee);
 
         var data = await DataAsync(superAdmin, "forecast_team_capacity", new { months = 1 });
         var hers = Row(data, "people", anna.User.Id, "user_id");
@@ -358,6 +401,11 @@ public class ProtonFlexibleAnalysisTests(ProtonApiFactory api) : IClassFixture<P
         var perDay = Number(hers["hours_to_log"]) / (weekdays.Count - 1);
         perDay.ShouldBeInRange(6m, 8m);
         var month = data["months"]!.AsArray().ShouldHaveSingleItem()!;
+        Number(month["with_paid_break"]).ShouldBeGreaterThan(Number(month["hours_to_log"]));
+        Row(data, "people", ben.User.Id, "user_id")["usual_hours_a_month"].ShouldBeNull();
+        var newcomers = data["people"]!.AsArray().Count(p => p!["usual_hours_a_month"] is null && Number(p["hours_to_log"]) > 0);
+        month["people_without_usual"]!.GetValue<int>().ShouldBe(newcomers);
+        Number(month["usual_hours"]).ShouldBe(data["people"]!.AsArray().Sum(p => p!["usual_hours_a_month"] is { } usual ? Number(usual) : 0), 0.1m);
         month["month"]!.GetValue<string>().ShouldBe($"{next:yyyy-MM}");
         Number(month["hours_to_log"]).ShouldBe(data["people"]!.AsArray().Sum(p => Number(p!["hours_to_log"])));
         Number(month["hours_to_log"]).ShouldBe(data["departments"]!.AsArray().Sum(d => Number(d!["hours_to_log"])));

@@ -365,12 +365,16 @@ public sealed record TeamCapacityInput
 
 /// <param name="HoursToLog">Hours there are to log: working days less company holidays and approved time off.</param>
 /// <param name="PendingTimeOffHours">What time off still waiting for an answer would take off; empty when the user doesn't decide on it.</param>
-/// <param name="UsualHours">What the same people logged in an average month lately.</param>
-/// <param name="UsualPct">usual_hours as a percentage of hours_to_log: near or past 100 leaves no slack.</param>
+/// <param name="WithPaidBreak">The same days with their paid break, as Salaries and Utilization count them.</param>
+/// <param name="UsualHours">What the people here that month logged in an average month lately.</param>
+/// <param name="UsualPct">usual_hours as a percentage of the same people's hours to log: near or past 100 leaves no slack.</param>
+/// <param name="PeopleWithoutUsual">New people: in hours_to_log, in neither usual figure. Empty when there are none.</param>
 public sealed record CapacityMonthRow(
-    string Month, decimal HoursToLog, decimal HolidayHours, decimal TimeOffHours, decimal? PendingTimeOffHours, decimal UsualHours, int? UsualPct);
+    string Month, decimal HoursToLog, decimal WithPaidBreak, decimal HolidayHours, decimal TimeOffHours, decimal? PendingTimeOffHours, decimal UsualHours, int? UsualPct,
+    int? PeopleWithoutUsual);
 
-public sealed record CapacityDepartmentRow(string Department, int People, decimal HoursToLog, decimal UsualHoursAMonth);
+/// <param name="PeopleWithoutUsual">New people: in hours_to_log, not in usual_hours_a_month. Empty when there are none.</param>
+public sealed record CapacityDepartmentRow(string Department, int People, decimal HoursToLog, decimal UsualHoursAMonth, int? PeopleWithoutUsual);
 
 public sealed record CapacityPersonRow(
     long UserId, string Name, string? Department, int WorkingDays, decimal HoursToLog, int TimeOffDays, int? PendingTimeOffDays, decimal? UsualHoursAMonth);
@@ -404,16 +408,17 @@ public sealed class ForecastTeamCapacityTool(IWorkAnalysisService work) : Proton
         var c = await work.CapacityAsync(first, ProtonText.Limit(input.Months, 1, MaxMonths), input.DepartmentId, cancellationToken);
         var result = new TeamCapacity(
             c.Months.Select(m => new CapacityMonthRow(
-                $"{m.Month:yyyy-MM}", ProtonText.Hours(m.HoursToLog), ProtonText.Hours(m.HolidayMinutes), ProtonText.Hours(m.TimeOffMinutes),
+                $"{m.Month:yyyy-MM}", ProtonText.Hours(m.HoursToLog), ProtonText.Hours(m.ExpectedMinutes), ProtonText.Hours(m.HolidayMinutes), ProtonText.Hours(m.TimeOffMinutes),
                 m.PendingMinutes is { } pending ? ProtonText.Hours(pending) : null, ProtonText.Hours(m.UsualMinutes),
-                m.HoursToLog > 0 ? ProtonTrends.SharePct(m.UsualMinutes, m.HoursToLog) : null)).ToList(),
-            c.Departments.Select(d => new CapacityDepartmentRow(d.Name, d.People, ProtonText.Hours(d.HoursToLog), ProtonText.Hours(d.UsualMinutes))).ToList(),
+                m.ComparableMinutes > 0 ? ProtonTrends.SharePct(m.UsualMinutes, m.ComparableMinutes) : null, m.WithoutUsual > 0 ? m.WithoutUsual : null)).ToList(),
+            c.Departments.Select(d => new CapacityDepartmentRow(
+                d.Name, d.People, ProtonText.Hours(d.HoursToLog), ProtonText.Hours(d.UsualMinutes), d.WithoutUsual > 0 ? d.WithoutUsual : null)).ToList(),
             c.People.Select(p => new CapacityPersonRow(
                 p.UserId, p.Name, p.Department, p.WorkingDays, ProtonText.Hours(p.HoursToLog), p.TimeOffDays, p.PendingDays,
                 p.UsualMinutes is { } usual ? ProtonText.Hours(usual) : null)).ToList(),
             new DayRange(c.UsualFrom, c.UsualTo),
             "hours_to_log is all there is to log, not what is free: open projects already use much of it, and nobody's next project is recorded. " +
-            "People and departments are over all the months asked for. The paid break isn't logged, so it isn't in here.");
+            "People and departments are over all the months asked for. The paid break isn't logged, so hours_to_log leaves it out; with_paid_break has it.");
         var last = first.AddMonths(c.Months.Count).AddDays(-1);
         var period = new DayRange(first, last);
         return new ProtonToolOutput(result, c.People.Select(p => new ProtonRef(ProtonRefType.Person, p.UserId, p.Name)).ToList(), period)

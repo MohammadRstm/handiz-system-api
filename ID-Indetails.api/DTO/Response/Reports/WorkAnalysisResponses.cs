@@ -51,8 +51,12 @@ public sealed record UnusualHoursResponse(
 
 /// <param name="HoursToLog">Minutes: the required hours of the working days, less company holidays and approved time off.</param>
 /// <param name="PendingMinutes">What time off still waiting for an answer would take off that; null when the caller doesn't decide on it.</param>
-/// <param name="UsualMinutes">What the same people logged in an average month of the last three full ones.</param>
-public sealed record CapacityMonthResponse(DateOnly Month, int HoursToLog, int HolidayMinutes, int TimeOffMinutes, int? PendingMinutes, int UsualMinutes);
+/// <param name="ExpectedMinutes">The same days with their paid break, as Salaries and utilization expect them.</param>
+/// <param name="UsualMinutes">What the people here that month logged in an average month of the last three full ones.</param>
+/// <param name="ComparableMinutes">The part of <paramref name="HoursToLog"/> that is of people who have a usual month: what <paramref name="UsualMinutes"/> can be held against.</param>
+/// <param name="WithoutUsual">People here that month with no full month behind them yet.</param>
+public sealed record CapacityMonthResponse(
+    DateOnly Month, int HoursToLog, int ExpectedMinutes, int HolidayMinutes, int TimeOffMinutes, int? PendingMinutes, int UsualMinutes, int ComparableMinutes, int WithoutUsual);
 
 /// <summary>Someone's hours to come over all the months asked for.</summary>
 /// <param name="WorkingDays">Their working days, less holidays and approved time off.</param>
@@ -60,7 +64,8 @@ public sealed record CapacityMonthResponse(DateOnly Month, int HoursToLog, int H
 public sealed record CapacityPersonResponse(
     long UserId, string Name, long? TeamId, string? Department, int WorkingDays, int HoursToLog, int TimeOffDays, int? PendingDays, int? UsualMinutes);
 
-public sealed record CapacityDepartmentResponse(long? TeamId, string Name, int People, int HoursToLog, int UsualMinutes);
+/// <param name="WithoutUsual">Its people with no full month behind them yet: in <paramref name="HoursToLog"/>, not in <paramref name="UsualMinutes"/>.</param>
+public sealed record CapacityDepartmentResponse(long? TeamId, string Name, int People, int HoursToLog, int UsualMinutes, int WithoutUsual);
 
 /// <summary>The hours Design's people have to log in months to come. Hours only: never pay.</summary>
 /// <param name="UsualFrom">The first of the three full months the usual hours are averaged over.</param>

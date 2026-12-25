@@ -9,6 +9,7 @@ using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.Reports;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Analysis;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Reports.Abstraction;
@@ -276,6 +277,7 @@ public sealed record ProjectWhenDone(
 
 /// <param name="Hours">Logged so far.</param>
 /// <param name="Cost">So far: on a running project, only part of what it will cost.</param>
+/// <param name="CostIncomplete">Some of its cost couldn't be counted (no exchange rate, or work nobody priced), so it cost more than this. Empty when all of it is in.</param>
 /// <param name="WhenDone">Empty while it is too early to project.</param>
 /// <param name="Departments">Where its hours went.</param>
 /// <param name="AlikeBy">With like_project_id: what it has in common with that project.</param>
@@ -294,6 +296,7 @@ public sealed record ComparedProject(
     decimal? Price,
     decimal? PricePerM2,
     decimal? Cost,
+    bool? CostIncomplete,
     ProjectWhenDone? WhenDone,
     IReadOnlyList<HoursPart>? Departments,
     IReadOnlyList<ProjectAttribute>? AlikeBy);
@@ -302,9 +305,11 @@ public sealed record ComparedProject(
 /// <param name="TooEarly">Projects left out of <paramref name="WhenDone"/>.</param>
 public sealed record ProjectGroupRow(string Name, int Projects, decimal? Hours, decimal? Price, decimal? Cost, ProjectGroupWhenDone? WhenDone, int TooEarly);
 
+/// <param name="Priced">How many have an agreed price. Price, cost, profit and margin are of these; with none, cost is of them all.</param>
 /// <param name="MarginPct">Of all their prices together.</param>
 public sealed record ProjectGroupWhenDone(
-    int Projects, decimal? Hours, decimal? Price, decimal? Cost, decimal? Profit, decimal? MarginPct, decimal? MedianMarginPct, decimal? PricePerHour, decimal? MedianPricePerHour);
+    int Projects, decimal? Hours, int? Priced, decimal? Price, decimal? Cost, decimal? Profit, decimal? MarginPct, decimal? MedianMarginPct, decimal? PricePerHour,
+    decimal? MedianPricePerHour);
 
 /// <summary>A project against the middle one of those like it, when done.</summary>
 public sealed record PeerDifference(string Measure, decimal Project, decimal PeersMedian, decimal Difference, int? DifferencePct);
@@ -360,6 +365,12 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
         }
 
         var domain = context.DomainOf(input.Domain);
+        if (!context.Access.CanSee(domain))
+        {
+            // the project list of a business they can't see is empty, which would read as "it has no projects"
+            throw new NotFoundException("Domain not found.");
+        }
+
         var known = await analysis.ProjectsAsync(domain, cancellationToken);
         var missing = (ids ?? [.. input.LikeProjectId is { } like ? new[] { like } : []]).Except(known.Select(p => p.Id)).ToList();
         if (missing.Count > 0)
@@ -422,6 +433,7 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
 
         var shown = chosen.Take(ProtonText.Limit(input.Limit, 15, 25)).ToList();
         var everyone = subject is null ? chosen : [subject, .. chosen];
+        omitted.AddRange(ProtonProjects.CostsLeftOut(everyone.Select(r => money?.GetValueOrDefault(r.Id)).OfType<FinanceProjectResponse>()));
         var notRecorded = Enum.GetValues<ProjectAttribute>()
             .Where(a => (a != ProjectAttribute.Price || money is not null)
                 && everyone.All(r => ProjectComparison.NotRecorded(profiles.Single(p => p.ProjectId == r.Id)).Contains(a)))
@@ -467,7 +479,8 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
         var price = client && money is { Revenue: > 0 } ? money.Revenue : (decimal?)null;
         var hoursDone = hours is { } h ? ProjectComparison.AtCompletion(h, p.ProgressPct, done) : null;
         var costDone = money is null ? null : done ? money.Cost.Total : money.Projected?.Cost ?? ProjectComparison.AtCompletion(money.Cost.Total, p.ProgressPct, false);
-        var profit = price is { } agreed && costDone is { } cost ? agreed - cost : (decimal?)null;
+        // the profit is the app's own, pocket money in it
+        var profit = price is { } agreed && costDone is { } cost ? (done ? money!.Profit : money!.Projected?.Profit ?? agreed - cost + ProtonProjects.PocketNet(money)) : (decimal?)null;
         return new ComparedProject(
             p.Id, p.Title, p.Status, p.Client?.DisplayName, p.Type?.Name, p.AreaM2, p.StartDate, p.TargetDate, p.ProgressPct,
             work?.Select(f => f.UserId).Distinct().Count(),
@@ -475,6 +488,7 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
             price,
             price is not null && p.AreaM2 is > 0 ? Round(price.Value / p.AreaM2.Value) : null,
             money?.Cost.Total,
+            money is not null && ProtonProjects.CostIncomplete(money) ? true : null,
             hoursDone is null && costDone is null ? null : new ProjectWhenDone(
                 !done,
                 done ? null : p.ProgressPct < ProjectComparison.FirmProgress,
@@ -523,8 +537,9 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
             done.Count == 0 ? null : new ProjectGroupWhenDone(
                 done.Count,
                 Sum(done.Select(p => p.WhenDone!.Hours)),
+                done.Any(p => p.WhenDone!.Cost is not null) ? priced.Count : null,
                 Sum(priced.Select(p => p.Price)),
-                Sum(done.Select(p => p.WhenDone!.Cost)),
+                Sum((priced.Count > 0 ? priced : done).Select(p => p.WhenDone!.Cost)),
                 Sum(priced.Select(p => p.WhenDone!.Profit)),
                 Pct(Sum(priced.Select(p => p.WhenDone!.Profit)), Sum(priced.Select(p => p.Price))),
                 ProjectComparison.Median(priced.Select(p => p.WhenDone!.MarginPct)) is { } margin ? Math.Round(margin, 1) : null,
@@ -569,6 +584,11 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
         {
             var names = notRecorded.Where(a => a is ProjectAttribute.Type or ProjectAttribute.Area).Select(a => a == ProjectAttribute.Type ? "type" : "area in m²");
             notes.Add($"No {string.Join(" or ", names)} is recorded on these projects, so nothing can be compared by it: say so, and never guess it from a name. It can be set on each project's form.");
+        }
+
+        if (chosen.Any(p => p.CostIncomplete == true) || subject?.CostIncomplete == true)
+        {
+            notes.Add("Where cost_incomplete is true, part of the cost couldn't be counted, so the real cost is higher and the margin lower: say so.");
         }
 
         if (shown < chosen.Count)
@@ -655,10 +675,13 @@ public sealed record BusinessScenarioInput
     public IReadOnlyList<long>? WithoutProjectIds { get; init; }
 }
 
-public sealed record ScenarioMoney(decimal Price, decimal Cost, decimal Profit, decimal? MarginPct)
+/// <param name="PocketMoney">Execution: what pocket money paid to the projects less what was moved from them, part of the profit. Empty when none was.</param>
+public sealed record ScenarioMoney(decimal Price, decimal Cost, decimal Profit, decimal? MarginPct, decimal? PocketMoney)
 {
     public static ScenarioMoney Of(BusinessScenarioRules.Money m)
-        => new(Round(m.Price), Round(m.Cost), Round(m.Profit), m.Margin is { } margin ? Math.Round(margin * 100, 1, MidpointRounding.AwayFromZero) : null);
+        => new(
+            Round(m.Price), Round(m.Cost), Round(m.Profit), m.Margin is { } margin ? Math.Round(margin * 100, 1, MidpointRounding.AwayFromZero) : null,
+            m.PocketNet == 0 ? null : Round(m.PocketNet));
 
     private static decimal Round(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 }
@@ -673,12 +696,15 @@ public sealed record ScenarioWhenDone(
     int Projects, ScenarioMoney Now, ScenarioMoney FromNow, decimal FromNowProfitChange, ScenarioMoney FromStart, decimal FromStartProfitChange, IReadOnlyList<ProtonNamed> TooEarly);
 
 /// <param name="ProfitChange">When done, with the cost changes from now on; so far where it is too early to project.</param>
-/// <param name="AtALoss">It would end below zero.</param>
+/// <param name="AtALoss">It would end below zero. Never said of a project with no agreed price.</param>
 public sealed record ScenarioProjectRow(ProtonNamed Project, decimal Profit, decimal ProfitChanged, decimal ProfitChange, bool AtALoss);
 
 /// <param name="LeftOut">The projects taken out of the changed figures.</param>
+/// <param name="NoPriceYet">Projects with no agreed price: their cost is in every figure with nothing against it. Empty when there are none.</param>
+/// <param name="Affected">How many projects the change touches; <paramref name="MostAffected"/> lists the first ones.</param>
 public sealed record BusinessScenario(
-    ProjectSet Projects, IReadOnlyList<ProtonNamed> LeftOut, ScenarioSoFar SoFar, ScenarioWhenDone? WhenDone, IReadOnlyList<ScenarioProjectRow> MostAffected, string Note);
+    ProjectSet Projects, IReadOnlyList<ProtonNamed> LeftOut, IReadOnlyList<ProtonNamed>? NoPriceYet, ScenarioSoFar SoFar, ScenarioWhenDone? WhenDone, int Affected,
+    IReadOnlyList<ScenarioProjectRow> MostAffected, string Note);
 
 /// <summary>What a change of prices or costs, or losing a client, would do to all of a business's projects together. Nothing is saved.</summary>
 public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis) : ProtonTool<BusinessScenarioInput>
@@ -733,20 +759,23 @@ public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis)
         var all = results.Select(r => r.Result).ToList();
         var before = BusinessScenarioRules.Money.Sum(all.Select(r => r.SoFar));
         var after = BusinessScenarioRules.Money.Sum(kept.Select(r => r.SoFarChanged));
+        var affected = results.Select(r => RowOf(r.Result, r.Out)).Where(r => r.ProfitChange != 0).OrderByDescending(r => Math.Abs(r.ProfitChange)).ToList();
+        var unpriced = chosen.Where(p => p.Revenue <= 0).Select(p => new ProtonNamed(p.ProjectId, p.Title)).ToList();
+        var incomplete = ProtonProjects.CostsLeftOut(chosen);
         var result = new BusinessScenario(
             set,
             leftOut.Select(p => new ProtonNamed(p.ProjectId, p.Title)).ToList(),
+            unpriced.Count > 0 ? unpriced : null,
             new ScenarioSoFar(chosen.Count, ScenarioMoney.Of(before), ScenarioMoney.Of(after), Math.Round(after.Profit - before.Profit, 2)),
             WhenDone(all, kept),
-            results
-                .Select(r => RowOf(r.Result, r.Out))
-                .Where(r => r.ProfitChange != 0)
-                .OrderByDescending(r => Math.Abs(r.ProfitChange))
-                .Take(MaxAffected)
-                .ToList(),
+            affected.Count,
+            affected.Take(MaxAffected).ToList(),
             "A calculation, nothing is saved or changed. In USD net of TVA. so_far is as if the change had been there from the start, on what was priced and spent up to now; " +
             "when_done is each project where it is heading (so far ÷ progress). It keeps everything else as it is: hours, prices, clients. " +
-            "Say which of the figures you give, and that it is an estimate.");
+            "Say which of the figures you give, and that it is an estimate." +
+            (affected.Count > MaxAffected ? $" most_affected lists {MaxAffected} of the {affected.Count} it touches; the totals cover them all." : "") +
+            (unpriced.Count > 0 ? $" {unpriced.Count} of the projects have no agreed price yet, so only their cost counts, and a price change does nothing to them: say so." : "") +
+            (incomplete.Count > 0 ? " Part of the cost couldn't be counted (see omitted), so the real cost is higher: say so." : ""));
 
         var name = ProtonInsights.DomainName(domain);
         return new ProtonToolOutput(result, result.LeftOut.Concat(result.MostAffected.Select(p => p.Project)).Distinct().Select(p => new ProtonRef(ProtonRefType.Project, p.Id, p.Name, domain)).ToList())
@@ -760,6 +789,7 @@ public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis)
                 [
                     "company costs no project carries: overhead, admins' salaries, paid leave",
                     .. internalWork > 0 ? new[] { $"internal projects: {internalWork}, cost only" } : [],
+                    .. incomplete,
                 ]),
             Datasets = Datasets(result),
         };
@@ -772,7 +802,8 @@ public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis)
 
     private static BusinessScenarioRules.ProjectFacts FactsOf(FinanceProjectResponse p, int progress)
         => new(
-            p.ProjectId, p.Title, !ProtonProjects.IsRunning(p.Status), progress, p.Revenue, p.Cost.Labour + p.Cost.GroundLabour, p.Cost.Expenses + p.Cost.SiteExpenses);
+            p.ProjectId, p.Title, !ProtonProjects.IsRunning(p.Status), progress, p.Revenue, p.Cost.Labour + p.Cost.GroundLabour, p.Cost.Expenses + p.Cost.SiteExpenses,
+            ProtonProjects.PocketNet(p));
 
     private static ScenarioWhenDone? WhenDone(IReadOnlyList<BusinessScenarioRules.ProjectResult> all, IReadOnlyList<BusinessScenarioRules.ProjectResult> kept)
     {
@@ -796,7 +827,7 @@ public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis)
         var now = (r.AtCompletion ?? r.SoFar).Profit;
         var changed = leftOut ? 0 : (r.AtCompletionFromNow ?? r.SoFarChanged).Profit;
         return new ScenarioProjectRow(
-            new ProtonNamed(r.Project.ProjectId, r.Project.Title), Math.Round(now, 2), Math.Round(changed, 2), Math.Round(changed - now, 2), changed < 0);
+            new ProtonNamed(r.Project.ProjectId, r.Project.Title), Math.Round(now, 2), Math.Round(changed, 2), Math.Round(changed - now, 2), r.Project.Price > 0 && changed < 0);
     }
 
     private static IReadOnlyList<ProtonDataset> Datasets(BusinessScenario s)
@@ -830,4 +861,20 @@ internal static class ProtonProjects
         ProjectStatus.Completed => "Completed",
         _ => "Archived",
     };
+
+    /// <summary>What pocket money added to the profit of a client project (Execution): the app's profit is price − cost + this.</summary>
+    public static decimal PocketNet(FinanceProjectResponse p) => p.BillingType == BillingType.Client ? p.Profit - (p.Revenue - p.Cost.Total) : 0;
+
+    public static bool CostIncomplete(FinanceProjectResponse p) => p.Cost.Unconverted.Count > 0 || p.Cost.UnpricedLabourMinutes > 0;
+
+    /// <summary>What of these projects' cost is in no figure, for basis.omitted.</summary>
+    public static IReadOnlyList<string> CostsLeftOut(IEnumerable<FinanceProjectResponse> projects)
+    {
+        var all = projects.ToList();
+        return
+        [
+            .. all.Any(p => p.Cost.Unconverted.Count > 0) ? new[] { ProtonAnalysis.UnconvertedLeftOut } : [],
+            .. all.Any(p => p.Cost.UnpricedLabourMinutes > 0) ? new[] { "hours of people with no pay record: counted as hours, not in the labour cost" } : [],
+        ];
+    }
 }

@@ -315,6 +315,8 @@ public sealed class FindUnusualHoursTool(IWorkAnalysisService work) : ProtonTool
 
     public override bool Heavy => true;
 
+    public override bool Analyzes => true;
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Work));
 
     protected override async Task<ProtonToolOutput> RunAsync(FindUnusualHoursInput input, ProtonToolContext context, CancellationToken cancellationToken)
@@ -424,6 +426,8 @@ public sealed class ForecastTeamCapacityTool(IWorkAnalysisService work) : Proton
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override bool Heavy => true;
+
+    public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Workload));
 

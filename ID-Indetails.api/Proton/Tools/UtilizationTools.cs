@@ -75,6 +75,8 @@ public sealed class AnalyzeEmployeeUtilizationTool(IUtilizationService utilizati
 
     public override bool Heavy => true;
 
+    public override bool Analyzes => true;
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Utilization));
 
     protected override async Task<ProtonToolOutput> RunAsync(UtilizationInput input, ProtonToolContext context, CancellationToken cancellationToken)

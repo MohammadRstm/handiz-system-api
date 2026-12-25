@@ -255,6 +255,8 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
 
     public override bool Heavy => true;
 
+    public override bool Analyzes => true;
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectBudgetsController>(nameof(ProjectBudgetsController.Get));
 
     protected override async Task<ProtonToolOutput> RunAsync(BudgetOverviewInput input, ProtonToolContext context, CancellationToken cancellationToken)

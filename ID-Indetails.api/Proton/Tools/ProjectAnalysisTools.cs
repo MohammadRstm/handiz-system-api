@@ -114,6 +114,8 @@ public sealed class AnalyzeMoneyTool(ProtonAnalysisService analysis) : ProtonToo
 
     public override bool Heavy => true;
 
+    public override bool Analyzes => true;
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Summary));
 
     protected override async Task<ProtonToolOutput> RunAsync(AnalyzeMoneyInput input, ProtonToolContext context, CancellationToken cancellationToken)
@@ -363,6 +365,8 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
         "hour\", \"are our margins getting better\", \"which type of project earns most\".";
 
     public override bool Heavy => true;
+
+    public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonAnalysisService.ProjectList;
 
@@ -735,6 +739,8 @@ public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis)
         "10%\", \"where would we be without Atlas\". One project's scenario is simulate_project_financial_scenario. Nothing is saved.";
 
     public override bool Heavy => true;
+
+    public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Projects));
 

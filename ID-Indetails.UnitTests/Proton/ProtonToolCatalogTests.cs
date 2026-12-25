@@ -190,6 +190,20 @@ public class ProtonToolCatalogTests
     }
 
     [Fact]
+    public void Tools_whose_result_has_to_be_weighed_bring_in_the_analysis_model()
+    {
+        var analysis = Tools.Where(t => t.Analyzes).ToList();
+
+        // A look at one project, what needs attention and a month's totals are told as they are: a common question must not
+        // cost what an analysis does. One that puts several of them together is caught by how many it needed.
+        analysis.Select(t => t.Name).ShouldBe(["compare_money", "compare_projects", "analyze_money", "get_budget_overview",
+            "analyze_expense_trends", "analyze_labor_costs", "analyze_employee_utilization", "analyze_team_workload",
+            "detect_project_financial_risks", "find_unusual_hours", "forecast_company_cash", "forecast_team_capacity",
+            "simulate_business_scenario", "simulate_project_financial_scenario"], ignoreOrder: true);
+        analysis.ShouldAllBe(t => !t.Endpoint.Writes && !t.Computes);
+    }
+
+    [Fact]
     public void Every_input_schema_is_an_object_the_model_can_fill()
     {
         foreach (var tool in Tools)

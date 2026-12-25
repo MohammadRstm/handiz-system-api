@@ -8,10 +8,11 @@ using ID_Indetails.api.Proton.Tools;
 namespace ID_Indetails.api.Proton.Agent;
 
 /// <summary>One model call of a question, as its run log tells it.</summary>
+/// <param name="Model">The everyday model or the analysis model (Proton:Analysis).</param>
 /// <param name="Stop">The provider's stop reason, or "failed" when no whole reply came.</param>
 /// <param name="Tools">It could still look things up.</param>
 /// <param name="Thinking">Of the output tokens, the ones spent reasoning; the reasoning itself is never kept.</param>
-internal sealed record ProtonModelCall(string Stop, bool Tools, int Input, int CacheRead, int CacheWrite, int Output, int? Thinking, int Ms);
+internal sealed record ProtonModelCall(string Model, string Stop, bool Tools, int Input, int CacheRead, int CacheWrite, int Output, int? Thinking, int Ms);
 
 /// <summary>
 /// How a question ran, which limits it met and why it ended: kept with its usage row (<see cref="ProtonUsage.Diagnostics"/>)
@@ -21,13 +22,26 @@ internal sealed record ProtonModelCall(string Stop, bool Tools, int Input, int C
 internal static class ProtonRunLog
 {
     /// <summary>What the usage row's own columns don't say.</summary>
-    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, string effort, int summarisedQuestions, bool rolledOver)
+    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, ProtonModelPicker models, int summarisedQuestions, bool rolledOver)
     {
         var limits = budget.Limits;
         var calls = turn.ToolCalls;
         return ProtonJson.Serialize(new
         {
-            effort,
+            // of the model that answered, which is the row's own
+            effort = models.Current.Effort,
+            // when the question turned out to be analysis and why; started is false when the budget had no room for it
+            analysis = models.Switch is { } switched
+                ? new
+                {
+                    reason = switched.Reason,
+                    started = switched.Started,
+                    fell_back = models.FellBack,
+                    after_found = switched.Found,
+                    at_model_call = switched.ModelCall,
+                    at_ms = (int)switched.At.TotalMilliseconds,
+                }
+                : null,
             // why the lookups ended before the model chose to answer; left out when it chose to
             ended_by = turn.Ended,
             recovery = turn.Recovery is { } asked ? new { after = asked, answered = !turn.WrittenByApp && record.Outcome != ProtonOutcome.Failed } : null,

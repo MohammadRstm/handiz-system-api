@@ -2,7 +2,8 @@
 
 What was measured on 25 December 2026, after the tools were made accurate and complete (stages 2A to 2C of the roadmap):
 is the model, or how hard it thinks, still holding Proton back? And, once Proton chose its model by what a question needs,
-[whether that works](#choosing-the-model-by-the-question). How to run it again: [research/proton-bench](../research/proton-bench/README.md).
+[whether that works](#choosing-the-model-by-the-question). Last, the finished Proton
+[against the one the audit read](#the-finished-proton-against-the-audited-one). How to run it again: [research/proton-bench](../research/proton-bench/README.md).
 Settings are in [proton.md](proton.md), "Settings".
 
 ## In short
@@ -16,6 +17,8 @@ Settings are in [proton.md](proton.md), "Settings".
 - **That is what Proton does now, and it holds up:** Haiku starts every question and Sonnet goes on once it is analysis. 36 of
   45 analytical answers were usable (Haiku alone 26, Sonnet alone 42) at half of Sonnet's cost, and look-ups cost what they
   did. On 48 answers to questions it wasn't tuned on: 42 usable against Haiku's 34, and no wrong statement against 5.
+- **With everything together, usable answers went from 34 to 60 of 64** on the audit's own questions and others beside them.
+  An analytical answer costs about 14 cents instead of 1 and takes about twice as long; everyday questions cost and take what they did.
 
 ## How it was measured
 - One build, five copies of the same seeded database, the same tools, permissions, limits and questions. Only
@@ -106,3 +109,36 @@ with one run each of Haiku's and Sonnet's, which came out as they had before, so
 - Nobody was shown anything they may not see, no answer was lost to the switch, and none fell back.
 - The held-out set was planned for one run, which came out 13 against 12 of 16: too few to tell. Two more were added for
   both, and all three count here.
+
+## The finished Proton against the audited one
+25 December 2026: the version the audit read (23 December) and the finished one side by side, each with its own default
+settings, on the same data and day. The audit's eight scenarios in its own words, five times each; four investigations, an
+eight-question chat, everyday questions, two people with less access, a project that doesn't exist and a web search, twice
+each. Read as above, with the aims written first; the two readers gave the same accuracy to 125 of 128 answers.
+
+| | Audited version | Finished |
+|---|---|---|
+| Usable: the audit's scenarios | 17 of 40 | **39 of 40** |
+| Usable: investigations | 2 of 8 | **8 of 8** |
+| Usable: the long chat | 1 of 2 | 2 of 2 |
+| Usable: everyday, no access, missing, web | 14 of 14 | 11 of 14 |
+| With a wrong statement that matters | 5 | 2 |
+| No answer at all | 2 | 0 |
+| Ten questions about other corners of the app, once each: found the right tool | 7 | 10 |
+| Median, scenarios | 10.9 s | 23.5 s |
+| Median, investigations | 36 s | 84 s |
+| Median, everyday | 4.1 s | 4.7 s |
+| Cost of an answer, scenarios and investigations | $0.010 | $0.136 |
+| Cost of an answer, everyday | $0.011 | $0.008 |
+
+- **One aim was missed:** everyday answers were to be no worse, and three of 14 had a slip where the audited version had none.
+  Two were the same request, a note about the coming holidays. The audited version wrote it without looking any up; the finished one
+  looked up the dates and then added a loose phrase. Asked six more times each, the finished one gave the right dates six
+  times and the audited one never did. The third offered someone a page they can't open; both versions do that.
+- **The second look, live:** 47 analytical answers were read again. It doubted 4 and changed 2: one unclear sentence put
+  right, one reworded for nothing. No right statement was made wrong. It cost 4% of those answers and took 4.8 seconds in the
+  middle, 19 at most. The readers found nothing wrong in the 45 of them they graded, so what it catches live is still to be seen.
+- A chat past its limit went on from its summary and still knew the figure its first answer gave.
+- Nobody was shown anything they may not see.
+- The scenarios are the ones the work set out to fix, so expect less of a gain on others: the 16 held-out questions above
+  went from 34 of 48 to 42 of 48 with the switch.

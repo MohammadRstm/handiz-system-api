@@ -964,7 +964,8 @@ against its own lookups before it is final. What it got wrong was seldom a figur
 - The model's own message stays in the chat as it wrote it, because the provider ties its reasoning to what came before.
   The next question tells it what the user read instead.
 - Tried on 71 recorded analytical answers before it was built: of 10 with a wrong statement 6 were corrected, none of the
-  others was made wrong, and it cost 4% of what the answers had. It lowers the errors; it doesn't rule them out.
+  others was made wrong, and it cost 4% of what the answers had. Live, on 47 answers, it changed 2 and made none wrong
+  ([proton-models.md](proton-models.md#the-finished-proton-against-the-audited-one)). It lowers the errors; it doesn't rule them out.
 - `diagnostics.second_look` counts what was doubted and corrected, with its cost (part of the row's) and time.
   `Proton__Analysis__SecondLook=false` switches it off.
 

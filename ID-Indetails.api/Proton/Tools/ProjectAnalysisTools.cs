@@ -714,9 +714,19 @@ public sealed record ScenarioSoFar(int Projects, ScenarioMoney Now, ScenarioMone
 public sealed record ScenarioWhenDone(
     int Projects, ScenarioMoney Now, ScenarioMoney FromNow, decimal FromNowProfitChange, ScenarioMoney FromStart, decimal FromStartProfitChange, IReadOnlyList<ProtonNamed> TooEarly);
 
-/// <param name="ProfitChange">When done, with the cost changes from now on; so far where it is too early to project.</param>
+/// <summary>What one project's row of a what-if is about.</summary>
+public enum ScenarioRowBasis
+{
+    /// <summary>Its profit when done, with a cost change from now on.</summary>
+    WhenDoneFromNow,
+
+    /// <summary>Its profit on the work so far: it is too early to project.</summary>
+    SoFar,
+}
+
+/// <param name="Basis">Which profit the figures are: read as profit so far, one when done was off by tens of thousands.</param>
 /// <param name="AtALoss">It would end below zero. Never said of a project with no agreed price.</param>
-public sealed record ScenarioProjectRow(ProtonNamed Project, decimal Profit, decimal ProfitChanged, decimal ProfitChange, bool AtALoss);
+public sealed record ScenarioProjectRow(ProtonNamed Project, ScenarioRowBasis Basis, decimal Profit, decimal ProfitChanged, decimal ProfitChange, bool AtALoss);
 
 /// <param name="LeftOut">The projects taken out of the changed figures.</param>
 /// <param name="NoPriceYet">Projects with no agreed price: their cost is in every figure with nothing against it. Empty when there are none.</param>
@@ -793,7 +803,8 @@ public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis)
             affected.Take(MaxAffected).ToList(),
             "A calculation, nothing is saved or changed. In USD net of TVA. so_far is as if the change had been there from the start, on what was priced and spent up to now; " +
             "when_done is each project where it is heading (so far ÷ progress). It keeps everything else as it is: hours, prices, clients. " +
-            "Say which of the figures you give, and that it is an estimate." +
+            "Say which of the figures you give, and that it is an estimate. " +
+            "most_affected gives each project's profit on the basis its row names: when_done_from_now is its profit when done, not on the work so far." +
             (affected.Count > MaxAffected ? $" most_affected lists {MaxAffected} of the {affected.Count} it touches; the totals cover them all." : "") +
             (unpriced.Count > 0 ? $" {unpriced.Count} of the projects have no agreed price yet, so only their cost counts, and a price change does nothing to them: say so." : "") +
             (incomplete.Count > 0 ? " Part of the cost couldn't be counted (see omitted), so the real cost is higher: say so." : ""));
@@ -848,7 +859,7 @@ public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis)
         var now = (r.AtCompletion ?? r.SoFar).Profit;
         var changed = leftOut ? 0 : (r.AtCompletionFromNow ?? r.SoFarChanged).Profit;
         return new ScenarioProjectRow(
-            new ProtonNamed(r.Project.ProjectId, r.Project.Title), Math.Round(now, 2), Math.Round(changed, 2), Math.Round(changed - now, 2), r.Project.Price > 0 && changed < 0);
+            new ProtonNamed(r.Project.ProjectId, r.Project.Title), r.AtCompletion is null ? ScenarioRowBasis.SoFar : ScenarioRowBasis.WhenDoneFromNow, Math.Round(now, 2), Math.Round(changed, 2), Math.Round(changed - now, 2), r.Project.Price > 0 && changed < 0);
     }
 
     private static IReadOnlyList<ProtonDataset> Datasets(BusinessScenario s)

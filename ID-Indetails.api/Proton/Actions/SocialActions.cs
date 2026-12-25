@@ -397,9 +397,18 @@ public sealed class ProposeSocialCampaignTool(ISocialCampaignService campaigns, 
         }
 
         var campaign = await campaigns.CreateAsync(args.Campaign, byProton: true, cancellationToken);
-        foreach (var (request, askedFor) in requests)
+        var saved = 0;
+        try
         {
-            await posts.CreateAsync(request with { CampaignId = campaign.Id }, byProton: true, askedFor, cancellationToken);
+            foreach (var (request, askedFor) in requests)
+            {
+                await posts.CreateAsync(request with { CampaignId = campaign.Id }, byProton: true, askedFor, cancellationToken);
+                saved++;
+            }
+        }
+        catch (AppException refused)
+        {
+            throw new PartlyDoneException(refused, $"The campaign {campaign.Name} was saved with {saved} of its {requests.Count} draft posts.");
         }
 
         return new ProtonActionDone(

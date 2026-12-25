@@ -403,7 +403,20 @@ public sealed class ProposeMarkDiscussionReadTool(IPortalDiscussionService discu
         foreach (var request in args.Requests)
         {
             await context.ValidateAsync(request, cancellationToken);
-            await discussion.MarkReadAsync(DiscussionSide.Staff, args.ProjectId, request, cancellationToken);
+        }
+
+        var marked = 0;
+        try
+        {
+            foreach (var request in args.Requests)
+            {
+                await discussion.MarkReadAsync(DiscussionSide.Staff, args.ProjectId, request, cancellationToken);
+                marked++;
+            }
+        }
+        catch (AppException refused) when (marked > 0)
+        {
+            throw new PartlyDoneException(refused, $"{marked} of the {args.Requests.Count} parts of the discussion were marked as read.");
         }
 
         return new ProtonActionDone("Marked the discussion as read.", "project", args.ProjectId, []);

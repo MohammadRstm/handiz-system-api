@@ -160,10 +160,20 @@ public sealed class ProposeWebsiteFromDesignTool(
         var page = await WebsiteCopies.CopyAsync(files, uploads, project, args.Page, cancellationToken);
         var created = await website.CreateAsync(args.Request with { ThumbnailFileId = card, HeroFileId = page }, cancellationToken);
 
-        foreach (var picture in args.Gallery)
+        var added = 0;
+        try
         {
-            var file = await WebsiteCopies.CopyAsync(files, uploads, project, picture, cancellationToken);
-            await website.AddImageAsync(created.Id, new WebsiteImageRequest { FileId = file, Alt = picture.Name }, cancellationToken);
+            foreach (var picture in args.Gallery)
+            {
+                var file = await WebsiteCopies.CopyAsync(files, uploads, project, picture, cancellationToken);
+                await website.AddImageAsync(created.Id, new WebsiteImageRequest { FileId = file, Alt = picture.Name }, cancellationToken);
+                added++;
+            }
+        }
+        catch (AppException refused)
+        {
+            throw new PartlyDoneException(refused,
+                $"{created.Title} was {(created.Published ? "published" : "added as a draft")} on the website, with {added} of its {args.Gallery.Count} gallery pictures.");
         }
 
         var shown = created.Published ? "Published" : "Added as a draft:";

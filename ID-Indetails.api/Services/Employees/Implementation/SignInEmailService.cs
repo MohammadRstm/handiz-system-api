@@ -198,10 +198,9 @@ public sealed class SignInEmailService(
         }
         catch (ServiceUnavailableException ex)
         {
-            throw new ServiceUnavailableException(
-                ErrorCodes.EmailDeliveryFailed,
-                "The address was changed, but the invitation couldn't be sent to it. Resend it from their profile.",
-                ex);
+            throw new PartlyDoneException(
+                new ServiceUnavailableException(ErrorCodes.EmailDeliveryFailed, "The invitation couldn't be sent to it. Resend it from their profile.", ex),
+                "The address was changed.");
         }
     }
 

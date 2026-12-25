@@ -197,9 +197,18 @@ public sealed class ProposeMarkNotificationsReadTool(INotificationService notifi
             return new ProtonActionDone("Marked all your notifications as read.", "notification", 0, []);
         }
 
-        foreach (var id in args.Ids)
+        var marked = 0;
+        try
         {
-            await notifications.MarkReadAsync(id, cancellationToken);
+            foreach (var id in args.Ids)
+            {
+                await notifications.MarkReadAsync(id, cancellationToken);
+                marked++;
+            }
+        }
+        catch (AppException refused) when (marked > 0)
+        {
+            throw new PartlyDoneException(refused, $"{marked} of the {args.Ids.Count} notifications were marked as read.");
         }
 
         return new ProtonActionDone(

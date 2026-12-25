@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
+using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Services.Email.Abstraction;
 
 namespace ID_Indetails.IntegrationTests.Api;
@@ -10,6 +11,9 @@ public sealed partial class CapturingEmailSender : IEmailSender
     private readonly ConcurrentQueue<EmailMessage> _sent = new();
 
     public bool FailNextSend { get; set; }
+
+    /// <summary>The next email goes out, and the server's answer to it never comes back.</summary>
+    public bool LoseNextAnswer { get; set; }
 
     /// <summary>Fails only the next email to this address; the others still go.</summary>
     public string? FailNextSendTo { get; set; }
@@ -29,6 +33,12 @@ public sealed partial class CapturingEmailSender : IEmailSender
         }
 
         _sent.Enqueue(message);
+        if (LoseNextAnswer)
+        {
+            LoseNextAnswer = false;
+            throw new OutcomeUnknownException("Simulated: the mail server stopped answering.");
+        }
+
         return Task.CompletedTask;
     }
 

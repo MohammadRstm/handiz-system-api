@@ -3,6 +3,7 @@ using System.Text.Json;
 using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Services.Email.Abstraction;
 using ID_Indetails.api.Services.Email.Implementation;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 
@@ -26,7 +27,7 @@ public class SmtpEmailSenderTests
             Port = 1025,
             FromAddress = "no-reply@id-indetails.local",
             FromName = "ID InDetails",
-        }));
+        }), NullLogger<SmtpEmailSender>.Instance);
 
         await sender.SendAsync(new EmailMessage(
             "recipient@test.local", "Recipient", subject, "<p>Hello <strong>there</strong></p>", "Hello there"));

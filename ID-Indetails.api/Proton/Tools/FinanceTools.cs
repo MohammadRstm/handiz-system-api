@@ -10,6 +10,7 @@ using ID_Indetails.api.DTO.Response.Expenses;
 using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Analysis;
 using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
@@ -340,27 +341,63 @@ public sealed record MoneyFollowUp(
     MoneyAttentionKind Kind, long ProjectId, string ProjectTitle, string? ClientName, string? InvoiceNumber, int? DaysOverdue,
     decimal? Amount, decimal? AgreedRevenue, int? CostOfAgreedPct);
 
-public sealed record MoneyAttention(IReadOnlyList<MoneyFollowUp> Items, string Note);
+public sealed record MoneyAttentionInput
+{
+    public required ProtonDomain Domain { get; init; }
 
-/// <summary>The money follow-ups of a domain, as GET /api/finance/{domain}/attention returns them.</summary>
-public sealed class GetMoneyAttentionTool(IDomainFinanceService finance) : ProtonTool<DomainInput>
+    [Description("Items to return, 1 to 25 (default 10).")]
+    public int? Limit { get; init; }
+
+    [Description("Items to skip: next_offset of the call before, to read the rest. Default 0.")]
+    public int? Offset { get; init; }
+}
+
+/// <param name="Total">How many follow-ups there are, listed or not.</param>
+/// <param name="Totals">All of them added up by kind: how many, what is owed, the longest one late.</param>
+/// <param name="Truncated">This isn't the whole list.</param>
+/// <param name="NextOffset">The offset the rest starts at; empty when nothing is left.</param>
+public sealed record MoneyAttention(
+    int Total, IReadOnlyList<ProtonSignalTotal> Totals, IReadOnlyList<MoneyFollowUp> Items, bool Truncated, int? NextOffset, string Note);
+
+/// <summary>
+/// The money follow-ups of a domain: all of them, where GET /api/finance/{domain}/attention, whose policies these are,
+/// returns the few a dashboard has room for.
+/// </summary>
+public sealed class GetMoneyAttentionTool(IDomainFinanceService finance) : ProtonTool<MoneyAttentionInput>
 {
     public override string Name => "get_money_attention";
 
     public override string Description =>
         "Money that needs attention in a domain: overdue invoices, finished projects still owed money, active client " +
-        "projects with no agreed revenue set yet, and (Design) projects whose cost is close to their agreed revenue.";
+        "projects with no agreed revenue set yet, and (Design) projects whose cost is close to their agreed revenue (not " +
+        "their cost budget: get_budget_overview). totals counts all of them with the USD owed; the rest of a long list is " +
+        "read with offset.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Attention));
 
-    protected override async Task<ProtonToolOutput> RunAsync(DomainInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    protected override async Task<ProtonToolOutput> RunAsync(MoneyAttentionInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var domain = input.Domain.Code();
-        var items = await finance.AttentionAsync(domain, cancellationToken);
+        var all = (await finance.EveryAttentionAsync(domain, cancellationToken))
+            .OrderBy(i => i.Kind)
+            .ThenByDescending(i => i.Kind == MoneyAttentionKind.OverdueInvoice
+                ? Business.Finance.MoneyAttention.OverdueWeight(i.Amount ?? 0, i.DaysOverdue ?? 0)
+                : 0)
+            .ToList();
+        var offset = Math.Max(0, input.Offset ?? 0);
+        var items = all.Skip(offset).Take(ProtonText.Limit(input.Limit, 10, 25)).ToList();
         var followUps = items.Select(i => new MoneyFollowUp(
             i.Kind, i.ProjectId, i.ProjectTitle, i.ClientName, i.InvoiceNumber, i.DaysOverdue, i.Amount, i.Revenue, i.UsedPct)).ToList();
         return new ProtonToolOutput(
-            new MoneyAttention(followUps, "At most six items, most urgent first. Amounts in USD."),
+            new MoneyAttention(
+                all.Count,
+                ProtonSignals.Totals(ProtonAnalysisService.MoneySignals(all, domain)),
+                followUps,
+                items.Count < all.Count,
+                ProtonAttention.Next(offset, items.Count, all.Count),
+                "Amounts in USD. Overdue invoices first, by the amount × the days late, then finished projects still owed, projects " +
+                "with no agreed revenue, and costs past 85% of it. " +
+                (ProtonAttention.Part(offset, items.Count, all.Count, "follow-ups") ?? "The whole list.")),
             items.Select(i => new ProtonRef(ProtonRefType.Project, i.ProjectId, i.ProjectTitle, domain)).Distinct().ToList());
     }
 }
@@ -387,10 +424,14 @@ public sealed record InvoicesInput
     [Description("Last day, with issued_in custom.")]
     public DateOnly? To { get; init; }
 
-    [Description("Rows to return, 1 to 25 (default 15), newest first. The dataset holds up to 100, for add_up and present_data.")]
+    [Description("Rows to return, 1 to 25 (default 15): newest first, or the most pressing first with overdue. The dataset holds up to 100, for add_up and present_data.")]
     public int? Limit { get; init; }
+
+    [Description("Rows to skip: next_offset of the call before, to read the rest. Default 0.")]
+    public int? Offset { get; init; }
 }
 
+/// <param name="DaysOverdue">Days past its due date, while it is overdue.</param>
 public sealed record InvoiceRow(
     long Id,
     string? Number,
@@ -405,9 +446,19 @@ public sealed record InvoiceRow(
     decimal? Balance,
     DateTime? IssuedAt,
     DateOnly? DueOn,
+    int? DaysOverdue,
     DateOnly? ScheduledFor);
 
-public sealed record InvoiceList(int Total, int Shown, IReadOnlyList<InvoiceRow> Invoices);
+/// <summary>What is left to pay on issued invoices that aren't void, in one currency.</summary>
+/// <param name="Overdue">The part of <paramref name="Unpaid"/> on invoices past their due date.</param>
+public sealed record InvoiceBalance(string Currency, decimal Unpaid, int UnpaidInvoices, decimal Overdue, int OverdueInvoices);
+
+/// <param name="Total">How many invoices match, listed or not.</param>
+/// <param name="Balances">What is left to pay on every match, by currency; empty when there are too many to add up here.</param>
+/// <param name="Truncated">These aren't all the matches.</param>
+/// <param name="NextOffset">The offset the rest starts at; empty when nothing is left.</param>
+public sealed record InvoiceList(
+    int Total, int Shown, IReadOnlyList<InvoiceBalance>? Balances, IReadOnlyList<InvoiceRow> Invoices, bool Truncated, int? NextOffset, string? Note);
 
 /// <summary>Invoices and payments as datasets: every matching row up to a table's worth, for add_up and present_data.</summary>
 internal static class BillingDatasets
@@ -469,16 +520,18 @@ public sealed class ListInvoicesTool(IInvoiceService invoices, IClock clock) : P
     public override string Name => "list_invoices";
 
     public override string Description =>
-        "Invoices with their status, totals, paid amount, balance and due dates, filtered by project, client, status, " +
-        "overdue or the period they were issued in. Total and balance are in the invoice's currency; paid_usd is in USD. " +
-        "To total them, use add_up on the dataset.";
+        "Invoices with their status, totals, paid amount, balance, due dates and days overdue, filtered by project, client, " +
+        "status, overdue or the period they were issued in. Total and balance are in the invoice's currency; paid_usd is in " +
+        "USD. balances adds up what is unpaid and overdue on every match, not only the rows listed; to total anything else, " +
+        "use add_up on the dataset. A long list goes on with offset.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<InvoicesController>(nameof(InvoicesController.List));
 
     protected override async Task<ProtonToolOutput> RunAsync(InvoicesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var issued = input.IssuedIn is null ? null : context.Period(input.IssuedIn, input.From, input.To, ProtonPeriod.ThisMonth, maxDays: 3 * 366);
-        // a table's worth is read so add_up can total every match; the model is shown the first few
+        // a table's worth is read so add_up can total every match; the model is shown a few of them, from the offset on
+        var offset = Math.Max(0, input.Offset ?? 0);
         var query = new InvoiceListQuery
         {
             ProjectId = input.ProjectId,
@@ -488,28 +541,55 @@ public sealed class ListInvoicesTool(IInvoiceService invoices, IClock clock) : P
             Domain = input.Domain.Code(),
             IssuedFrom = issued?.From,
             IssuedTo = issued?.To,
+            Page = offset / Ui.ProtonDatasets.MaxRows + 1,
             PageSize = Ui.ProtonDatasets.MaxRows,
         };
         await context.ValidateAsync(query, cancellationToken);
         var page = await invoices.ListAsync(query, cancellationToken);
+        var whole = page.TotalCount <= Ui.ProtonDatasets.MaxRows;
+        int? DaysOf(InvoiceSummaryResponse i) => i.IsOverdue == true && i.DueOn is { } due ? context.Today.DayNumber - due.DayNumber : null;
+        // overdue ones by the amount × the days late, as everywhere Proton ranks them, when all of them are here to rank
+        var ordered = whole && input.Overdue == true
+            ? page.Items.OrderByDescending(i => Business.Finance.MoneyAttention.OverdueWeight(i.Balance ?? 0, DaysOf(i) ?? 0)).ToList()
+            : page.Items;
 
-        var rows = page.Items.Take(ProtonText.Limit(input.Limit, 15, 25)).Select(i => new InvoiceRow(
+        var rows = ordered.Skip(offset % Ui.ProtonDatasets.MaxRows).Take(ProtonText.Limit(input.Limit, 15, 25)).Select(i => new InvoiceRow(
             i.Id, i.Number, i.Domain,
             new ProtonNamed(i.Project.Id, i.Project.Title),
             new ProtonNamed(i.Client.Id, i.Client.DisplayName),
             i.Status, i.IsOverdue, i.Currency, i.Total, i.Paid,
             i.Balance,
-            i.IssuedAt, i.DueOn, i.SendOn)).ToList();
+            i.IssuedAt, i.DueOn, DaysOf(i), i.SendOn)).ToList();
         return new ProtonToolOutput(
-            new InvoiceList(page.TotalCount, rows.Count, rows),
+            new InvoiceList(
+                page.TotalCount, rows.Count, whole ? Balances(page.Items) : null, rows, rows.Count < page.TotalCount,
+                ProtonAttention.Next(offset, rows.Count, page.TotalCount), Note(offset, rows.Count, page.TotalCount, whole)),
             rows.Select(r => new ProtonRef(ProtonRefType.Project, r.Project.Id, r.Project.Name, r.Domain))
                 .Concat(rows.Select(r => new ProtonRef(ProtonRefType.Client, r.Client.Id, r.Client.Name, r.Domain)))
                 .Distinct()
                 .ToList(),
             issued)
         {
-            Datasets = Ui.ProtonDatasets.WithRows(BillingDatasets.Invoices(page.Items, page.TotalCount, issued, clock)),
+            Datasets = Ui.ProtonDatasets.WithRows(BillingDatasets.Invoices(ordered, page.TotalCount, issued, clock)),
         };
+    }
+
+    private static IReadOnlyList<InvoiceBalance> Balances(IEnumerable<InvoiceSummaryResponse> matches)
+        => matches
+            .Where(i => i.Status is not InvoiceStatus.Draft and not InvoiceStatus.Void && i.Balance > 0)
+            .GroupBy(i => i.Currency)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new InvoiceBalance(
+                g.Key, g.Sum(i => i.Balance ?? 0), g.Count(),
+                g.Where(i => i.IsOverdue == true).Sum(i => i.Balance ?? 0), g.Count(i => i.IsOverdue == true)))
+            .ToList();
+
+    private static string? Note(int offset, int shown, int total, bool whole)
+    {
+        var part = ProtonAttention.Part(offset, shown, total, "invoices");
+        return whole
+            ? part is null ? null : $"{part} The balances cover every match."
+            : $"{part} There are too many matches to add up here: narrow them down for a total.";
     }
 }
 

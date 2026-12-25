@@ -367,7 +367,34 @@ public sealed class DomainFinanceService(
     public async Task<IReadOnlyList<MoneyAttentionResponse>> AttentionAsync(string domain, CancellationToken cancellationToken = default)
         => AttentionOf(domain, await LoadAsync(domain, cancellationToken));
 
+    public async Task<IReadOnlyList<ExpenseEntryResponse>> ExpenseEntriesAsync(
+        string domain,
+        DateOnly? from,
+        DateOnly to,
+        CancellationToken cancellationToken = default)
+    {
+        (await permissions.GetAccessAsync(currentUser.Id, cancellationToken)).Require(PermissionCodes.FinancialView);
+        await CheckDomainAsync(domain, cancellationToken);
+        var titles = (await summaries.DomainProjectsAsync(domain, cancellationToken)).ToDictionary(p => p.Id, p => p.Title);
+        var rates = new ExchangeRateTable(await financeSources.ExchangeRatesAsync(cancellationToken));
+        var first = from ?? DateOnly.MinValue;
+        var entries = domain == DomainCodes.Design
+            ? (await summaries.ExpensesAsync(titles.Keys, first, to, cancellationToken)).Select(x => new ExpenseEntryResponse(
+                x.Id, x.ProjectId, titles[x.ProjectId], x.Label, x.Category, x.SpentOn, x.Amount, x.Currency,
+                rates.ToUsd(x.Amount, x.Currency, x.SpentOn), x.Note))
+            : (await summaries.SiteExpensesAsync(titles.Keys, first, to, cancellationToken)).Select(x => new ExpenseEntryResponse(
+                x.Id, x.ProjectId, titles[x.ProjectId], x.Name, x.Category, x.SpentOn, x.Total, x.Currency,
+                rates.ToUsd(x.Total, x.Currency, x.SpentOn), x.Note));
+        return entries.OrderByDescending(e => e.Usd).ThenByDescending(e => e.SpentOn).ThenBy(e => e.Id).ToList();
+    }
+
+    public async Task<IReadOnlyList<MoneyAttentionResponse>> EveryAttentionAsync(string domain, CancellationToken cancellationToken = default)
+        => EveryAttentionOf(domain, await LoadAsync(domain, cancellationToken));
+
     private static IReadOnlyList<MoneyAttentionResponse> AttentionOf(string domain, Loaded loaded)
+        => EveryAttentionOf(domain, loaded).Take(MoneyAttention.MaxItems).ToList();
+
+    private static IReadOnlyList<MoneyAttentionResponse> EveryAttentionOf(string domain, Loaded loaded)
     {
         var rollup = loaded.Rollup;
         var projects = loaded.Projects.OrderBy(p => p.StartDate).ThenBy(p => p.Id).ToList();
@@ -382,7 +409,7 @@ public sealed class DomainFinanceService(
             })
             .ToList();
 
-        return MoneyAttention.Of(facts, rollup.Invoices, rollup.Today, MoneyAttention.WarnsOnCost(domain))
+        return MoneyAttention.All(facts, rollup.Invoices, rollup.Today, MoneyAttention.WarnsOnCost(domain))
             .Select(i => new MoneyAttentionResponse(
                 i.Kind,
                 i.ProjectId,

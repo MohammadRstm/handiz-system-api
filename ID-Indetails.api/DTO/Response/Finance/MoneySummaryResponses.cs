@@ -152,6 +152,13 @@ public sealed record CategoryCostResponse(string Category, decimal Usd);
 /// <param name="Usd">Null when there was no exchange rate that day.</param>
 public sealed record ExpenseItemResponse(long Id, long ProjectId, string ProjectTitle, string Label, string Category, DateOnly SpentOn, decimal Amount, string Currency, decimal? Usd);
 
+/// <summary>One recorded expense of a business: a Design project's expense or a site's.</summary>
+/// <param name="Item">Its label or item, as typed.</param>
+/// <param name="Usd">At the rate of its day; null when there was none.</param>
+/// <param name="Note">What was written with it, as typed; null when nothing was.</param>
+public sealed record ExpenseEntryResponse(
+    long Id, long ProjectId, string ProjectTitle, string Item, string Category, DateOnly SpentOn, decimal Amount, string Currency, decimal? Usd, string? Note);
+
 /// <summary>The Financials costs tab for a period, in USD.</summary>
 /// <param name="LabourByPerson">The 10 people who cost most.</param>
 /// <param name="BiggestExpenses">The 12 biggest expenses, in USD.</param>

@@ -83,7 +83,7 @@ public sealed class MoneySummaryRepository(IdIndetailsDbContext db) : IMoneySumm
         => await db.ProjectExpenses
             .AsNoTracking()
             .Where(x => projectIds.Contains(x.ProjectId) && x.DeletedAt == null && x.SpentOn >= from && x.SpentOn <= to)
-            .Select(x => new ExpenseDetailRow(x.Id, x.ProjectId, x.Label, x.Category, x.Currency, x.Amount, x.SpentOn))
+            .Select(x => new ExpenseDetailRow(x.Id, x.ProjectId, x.Label, x.Category, x.Currency, x.Amount, x.SpentOn, x.Note))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<SiteExpenseDetailRow>> SiteExpensesAsync(
@@ -94,6 +94,6 @@ public sealed class MoneySummaryRepository(IdIndetailsDbContext db) : IMoneySumm
         => await db.SiteExpenses
             .AsNoTracking()
             .Where(x => projectIds.Contains(x.ProjectId) && x.DeletedAt == null && x.SpentOn >= from && x.SpentOn <= to)
-            .Select(x => new SiteExpenseDetailRow(x.Id, x.ProjectId, x.Name, x.Category, x.Quantity, x.Unit, x.UnitCost, x.Total, x.Currency, x.SpentOn))
+            .Select(x => new SiteExpenseDetailRow(x.Id, x.ProjectId, x.Name, x.Category, x.Quantity, x.Unit, x.UnitCost, x.Total, x.Currency, x.SpentOn, x.Note))
             .ToListAsync(cancellationToken);
 }

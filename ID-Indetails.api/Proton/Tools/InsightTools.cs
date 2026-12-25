@@ -34,6 +34,22 @@ internal static class ProtonAttention
 
     public static IEnumerable<ProtonRef> Refs(IEnumerable<AttentionItem> items)
         => items.Where(i => i.Project is not null).Select(i => new ProtonRef(ProtonRefType.Project, i.Project!.Id, i.Project.Name, i.Domain));
+
+    /// <summary>
+    /// Said with a list of which only a part is given, so the part is never read as all of it; null when it is whole.
+    /// </summary>
+    /// <param name="what">What is listed, in words ("projects").</param>
+    public static string? Part(int offset, int shown, int total, string what)
+        => offset == 0 && shown >= total
+            ? null
+            : shown == 0
+                ? $"Nothing is listed from offset {offset}: there are {total} {what} in all."
+                : $"A part of the list: {what} {offset + 1} to {offset + shown} of {total}. " +
+                  (offset + shown < total ? $"{total - offset - shown} more aren't listed: call again with offset {offset + shown} for them. " : "") +
+                  "Never give these as all there is.";
+
+    /// <summary>The offset the rest of a list starts at; null when nothing is left.</summary>
+    public static int? Next(int offset, int shown, int total) => offset + shown < total ? offset + shown : null;
 }
 
 public sealed record ReviewProjectInput
@@ -55,8 +71,10 @@ public sealed record ReviewProjectInput
     public DateOnly? CompareTo { get; init; }
 }
 
-/// <param name="Contributors">People by hours on the project, with the change in each one's hours.</param>
-public sealed record ReviewHours(ProtonFigure Hours, ProtonFigure Entries, ProtonFigure People, bool HoursNotable, IReadOnlyList<ProtonGroupRow> Contributors);
+/// <param name="Contributors">People by hours on the project, with the change in each one's hours: the 8 with the most.</param>
+/// <param name="MoreContributors">How many more people logged hours than are listed.</param>
+public sealed record ReviewHours(
+    ProtonFigure Hours, ProtonFigure Entries, ProtonFigure People, bool HoursNotable, IReadOnlyList<ProtonGroupRow> Contributors, int MoreContributors);
 
 /// <param name="NextDeadline">The soonest deadline of an open requirement, today or later.</param>
 public sealed record ReviewRequirements(int Total, int Done, int Open, int Overdue, DateOnly? NextDeadline);
@@ -103,6 +121,8 @@ public sealed record ProjectReview(
 public sealed class ReviewProjectTool(ProtonAnalysisService analysis, IProjectService projects, IRequirementService requirements, IClock clock)
     : ProtonTool<ReviewProjectInput>
 {
+    private const int MaxContributors = 8;
+
     private static readonly ProtonEndpoint Requirements = ProtonEndpoint.Of<RequirementsController>(nameof(RequirementsController.List));
 
     public override string Name => "review_project";
@@ -146,7 +166,8 @@ public sealed class ReviewProjectTool(ProtonAnalysisService analysis, IProjectSe
                 ProtonFigure.Of(now.EntryCount, before?.EntryCount),
                 ProtonFigure.Of(now.ByPerson.Count, before?.ByPerson.Count),
                 before is not null && ProtonSignals.IsNotable(ProtonTrends.Change(total.Current, total.Previous!.Value), t.NotableHours, t),
-                people.Take(8).ToList());
+                people.Take(MaxContributors).ToList(),
+                Math.Max(0, people.Count - MaxContributors));
             refs.AddRange(hours.Contributors.Select(p => new ProtonRef(ProtonRefType.Person, p.Id!.Value, p.Name)));
             rules.AddRange([ProtonSignals.NotableHoursRule(t), ProtonAnalysisService.HoursAreRecorded]);
         }
@@ -195,14 +216,9 @@ public sealed class ReviewProjectTool(ProtonAnalysisService analysis, IProjectSe
             }
             if (await context.CanCallAsync(ProtonAnalysisService.MoneyAttention))
             {
-                var followUps = await analysis.MoneyAttentionAsync(project.Domain, cancellationToken);
-                var mine = followUps.Where(i => i.ProjectId == project.Id).ToList();
+                var mine = (await analysis.MoneyAttentionAsync(project.Domain, cancellationToken)).Where(i => i.ProjectId == project.Id);
                 signals.AddRange(ProtonAnalysisService.MoneySignals(mine, project.Domain));
-                if (mine.Count == 0 && followUps.Count >= Business.Finance.MoneyAttention.MaxItems)
-                {
-                    // the domain's list was full: this project may have a follow-up that didn't make the cut
-                    omitted.Add(ProtonAnalysisService.MoneyCapped(project.Domain));
-                }
+                omitted.Add("its cost budget: get_project_budget has it");
             }
 
             rules.Add(ProtonSignals.NotableMoneyRule(t));
@@ -301,7 +317,15 @@ public sealed record CompanyBlock(
     ProtonFigure OneOffExpenses,
     IReadOnlyList<CurrencyTotalResponse>? UnconvertedOneOffExpenses);
 
-public sealed record CompanySummary(IReadOnlyList<DomainSummary> Domains, CompanyBlock? Company, IReadOnlyList<AttentionItem> Attention, int MoreAttention);
+/// <param name="Attention">The 5 projects most worth a look.</param>
+/// <param name="MoreAttention">How many more projects had signals than are listed: get_attention lists them.</param>
+/// <param name="AttentionTotals">Every signal added up by kind and business, those not listed included.</param>
+public sealed record CompanySummary(
+    IReadOnlyList<DomainSummary> Domains,
+    CompanyBlock? Company,
+    IReadOnlyList<AttentionItem> Attention,
+    int MoreAttention,
+    IReadOnlyList<ProtonSignalTotal> AttentionTotals);
 
 /// <summary>The company at a glance for a period, against the one before, made only of what this user may see.</summary>
 public sealed class GetCompanySummaryTool(
@@ -326,8 +350,8 @@ public sealed class GetCompanySummaryTool(
         "sees, projects (active, on hold, started, completed, overdue, target soon, idle), Design hours with the busiest " +
         "projects, requirements due and overdue, money received, cost and period cash profit (received − cost); the company " +
         "overhead charged to the period (by calendar days, as the Company overview charges it) and the one-off company " +
-        "expenses spent in it; and the top attention " +
-        "items. Blocks the user may not see are left out and named in basis.omitted.";
+        "expenses spent in it; and the 5 projects most worth a look, with the totals of everything the attention rules found " +
+        "(get_attention lists the rest). Blocks the user may not see are left out and named in basis.omitted.";
 
     public override bool Heavy => true;
 
@@ -457,7 +481,7 @@ public sealed class GetCompanySummaryTool(
         var attention = ProtonAttention.Items(groups);
         refs.AddRange(ProtonAttention.Refs(attention));
 
-        return new ProtonToolOutput(new CompanySummary(domains, company, attention, more), refs.DistinctBy(r => (r.Type, r.Id)).ToList(), pair.Current)
+        return new ProtonToolOutput(new CompanySummary(domains, company, attention, more, ProtonSignals.Totals(scan.Signals)), refs.DistinctBy(r => (r.Type, r.Id)).ToList(), pair.Current)
         {
             Basis = ProtonAnalysis.Basis(
                 "Company summary", pair, string.Join(" and ", context.Access.VisibleBusinesses), rules.Concat(scan.Rules), omitted.Concat(scan.Omitted)),
@@ -600,12 +624,26 @@ public sealed record AttentionInput
     [Description("Only this domain; every domain the user sees when not given.")]
     public ProtonDomain? Domain { get; init; }
 
-    [Description("Items to return, 1 to 10 (default 8).")]
+    [Description("Items to return, 1 to 15 (default 10).")]
     public int? Limit { get; init; }
+
+    [Description("Items to skip: next_offset of the call before, to read the rest. Default 0.")]
+    public int? Offset { get; init; }
 }
 
-/// <param name="More">How many more projects had signals than are listed.</param>
-public sealed record AttentionList(IReadOnlyList<AttentionItem> Items, int More);
+/// <param name="Total">How many projects (and business-wide signals) the rules fired for, listed or not.</param>
+/// <param name="Totals">Every signal added up by kind and business, whatever part of the list this is.</param>
+/// <param name="Truncated">This isn't the whole list.</param>
+/// <param name="More">How many come after the ones listed.</param>
+/// <param name="NextOffset">The offset the rest starts at; empty when nothing is left.</param>
+public sealed record AttentionList(
+    int Total,
+    IReadOnlyList<ProtonSignalTotal> Totals,
+    IReadOnlyList<AttentionItem> Items,
+    bool Truncated,
+    int More,
+    int? NextOffset,
+    string? Note);
 
 /// <summary>
 /// "What should I look at?": deterministic signals from the approved and existing rules, one entry per project with
@@ -618,8 +656,10 @@ public sealed class GetAttentionTool(ProtonAnalysisService analysis) : ProtonToo
     public override string Description =>
         "What may need attention now: overdue invoices and projects, overdue requirements, costs past 85% of the " +
         "agreed revenue, target dates coming up, notable or unusual changes in weekly hours or monthly cost, idle projects, " +
-        "projects close to done, on hold, and Design employees not logging this week. Each item lists the measured " +
-        "facts and the rule that fired, most pressing first. Use it for 'what should I look at?'.";
+        "projects close to done, on hold, and Design employees not logging this week. totals counts everything the rules " +
+        "found, with the USD owed; items lists the projects most pressing first, each with the measured facts and the rule " +
+        "that fired, and the rest is read with offset. Cost budgets aren't among these rules: get_budget_overview. " +
+        "Use it for 'what should I look at?'.";
 
     public override bool Heavy => true;
 
@@ -628,10 +668,25 @@ public sealed class GetAttentionTool(ProtonAnalysisService analysis) : ProtonToo
     protected override async Task<ProtonToolOutput> RunAsync(AttentionInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var scan = await analysis.SignalsAsync(context, input.Domain?.Code(), cancellationToken);
-        var (groups, more) = ProtonSignals.Rank(scan.Signals, ProtonText.Limit(input.Limit, 8, 10));
+        var offset = Math.Max(0, input.Offset ?? 0);
+        var (groups, more) = ProtonSignals.Rank(scan.Signals, ProtonText.Limit(input.Limit, 10, 15), offset);
+        var total = offset + groups.Count + more;
+        if (groups.Count == 0 && offset > 0)
+        {
+            total = ProtonSignals.Rank(scan.Signals, int.MaxValue).Groups.Count;
+        }
+
         var items = ProtonAttention.Items(groups);
+        var list = new AttentionList(
+            total,
+            ProtonSignals.Totals(scan.Signals),
+            items,
+            offset > 0 || more > 0,
+            more,
+            ProtonAttention.Next(offset, items.Count, total),
+            ProtonAttention.Part(offset, items.Count, total, "projects") is { } part ? $"{part} The totals cover everything found." : null);
         var today = new ProtonPeriodPair(new DayRange(context.Today, context.Today), null, false, null);
-        return new ProtonToolOutput(new AttentionList(items, more), ProtonAttention.Refs(items).ToList())
+        return new ProtonToolOutput(list, ProtonAttention.Refs(items).ToList())
         {
             Basis = ProtonAnalysis.Basis(
                 "What may need attention", today, input.Domain?.Code() ?? string.Join(" and ", context.Access.VisibleBusinesses), scan.Rules, scan.Omitted),

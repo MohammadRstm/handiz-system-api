@@ -33,3 +33,7 @@ public sealed record DeadlineResponse(
 /// <param name="Total">How many there are; <paramref name="Items"/> holds the first 8.</param>
 /// <param name="Overdue">How many of them are overdue.</param>
 public sealed record UpcomingDeadlinesResponse(int Total, int Overdue, IReadOnlyList<DeadlineResponse> Items);
+
+/// <summary>A project's open requirements past their deadline.</summary>
+/// <param name="Oldest">The earliest of their deadlines.</param>
+public sealed record OverdueRequirementsResponse(long ProjectId, string ProjectTitle, int Count, DateOnly Oldest);

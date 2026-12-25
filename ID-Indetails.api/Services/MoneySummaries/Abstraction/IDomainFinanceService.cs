@@ -24,7 +24,18 @@ public interface IDomainFinanceService
 
     Task<FinanceCostsResponse> CostsAsync(string domain, FinancePeriodQuery query, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Every recorded expense of the business's projects up to a day, internal ones included, biggest first: what the
+    /// spending figures are added up from. Needs <c>financial:view</c>; a business the caller can't see is not found.
+    /// </summary>
+    /// <param name="from">The first day; null for all of them.</param>
+    Task<IReadOnlyList<ExpenseEntryResponse>> ExpenseEntriesAsync(string domain, DateOnly? from, DateOnly to, CancellationToken cancellationToken = default);
+
+    /// <summary>The dashboard's money follow-ups: the first <c>MoneyAttention.MaxItems</c> of them.</summary>
     Task<IReadOnlyList<MoneyAttentionResponse>> AttentionAsync(string domain, CancellationToken cancellationToken = default);
+
+    /// <summary>Every money follow-up of the domain, not only the dashboard's first few, for whoever may see those.</summary>
+    Task<IReadOnlyList<MoneyAttentionResponse>> EveryAttentionAsync(string domain, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The summary's period money (received, cost by source, profit) for several periods at once, for the domain and

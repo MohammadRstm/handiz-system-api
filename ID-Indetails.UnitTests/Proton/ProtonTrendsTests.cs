@@ -1,5 +1,6 @@
 using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Tools;
 using Shouldly;
 
 namespace ID_Indetails.UnitTests.Proton;
@@ -182,5 +183,53 @@ public class ProtonTrendsTests
         groups.Select(g => g.ProjectId).ShouldBe([3, 1, 2, 4]);
         groups[1].Signals.Select(s => s.Kind).ShouldBe([ProtonSignalKind.ProjectOverdue, ProtonSignalKind.Idle]);
         more.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Signals_are_added_up_whole_and_the_rest_of_the_list_is_read_from_an_offset()
+    {
+        ProtonSignal Overdue(long project, decimal amount, int days) => new(
+            ProtonSignalKind.OverdueInvoice, project, $"P{project}", "design", amount * days, "fact", "rule", Amount: amount, Days: days);
+        ProtonSignal[] signals =
+        [
+            Overdue(1, 1_000m, 40),
+            Overdue(2, 10_000m, 10),
+            Overdue(3, 6_000m, 10),
+            Overdue(3, 7_000m, 9), // two that press less than project 2's each, and more together
+            new(ProtonSignalKind.OverdueRequirements, 1, "P1", "design", 12, "fact", "rule", Count: 5, Days: 12),
+            new(ProtonSignalKind.NotLogging, null, null, "design", 3, "fact", "rule", Count: 3),
+        ];
+
+        ProtonSignals.Rank(signals, limit: 10).Groups.Select(g => g.ProjectId).ShouldBe([3, 2, 1, null]);
+        var (second, more) = ProtonSignals.Rank(signals, limit: 2, offset: 1);
+        second.Select(g => g.ProjectId).ShouldBe([2, 1]);
+        more.ShouldBe(1);
+        ProtonSignals.Rank(signals, limit: 2, offset: 9).ShouldSatisfyAllConditions(r => r.Groups.ShouldBeEmpty(), r => r.More.ShouldBe(0));
+
+        ProtonSignals.Totals(signals).ShouldBe(
+        [
+            new ProtonSignalTotal(ProtonSignalKind.OverdueInvoice, "design", 4, 3, 24_000m, 10_000m, 40),
+            new ProtonSignalTotal(ProtonSignalKind.OverdueRequirements, "design", 5, 1, null, null, 12),
+            new ProtonSignalTotal(ProtonSignalKind.NotLogging, "design", 3, 0, null, null, null),
+        ]);
+    }
+
+    [Theory]
+    [InlineData(0, 5, 5, null, null)]
+    [InlineData(0, 5, 9, 5, "items 1 to 5 of 9. 4 more aren't listed: call again with offset 5")]
+    [InlineData(5, 4, 9, null, "items 6 to 9 of 9")]
+    [InlineData(20, 0, 9, null, "Nothing is listed from offset 20: there are 9 items in all")]
+    public void A_part_of_a_list_says_so_and_where_the_rest_starts(int offset, int shown, int total, int? next, string? says)
+    {
+        ProtonAttention.Next(offset, shown, total).ShouldBe(next);
+        var part = ProtonAttention.Part(offset, shown, total, "items");
+        if (says is null)
+        {
+            part.ShouldBeNull();
+        }
+        else
+        {
+            part.ShouldNotBeNull().ShouldContain(says);
+        }
     }
 }

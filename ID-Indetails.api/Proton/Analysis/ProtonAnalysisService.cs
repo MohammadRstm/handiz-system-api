@@ -46,11 +46,11 @@ public sealed class ProtonAnalysisService(
     public const string NoProjects = "projects: need the project:view permission";
     public const string NoWorkDetail = "idle projects and weekly hours: need the work_entry:view_all permission";
     public const string NoExecutionHours = "hours: Execution doesn't log hours";
-    public const string HoursAreRecorded = "hours are the time people recorded, which isn't necessarily all the work done";
 
-    /// <summary>Said when a domain's money follow-ups reached their cap, so the list isn't read as every problem there is.</summary>
-    public static string MoneyCapped(string domain)
-        => $"money follow-ups in {domain}: only the {Business.Finance.MoneyAttention.MaxItems} most urgent are checked, there may be more";
+    /// <summary>Said wherever the attention rules looked at money: they watch the cost against the agreed revenue, not the cost budgets.</summary>
+    public const string NoBudgets = "cost budgets: these rules don't check them, get_budget_overview does";
+
+    public const string HoursAreRecorded = "hours are the time people recorded, which isn't necessarily all the work done";
 
     private const int PageSize = 100;
     private const int MaxPages = 20;
@@ -113,11 +113,12 @@ public sealed class ProtonAnalysisService(
         return all;
     }
 
+    /// <summary>Every money follow-up of the domain: the dashboard shows only the first few of them.</summary>
     public async Task<IReadOnlyList<MoneyAttentionResponse>> MoneyAttentionAsync(string domain, CancellationToken cancellationToken)
     {
         if (!_moneyAttention.TryGetValue(domain, out var items))
         {
-            items = await finance.AttentionAsync(domain, cancellationToken);
+            items = await finance.EveryAttentionAsync(domain, cancellationToken);
             _moneyAttention[domain] = items;
         }
 
@@ -135,7 +136,7 @@ public sealed class ProtonAnalysisService(
         var omitted = new List<string>();
         var rules = new List<string>
         {
-            ProtonSignals.OverdueRule, ProtonSignals.TargetSoonRule(t), ProtonSignals.CloseoutRule(t),
+            ProtonSignals.RankingRule, ProtonSignals.OverdueRule, ProtonSignals.TargetSoonRule(t), ProtonSignals.CloseoutRule(t),
         };
         var domains = domain is null ? context.Access.VisibleBusinesses.ToList() : [domain];
 
@@ -157,14 +158,9 @@ public sealed class ProtonAnalysisService(
 
             if (await context.CanCallAsync(MoneyAttention))
             {
-                var moneyItems = await MoneyAttentionAsync(code, cancellationToken);
-                signals.AddRange(MoneySignals(moneyItems, code));
+                signals.AddRange(MoneySignals(await MoneyAttentionAsync(code, cancellationToken), code));
                 signals.AddRange(await CostChangeSignalsAsync(code, context.Today, cancellationToken));
-                if (moneyItems.Count >= Business.Finance.MoneyAttention.MaxItems)
-                {
-                    // the dashboard's list stops at its most urgent items: more projects may have the same problem
-                    omitted.Add(MoneyCapped(code));
-                }
+                omitted.Add(NoBudgets);
             }
             else
             {
@@ -173,18 +169,12 @@ public sealed class ProtonAnalysisService(
 
             if (await context.CanCallAsync(Deadlines))
             {
-                var deadlines = await dashboard.DeadlinesAsync(code, cancellationToken);
-                signals.AddRange(deadlines.Items
-                    .Where(d => d.IsOverdue)
-                    .GroupBy(d => d.Project.Id)
-                    .Select(g => new ProtonSignal(
-                        ProtonSignalKind.OverdueRequirements, g.Key, g.First().Project.Title, code, g.Count(),
-                        $"{g.Count()} open requirement{(g.Count() == 1 ? " is" : "s are")} past {(g.Count() == 1 ? "its" : "their")} deadline (oldest {g.Min(d => d.Deadline):yyyy-MM-dd})",
-                        "an open requirement of an active or on-hold project past its deadline")));
-                if (deadlines.Overdue > deadlines.Items.Count(d => d.IsOverdue))
-                {
-                    omitted.Add($"overdue requirements: {deadlines.Overdue} in {code}, only the soonest are listed per project");
-                }
+                var overdue = await dashboard.OverdueByProjectAsync(code, cancellationToken);
+                signals.AddRange(overdue.Select(r => new ProtonSignal(
+                    ProtonSignalKind.OverdueRequirements, r.ProjectId, r.ProjectTitle, code, r.Count,
+                    $"{r.Count} open requirement{(r.Count == 1 ? " is" : "s are")} past {(r.Count == 1 ? "its" : "their")} deadline (oldest {r.Oldest:yyyy-MM-dd})",
+                    "an open requirement of an active or on-hold project past its deadline",
+                    r.Count, Days: context.Today.DayNumber - r.Oldest.DayNumber)));
             }
         }
 
@@ -197,7 +187,7 @@ public sealed class ProtonAnalysisService(
                 signals.Add(new ProtonSignal(
                     ProtonSignalKind.NotLogging, null, null, DomainCodes.Design, notLogging.Count!.Value,
                     $"{notLogging.Count} Design employee{(notLogging.Count == 1 ? " has" : "s have")} logged no work this week{(names.Length > 0 ? $" ({names}{(notLogging.Count > 3 ? ", …" : "")})" : "")}",
-                    "Design employees with no work logged this week; " + HoursAreRecorded));
+                    "Design employees with no work logged this week; " + HoursAreRecorded, notLogging.Count.Value));
             }
         }
 
@@ -232,7 +222,8 @@ public sealed class ProtonAnalysisService(
         if (ProjectOverdue.IsOverdue(p.TargetDate, p.Status, today))
         {
             var days = ProjectOverdue.DaysOverdue(p.TargetDate, p.Status, today) ?? 0;
-            yield return Signal(ProtonSignalKind.ProjectOverdue, days, $"target date {p.TargetDate:yyyy-MM-dd} passed {days} day{(days == 1 ? "" : "s")} ago", ProtonSignals.OverdueRule);
+            yield return Signal(ProtonSignalKind.ProjectOverdue, days, $"target date {p.TargetDate:yyyy-MM-dd} passed {days} day{(days == 1 ? "" : "s")} ago", ProtonSignals.OverdueRule)
+                with { Days = days };
         }
         else if (ProtonSignals.IsTargetSoon(p.TargetDate, p.Status, today, t))
         {
@@ -288,11 +279,14 @@ public sealed class ProtonAnalysisService(
         => items.Select(i => i.Kind switch
         {
             MoneyAttentionKind.OverdueInvoice => new ProtonSignal(
-                ProtonSignalKind.OverdueInvoice, i.ProjectId, i.ProjectTitle, domain, i.Amount ?? 0,
-                $"invoice {i.InvoiceNumber ?? "(no number)"}: {i.Amount:0.00} USD overdue by {i.DaysOverdue} days", "an issued invoice past its due date"),
+                ProtonSignalKind.OverdueInvoice, i.ProjectId, i.ProjectTitle, domain,
+                Business.Finance.MoneyAttention.OverdueWeight(i.Amount ?? 0, i.DaysOverdue ?? 0),
+                $"invoice {i.InvoiceNumber ?? "(no number)"}: {i.Amount:0.00} USD overdue by {i.DaysOverdue} days", "an issued invoice past its due date",
+                Amount: i.Amount ?? 0, Days: i.DaysOverdue),
             MoneyAttentionKind.FinishedOwed => new ProtonSignal(
                 ProtonSignalKind.FinishedOwed, i.ProjectId, i.ProjectTitle, domain, i.Amount ?? 0,
-                $"finished, with {i.Amount:0.00} USD still owed on its invoices", "a completed or archived project still owed on its invoices"),
+                $"finished, with {i.Amount:0.00} USD still owed on its invoices", "a completed or archived project still owed on its invoices",
+                Amount: i.Amount ?? 0),
             MoneyAttentionKind.NoPayment => new ProtonSignal(
                 ProtonSignalKind.NoPayment, i.ProjectId, i.ProjectTitle, domain, 0,
                 "an active client project with no agreed revenue set", "an active client project with no agreed revenue set"),

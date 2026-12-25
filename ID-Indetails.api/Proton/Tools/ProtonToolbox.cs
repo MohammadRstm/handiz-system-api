@@ -75,8 +75,10 @@ public sealed record ProtonToolResult(
 /// <summary>What the model is told of a dataset a tool returned: enough to show it, none of its values (they are in data).</summary>
 /// <param name="Forms">The forms it fits as it is.</param>
 /// <param name="Notes">What the answer should say with it: a period that isn't over, what was left out.</param>
+/// <param name="Extremes">Which rows have the most and the least of each figure (<see cref="Ui.ProtonExtremes"/>).</param>
 public sealed record ProtonDatasetNote(
-    string Id, string Title, string? Period, int Rows, int TotalRows, IReadOnlyList<string> Columns, IReadOnlyList<Ui.ProtonPresentForm> Forms, IReadOnlyList<string>? Notes);
+    string Id, string Title, string? Period, int Rows, int TotalRows, IReadOnlyList<string> Columns, IReadOnlyList<Ui.ProtonPresentForm> Forms, IReadOnlyList<string>? Notes,
+    IReadOnlyList<string>? Extremes);
 
 /// <summary>Which conversation, model and prompt the tools are used for: recorded with every proposed action.</summary>
 public sealed record ProtonOrigin(Guid ConversationId, string Model, string PromptVersion);
@@ -186,7 +188,8 @@ public sealed class ProtonToolbox(
                     h.Id, h.Dataset.Title, h.Dataset.Period, h.Dataset.Rows.Count, h.Dataset.Total,
                     h.Dataset.Columns.Select(c => c.Unit is { } unit ? $"{c.Key} ({unit.ToString().ToLowerInvariant()})" : c.Key).ToList(),
                     Ui.ProtonPresentationRules.FormsFor(h.Dataset),
-                    h.Dataset.Notes is { Count: > 0 } said ? said : null)).ToList();
+                    h.Dataset.Notes is { Count: > 0 } said ? said : null,
+                    Ui.ProtonExtremes.Of(h.Dataset))).ToList();
                 result = output.Proposal is { } proposal && tool is IProtonActionTool action
                     ? await ProposeAsync(session, action, input, proposal, output, watch, cancellationToken)
                     : output.FollowUp is { } followUp

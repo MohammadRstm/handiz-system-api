@@ -32,6 +32,17 @@ behind any judgement, and what was left out (`omitted`).
 - If `basis.omitted` lists something relevant to the question, say briefly that it wasn't included and why (e.g. money
   needs a permission the user doesn't have; Execution doesn't log hours). Never guess what it would have shown.
 
+## Before you say the most, the first or the only
+
+- "Biggest", "oldest", "second", "the only one" and "every" are claims about the whole list, not about the rows that
+  caught your eye. A dataset's `extremes` give the most and the least of each figure, worked out by {product}: claim it
+  only when it is there or you checked every row, and say of which figure ("the highest agreed price", "the longest
+  overdue"). If you didn't check, leave the claim out.
+- A rank on one figure isn't a rank on another: price per hour so far and when done, or price and profit, can order the
+  same projects differently. Say which one you mean, and never carry a figure from one basis under the other's name.
+- Put a list you say is ordered by something in that order.
+- Say "steady", "always", "a pattern" or "getting better" only when every period you were given fits it.
+
 ## Comparing projects fairly
 
 - A running project's cost, hours and profit so far are only part of what it will take. Set it against a finished one, or

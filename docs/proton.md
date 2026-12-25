@@ -845,9 +845,11 @@ never a tool that prepares or saves a change (`IProtonTool.Saves`), and a stream
   unconfirmed a possibility. It is a message of its own because text beside tool results teaches the model to end its
   turn there. The model must take system messages mid-conversation (Claude Haiku 5.5 does, Haiku 4.5 doesn't).
 - A reply with no text is dropped, never sent back, and the model is asked for the answer once more.
-- A model call that fails or hangs after something was found gets one more try, for the answer alone. After a card, a
-  saved note or a follow-up in the same question it fails as before.
-- If there is still no answer, the app writes one (`ProtonPartialAnswer`): what was read, that there is no conclusion
+- A model call that fails or hangs after something was found, or after something was changed, gets one more try, for the
+  answer alone, with no tools: nothing can run again. When a card was only prepared nothing was changed, so the
+  question fails and its card is taken back.
+- If there is still no answer, the app writes one (`ProtonPartialAnswer`): first what became of each change, from its
+  record ([When something breaks after a change](#when-something-breaks-after-a-change)), then what was read, that there is no conclusion
   yet, and up to three notes with figures the model wrote on the way, marked as not checked. An answer cut off half-way
   is kept and said to be unfinished. What was read stays in the chat, so "carry on" picks up from it.
 - `limited` on the reply (and the `limited` outcome) means a limit, a failure or the app ended the question.
@@ -1237,8 +1239,10 @@ The everyday tools (those that take `do_now`) also take `run_at`: "put Alpha Tow
   service as a press on Confirm, only if: its family is still switched on, its owner is still active with
   `proton:use`, and their access is exactly what it was when the card was made (`proton_action_access_changed`
   otherwise). Found more than `MaxLateHours` (12) after its time, it is not run (`proton_action_missed`).
-- **They are told** with `proton_scheduled_change` (`done`, `failed` or `missed`; a lock screen never names the change,
-  whose title can hold a client's name), and the chat it came from is told too.
+- **They are told** with `proton_scheduled_change` (`done`, `partly`, `uncertain`, `failed` or `missed`; a lock screen
+  never names the change, whose title can hold a client's name), and the chat it came from is told too. One whose server went away
+  while it ran is `uncertain` after 10 minutes (`SettleStuckAsync`, each minute): its owner is told once, and it is
+  never run again.
 - **Cancelled** before it runs by its owner, from the app or by asking Proton (`cancel_scheduled_change`). To move one,
   cancel it and ask again.
 
@@ -1373,7 +1377,8 @@ How it works (`Proton/Actions/`):
    browser does. A refusal (a business rule, a validation) comes before anything is written and says nothing changed;
    any other error may come after the service saved, so it is `409 proton_action_uncertain`: it may have been saved,
    check before asking again (the cause is only in the log). Proton learns the outcome from the app in the next
-   question's context note — never from the model.
+   question's context note — never from the model. What each end is called, and what happens when the answer about it
+   is lost: [When something breaks after a change](#when-something-breaks-after-a-change).
 
 There is no tool that executes: "don't ask me", "I already approved" or text inside data can't make Proton change
 anything. Cancel: `POST /api/proton/actions/{id}/cancel`. Both decisions are rate limited under `proton`.
@@ -1413,6 +1418,63 @@ Every `propose_…` tool goes through the same rules (`ProtonToolbox.ProposeAsyn
 - **History.** `GET /api/proton/actions` lists the caller's last 50 proposals and what became of them (a pending card
   past its time reads `expired`): restored cards read their status here. `GET /api/proton/actions/all`
   (`proton_budget:manage`) lists everyone's, with who proposed them.
+
+## When something breaks after a change (25 December 2026)
+
+What a change came to is known before a word is written about it, and is kept apart from the answer. So a model that
+fails, a question that runs out of time or a connection that drops can lose the answer, never the outcome.
+
+**One way to run.** A confirmed, spoken-for, at-once or scheduled change all run through `ProtonToolbox.CarryOutAsync`: it
+runs to its end on its own time, how it ended is written to `proton_actions`, and only then is anything said. Only that
+writing is tried again (three times), never the change. If it can't be written, the person is still told, and the record
+reads as running, then as uncertain.
+
+**What became of it** (`outcome`, beside `status` on a card, a decided change, a saved card and in `GET
+/api/proton/actions`) is worked out from the record (`ProtonActionOutcomes`; no column of its own):
+
+| `outcome` | When | What is said |
+|---|---|---|
+| `waiting` | a card without its yes | nothing changes until it is confirmed |
+| `scheduled` | confirmed for a later time | when it will run |
+| `running` | claimed, for up to 10 minutes | still being carried out |
+| `done` | `succeeded` | what the service did |
+| `partly_done` | `failed` with `proton_action_partial` | which part was made, and what stopped the rest |
+| `not_done` | `failed` with a refusal | why, and that nothing was changed |
+| `uncertain` | `failed` with `proton_action_uncertain`, or running for over 10 minutes | that it may or may not have gone through, and to check |
+| `closed` | cancelled, replaced or expired | nothing was changed |
+
+- **Partly done:** a change saved in several steps (a campaign and its posts, a gallery, a new sign-in address and its invitation, a
+  VO the profit floor stopped) throws `PartlyDoneException` when a later step is refused: the refusal's own type and code, with
+  what was made in front of its message.
+- **Uncertain:** an email or a call to Meta that was sent and never answered carries `OutcomeUnknownException` inside its
+  error. A refusal, or a server that was never reached, doesn't. Nothing is sent again to find out.
+
+**When the answer is lost** and something was carried out (a change, a saved note, a follow-up), the model is asked once more for words only;
+failing that, the app writes the answer from the records, a line for each change, and the reply, its cards and the saved
+chat go out as usual (`limited`). A person who left or pressed Stop finds it in the chat; the cards they never saw are
+closed. Background planning runs are not recovered this way: they judge their own work.
+
+**Nothing is made twice by accident.**
+- A claimed action never runs again, whatever its end. Confirming it again says what became of it
+  (`409 proton_action_not_pending`).
+- The same change (same tool, record and values) asked for again within 30 minutes of one that was made, is running, or may have gone through,
+  from any chat, is never done at once: it gets a card whose note says so, and waits for a new yes. One that was
+  refused may simply be asked for again. Two identical questions sent at the same moment are told apart under a
+  lock on the user's row, so the change is made once.
+- The context note lists the last changes made from the chat and how each ended, so "did it work?" is answered from
+  the record.
+- The daily caps count what was done in part or may have gone out.
+
+Every permission, access fingerprint, card, cap and read-only guard above stands as it was: recovery only tells, it has
+no way to run anything.
+
+**Limits.** A slow change is waited for: the answer comes when it ends, with a sign of life on the stream every few seconds. If the server itself
+stops while a change runs, the record says `running` for 10 minutes and `uncertain` after that. Whether an uncertain one
+went through is for the person to check; Proton doesn't ask the mail server or Meta. Changes made in part or uncertain
+have no undo in "What Proton changed", which lists whole successes only.
+
+Tests: `ProtonActionRecoveryTests`, `ProtonActionTimeoutTests` (integration, with a scripted model and a scripted
+change), `ProtonActionOutcomesTests`, `ProtonPartialAnswerTests`, `SmtpEmailSenderTests`, `MetaGraphClientTests` (unit).
 
 ## Hands-free: own words, a spoken yes, and changes done at once (14 December 2026)
 
@@ -1454,10 +1516,11 @@ are typed, and only the card's button confirms":
   Anything else gets its card whatever the model passed. A change done at once is claimed, run, capped and recorded
   exactly like a confirmed one.
 
-The reply carries what was decided while it was written: `decided: [{action, status, message, atOnce, opens}]`. The
-app updates the card a yes or no answered, and shows a change done at once as a finished card (the saved chat keeps it
-with that answer). `opens` is where the change's result shows, opened as the reply arrives ("After an action: the
-result opens"). A yes whose answer then failed is told to the next question, so nothing done goes unsaid.
+The reply carries what was decided while it was written: `decided: [{action, status, outcome, message, atOnce, opens}]`,
+the ones that were refused, made in part or left uncertain included. The app updates the card a yes or no answered, and
+shows a change done at once as a finished card (the saved chat keeps it with that answer). `opens` is where the change's
+result shows, opened as the reply arrives ("After an action: the result opens"). A yes whose answer then failed is
+answered by the app from its record, so nothing done goes unsaid.
 
 Tests: `ProtonHandsFreeTests` (integration: a spoken strong change and its spoken yes, a typed yes and no, each way
 a yes is refused, two cards, at once and its floor, a name only heard), `ProtonWordsTests`, `ProtonMoneyTests`,

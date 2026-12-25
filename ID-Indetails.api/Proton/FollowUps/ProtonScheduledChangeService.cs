@@ -63,7 +63,7 @@ public sealed class ProtonScheduledChangeService(IProtonActionRepository actions
         }
 
         return new ProtonDecidedAction(
-            new ProtonPendingAction(action.PublicId, action.Tool, action.Risk, preview, action.ExpiresAt), ProtonActionStatus.Cancelled,
+            new ProtonPendingAction(action.PublicId, action.Tool, action.Risk, preview, action.ExpiresAt), ProtonActionStatus.Cancelled, ProtonActionOutcome.Closed,
             "Cancelled. It won't run, and nothing was changed.");
     }
 }

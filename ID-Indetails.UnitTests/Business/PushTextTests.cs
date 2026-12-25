@@ -222,6 +222,16 @@ public class PushTextTests
             (text.Title + text.Body).ShouldNotContain("Haddad");
         }
 
+        // made in part, or no one knows: never said to be done, or not done
+        foreach (var status in new[] { "partly", "uncertain" })
+        {
+            var text = PushText.ForNotification(NotificationKinds.ProtonScheduledChange, null, null,
+                Payload($$"""{"title":"Archive Haddad Holdings","status":"{{status}}","message":"Check it."}"""), 1);
+            text.Body.ShouldNotContain("was carried out.");
+            text.Body.ShouldNotContain("wasn't carried out");
+            (text.Title + text.Body).ShouldNotContain("Haddad");
+        }
+
         PushCategories.Of(NotificationKinds.ProtonFollowUp).ShouldBe(NotificationCategory.Work);
         PushCategories.Of(NotificationKinds.ProtonScheduledChange).ShouldBe(NotificationCategory.Work);
     }

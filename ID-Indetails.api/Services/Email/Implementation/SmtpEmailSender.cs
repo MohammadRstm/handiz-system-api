@@ -1,5 +1,8 @@
+using System.Net.Sockets;
 using ID_Indetails.api.Configuration.Options;
+using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Services.Email.Abstraction;
+using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Options;
@@ -8,7 +11,7 @@ using MimeKit;
 namespace ID_Indetails.api.Services.Email.Implementation;
 
 /// <summary>Sends email over SMTP (Mailpit locally, a real mail server in production).</summary>
-public sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSender
+public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<SmtpEmailSender> logger) : IEmailSender
 {
     private readonly EmailOptions _options = options.Value;
 
@@ -50,7 +53,24 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSend
             await client.AuthenticateAsync(_options.Username, _options.Password ?? string.Empty, cancellationToken);
         }
 
-        await client.SendAsync(mime, cancellationToken);
-        await client.DisconnectAsync(quit: true, cancellationToken);
+        try
+        {
+            await client.SendAsync(mime, cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or SocketException or TimeoutException or OperationCanceledException or ProtocolException)
+        {
+            // the server never answered, which it may have done after taking the message: a refusal is another exception
+            throw new OutcomeUnknownException("The mail server stopped answering while the message was being sent.", exception);
+        }
+
+        try
+        {
+            await client.DisconnectAsync(quit: true, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // the server has taken the message: a goodbye that fails doesn't undo that
+            logger.LogInformation("The mail server closed the connection badly after taking a message: {Reason}.", exception.GetType().Name);
+        }
     }
 }

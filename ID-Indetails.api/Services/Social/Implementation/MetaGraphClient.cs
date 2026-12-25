@@ -521,15 +521,21 @@ public sealed partial class MetaGraphClient(HttpClient http, IOptions<MetaOption
             token,
             cancellationToken);
 
-    /// <summary>One call, held to <paramref name="timeout"/> (the usual limit unless one is given: handing over a video takes longer).</summary>
+    /// <summary>
+    /// One call, held to <paramref name="timeout"/> (the usual limit unless one is given: handing over a video takes longer).
+    /// One that changes something and gets no clear answer may still have changed it, and its error says so inside
+    /// (<see cref="OutcomeUnknownException"/>). It is never sent again here.
+    /// </summary>
     private async Task<JsonDocument> SendAsync(
         Func<HttpRequestMessage> build, string bearer, CancellationToken cancellationToken, string scheme = "Bearer", TimeSpan? timeout = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout ?? TimeSpan.FromSeconds(Settings.TimeoutSeconds));
+        var changes = false;
         try
         {
             using var request = build();
+            changes = request.Method != HttpMethod.Get;
             request.Headers.Authorization = new AuthenticationHeaderValue(scheme, bearer);
             using var response = await http.SendAsync(request, limit.Token);
             var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(limit.Token), cancellationToken: limit.Token);
@@ -540,18 +546,22 @@ public sealed partial class MetaGraphClient(HttpClient http, IOptions<MetaOption
 
             using (json)
             {
-                throw Refused((int)response.StatusCode, json.RootElement);
+                throw Refused((int)response.StatusCode, json.RootElement, changes);
             }
         }
         catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning("Meta couldn't be reached or gave an answer that isn't JSON: {Reason}.", exception.GetType().Name);
-            throw new ServiceUnavailableException(ErrorCodes.SocialUnavailable, SocialRules.UnavailableMessage, exception);
+            throw new ServiceUnavailableException(ErrorCodes.SocialUnavailable, SocialRules.UnavailableMessage, changes ? Unanswered(exception) : exception);
         }
     }
 
+    private static OutcomeUnknownException Unanswered(Exception? exception = null)
+        => new("Meta was asked to change something and gave no clear answer.", exception);
+
     /// <summary>A failing or limiting Meta is "unavailable"; anything else is a refusal for the caller to explain.</summary>
-    private Exception Refused(int status, JsonElement body)
+    /// <param name="changes">The call was to change something: one Meta failed half way (a 5xx) may have done it.</param>
+    private Exception Refused(int status, JsonElement body, bool changes)
     {
         var error = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var found) ? found : default;
         var code = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var number) && number.TryGetInt32(out var value) ? value : (int?)null;
@@ -560,7 +570,7 @@ public sealed partial class MetaGraphClient(HttpClient http, IOptions<MetaOption
             "Meta answered {Status} (code {Code}, type {Type}, trace {Trace}): {Message}",
             status, code, Text(error, "type"), Text(error, "fbtrace_id"), message);
         return status >= 500 || status == 429 || (code is { } known && LimitCodes.Contains(known))
-            ? new ServiceUnavailableException(ErrorCodes.SocialUnavailable, SocialRules.UnavailableMessage)
+            ? new ServiceUnavailableException(ErrorCodes.SocialUnavailable, SocialRules.UnavailableMessage, changes && status >= 500 ? Unanswered() : null)
             : new MetaRefusedException(status, code, message, Text(error, "error_user_msg"));
     }
 

@@ -334,6 +334,31 @@ public class MetaGraphClientTests
         failure.Code.ShouldBe(ErrorCodes.SocialUnavailable);
     }
 
+    /// <summary>
+    /// A post Meta was asked to publish, with no clear answer, may be out: the error says so inside, so no one reports it
+    /// as not published. A read, a refusal or a limit changed nothing. None of them is sent again.
+    /// </summary>
+    [Fact]
+    public async Task Only_a_change_with_no_clear_answer_may_have_gone_through()
+    {
+        async Task<Exception> PublishAsync(Meta meta)
+        {
+            var failure = await Record.ExceptionAsync(() => Client(meta).AddPagePostAsync("page-token", "Hello", []));
+            meta.Asked.Count.ShouldBe(1);
+            return failure.ShouldNotBeNull();
+        }
+
+        OutcomeUnknownException.Caused(await PublishAsync(new Meta(HttpStatusCode.OK, "{}") { Unreachable = true })).ShouldBeTrue();
+        OutcomeUnknownException.Caused(await PublishAsync(new Meta(HttpStatusCode.OK, "<html>"))).ShouldBeTrue();
+        OutcomeUnknownException.Caused(await PublishAsync(new Meta(HttpStatusCode.BadGateway, "{}"))).ShouldBeTrue();
+        OutcomeUnknownException.Caused(await PublishAsync(new Meta(HttpStatusCode.TooManyRequests, "{}"))).ShouldBeFalse();
+        OutcomeUnknownException.Caused(await PublishAsync(new Meta(HttpStatusCode.BadRequest, """{"error":{"code":100,"message":"No."}}"""))).ShouldBeFalse();
+
+        var read = await Should.ThrowAsync<ServiceUnavailableException>(
+            () => Client(new Meta(HttpStatusCode.OK, "{}") { Unreachable = true }).InspectTokenAsync());
+        OutcomeUnknownException.Caused(read).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task An_instagram_post_s_figures_are_read_from_its_fields_and_its_insights()
     {

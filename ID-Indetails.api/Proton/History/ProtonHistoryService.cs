@@ -233,9 +233,10 @@ public sealed class ProtonHistoryService(
         }
 
         // a pending proposal past its time reads as expired, as a confirmation would find it
-        var status = action.Status == ProtonActionStatus.Pending && action.ExpiresAt <= clock.UtcNow ? ProtonActionStatus.Expired : action.Status;
+        var now = clock.UtcNow;
+        var status = action.Status == ProtonActionStatus.Pending && action.ExpiresAt <= now ? ProtonActionStatus.Expired : action.Status;
         return new ProtonStoredCardResponse(
-            new ProtonPendingAction(action.PublicId, action.Tool, action.Risk, preview, action.ExpiresAt), status, action.ErrorMessage);
+            new ProtonPendingAction(action.PublicId, action.Tool, action.Risk, preview, action.ExpiresAt), status, ProtonActionOutcomes.Of(action, now), action.ErrorMessage);
     }
 
     private static IReadOnlyList<string> Codes(string json) => Read<List<string>>(json) ?? [];

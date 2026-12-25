@@ -104,6 +104,9 @@ public sealed class ProtonToolbox(
 
     private const int MaxContentLength = 40_000;
 
+    /// <summary>How many times writing down how a change ended is tried: a dropped connection must not lose what is known.</summary>
+    private const int RecordTries = 3;
+
     private readonly ILogger _log = loggers.CreateLogger(LogCategory);
 
     public async Task<ProtonToolSession> OpenAsync(ClaimsPrincipal caller, long userId, ProtonOrigin origin, CancellationToken cancellationToken)
@@ -225,7 +228,9 @@ public sealed class ProtonToolbox(
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 _log.LogError(exception, "Proton tool {Tool} failed.", name);
-                result = Fail(name, input, ProtonToolStatus.Failed, "The data couldn't be read right now.", watch);
+                // what a change came to once it began is never an exception here (CarryOutAsync), so this one never began
+                result = Fail(name, input, ProtonToolStatus.Failed,
+                    tool is IProtonActionTool ? "The change couldn't be prepared right now. Nothing was changed." : "The data couldn't be read right now.", watch);
             }
         }
 
@@ -293,7 +298,7 @@ public sealed class ProtonToolbox(
                 card.Action.Id, card.Action.Tool, context.Turn, card.Status);
             if (decision.Failed)
             {
-                return Fail(tool.Name, input, ProtonToolStatus.Refused, $"It wasn't done: {card.Message}", watch) with { Decided = card };
+                return NotWholly(tool.Name, input, card, watch);
             }
 
             var scheduled = card.Status == ProtonActionStatus.Scheduled;
@@ -322,7 +327,9 @@ public sealed class ProtonToolbox(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             _log.LogError(exception, "Proton tool {Tool} failed.", tool.Name);
-            return Fail(tool.Name, input, ProtonToolStatus.Failed, "The card couldn't be answered right now. Ask the user to press its button instead.", watch);
+            return Fail(tool.Name, input, ProtonToolStatus.Failed,
+                "What became of the card couldn't be read just now, so say neither that it was done nor that it wasn't: ask the user to look " +
+                "at the card. Pressing its button again is safe, since a card never runs twice.", watch);
         }
     }
 
@@ -373,7 +380,8 @@ public sealed class ProtonToolbox(
     /// <summary>
     /// Stores a proposal as a pending action, up to the cap per conversation. An earlier card for the same tool and
     /// target is superseded, so a changed request always needs a new confirmation; other cards stay. Tells the model
-    /// nothing has changed yet.
+    /// nothing has changed yet. A change that was just made, or may have been (<see cref="RepeatedAsync"/>), always gets
+    /// a card that says so, even when it would have been done at once.
     /// </summary>
     private async Task<ProtonToolResult> ProposeAsync(
         ProtonToolSession session, IProtonActionTool tool, JsonElement input, ProtonProposal proposal, ProtonToolOutput output,
@@ -403,11 +411,26 @@ public sealed class ProtonToolbox(
             proposal = proposal with { Preview = proposal.Preview with { RunAt = runAt } };
         }
 
+        // Not begun once the question was stopped or its time is over. From here on it isn't left half stored.
+        cancellationToken.ThrowIfCancellationRequested();
         var targetType = proposal.Target?.Type.ToString().ToLowerInvariant();
-        if (await actions.CountPendingAsync(session.Origin.ConversationId, tool.Name, targetType, proposal.Target?.Id, now, cancellationToken) >= options.Value.Actions.MaxPendingActions)
+        if (await actions.CountPendingAsync(session.Origin.ConversationId, tool.Name, targetType, proposal.Target?.Id, now, CancellationToken.None) >= options.Value.Actions.MaxPendingActions)
         {
             throw new BusinessRuleException(ErrorCodes.ProtonTooManyPending,
                 $"{options.Value.Actions.MaxPendingActions} changes are already waiting for the user's Confirm: ask them to confirm or cancel one first.");
+        }
+
+        var settings = options.Value.Actions;
+        var atOnce = runAt is null && (tool.RunsAtOnce || (proposal.AskedAtOnce && MayRunNow(session.Context, tool, proposal.Preview)));
+        var overCap = false;
+        // Looked up and claimed under the person's lock: the same question sent twice at the same moment makes the change once.
+        await using var claiming = await unitOfWork.BeginTransactionAsync(CancellationToken.None);
+        await actions.LockProposerAsync(session.Access.UserId, CancellationToken.None);
+        var repeats = await RepeatedAsync(session, tool, proposal, targetType, now);
+        if (repeats is not null)
+        {
+            atOnce = false;
+            proposal = proposal with { Preview = proposal.Preview with { Note = $"{repeats} {proposal.Preview.Note}".TrimEnd() } };
         }
 
         var pending = new ProtonAction
@@ -431,11 +454,25 @@ public sealed class ProtonToolbox(
             PromptVersion = session.Origin.PromptVersion,
         };
         actions.Add(pending);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await actions.SupersedeAsync(pending.ConversationId, pending.Tool, pending.TargetType, pending.TargetId, pending.PublicId, now, cancellationToken);
-        if (runAt is null && (tool.RunsAtOnce || (proposal.AskedAtOnce && MayRunNow(session.Context, tool, proposal.Preview))))
+        await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        await actions.SupersedeAsync(pending.ConversationId, pending.Tool, pending.TargetType, pending.TargetId, pending.PublicId, now, CancellationToken.None);
+        if (atOnce)
         {
-            return await RunAtOnceAsync(session, tool, input, pending, proposal, output, watch);
+            overCap = await actions.CountConfirmedSinceAsync(pending.UserId, now.AddHours(-1), CancellationToken.None) >= settings.MaxConfirmedActionsPerHour;
+            if (overCap || !await actions.TryClaimAsync(pending.PublicId, pending.UserId, now, CancellationToken.None))
+            {
+                await actions.CloseAsync(pending.PublicId, ProtonActionStatus.Cancelled, now, CancellationToken.None);
+                overCap = true;
+            }
+        }
+
+        await claiming.CommitAsync(CancellationToken.None);
+        if (atOnce)
+        {
+            return overCap
+                ? Fail(tool.Name, input, ProtonToolStatus.Refused,
+                    $"{settings.MaxConfirmedActionsPerHour} changes were made through Proton in the last hour. Nothing was done: ask again a bit later, or make it in the app.", watch)
+                : await RunAtOnceAsync(session, tool, input, pending, proposal, output, watch);
         }
 
         session.Context.ActionPending = true;
@@ -445,7 +482,11 @@ public sealed class ProtonToolbox(
         var note = "Nothing has changed yet. The user now sees a card with exactly this. It is carried out when they press " +
                    "Confirm on it, or when they tell you yes in their own words (then call confirm_action). Tell them what " +
                    "will happen and ask them to confirm; never say it is done.";
-        if (proposal.AskedAtOnce)
+        if (repeats is not null)
+        {
+            note += $" {repeats} Tell the user that first: it is only made again if they say so, now that they know.";
+        }
+        else if (proposal.AskedAtOnce)
         {
             note += " It wasn't done at once: this change waits for the user's yes.";
         }
@@ -577,47 +618,127 @@ public sealed class ProtonToolbox(
     }
 
     /// <summary>
-    /// Runs an action with no card, the way a confirmation would run it: counted against the same hourly cap, claimed
-    /// so it can never run twice, outside the read-only guard, and recorded with how it ended. Once claimed it runs to
-    /// the end, whatever becomes of the request that asked for it. The app is told, so the person sees what was done.
+    /// The same change the user already had made lately, or that may have gone through, said for its card; null when there
+    /// is none. A lost answer or a double tap is asked again word for word, and only the user knows whether they want it
+    /// twice. A change that was refused may simply be asked for again.
+    /// </summary>
+    private async Task<string?> RepeatedAsync(ProtonToolSession session, IProtonActionTool tool, ProtonProposal proposal, string? targetType, DateTime now)
+    {
+        // a planning run in the background has no one to show a card to, and its own limits
+        if (session.Context.Background)
+        {
+            return null;
+        }
+
+        var asked = JsonSerializer.Deserialize<JsonElement>(proposal.Arguments);
+        var tried = await actions.TriedSinceAsync(
+            session.Access.UserId, tool.Name, targetType, proposal.Target?.Id, now - ProtonActionOutcomes.Recent, CancellationToken.None);
+        // compared by meaning: the database keeps JSON in its own order and spacing
+        var same = tried.FirstOrDefault(a => ProtonActionOutcomes.MayBeThere(ProtonActionOutcomes.Of(a, now))
+            && ProtonActionService.CallOf(a) is { } call && JsonElement.DeepEquals(call.Args, asked));
+        return same is null ? null
+            : ProtonActionOutcomes.RepeatNote(
+                ProtonActionOutcomes.Of(same, now),
+                clock.ToCompanyTime(ProtonActionOutcomes.StartedAt(same)).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                same.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Carries out a change that was claimed, and writes down how it ended: the one way every confirmed, at-once and
+    /// scheduled change runs. Claimed, it runs to the end on its own time, whatever becomes of the question, the
+    /// connection or the model; how it ended is known and recorded before a word is written about it; and it is never
+    /// tried again here, since a second try could do it twice.
+    /// </summary>
+    /// <param name="open">Opens the tools with the user's access as it is now.</param>
+    /// <param name="how">How it came to run, for the log.</param>
+    internal async Task<ProtonCarriedOut> CarryOutAsync(ProtonAction action, string arguments, Func<Task<ProtonToolSession>> open, string how)
+    {
+        ProtonCarriedOut ended;
+        ProtonActionService.Failure? failure = null;
+        try
+        {
+            var session = await open();
+            var done = await ExecuteAsync(session, action.Id, action.Tool, arguments, CancellationToken.None);
+            ended = new ProtonCarriedOut(ProtonActionOutcome.Done, done.Message, done, session);
+            _log.LogInformation("Proton action {ActionId} ({Tool}), {How}, succeeded on {ResultType} {ResultId}.",
+                action.PublicId, action.Tool, how, done.ResultType, done.ResultId);
+        }
+        catch (Exception exception)
+        {
+            // whatever the service staged before it failed must not be saved with the next thing this request writes
+            unitOfWork.DiscardChanges();
+            failure = ProtonActionService.FailureOf(exception);
+            ended = new ProtonCarriedOut(failure.Outcome, failure.Message, null, null, exception);
+            _log.Log(failure.Outcome == ProtonActionOutcome.Uncertain ? LogLevel.Error : LogLevel.Warning, exception,
+                "Proton action {ActionId} ({Tool}), {How}, ended as {Outcome} with {Code}.", action.PublicId, action.Tool, how, ended.Outcome, failure.Code);
+        }
+
+        await RecordAsync(action, ended, failure?.Code);
+        return ended;
+    }
+
+    /// <summary>
+    /// Writes down how a change ended. Only the writing is tried again, never the change. If it can't be written, the
+    /// answer still tells what happened, and the record goes on saying it is running, then that no one knows: it can't be
+    /// run again either way.
+    /// </summary>
+    private async Task RecordAsync(ProtonAction action, ProtonCarriedOut ended, string? code)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await actions.FinishAsync(action.PublicId, ended.Status, ended.Done?.ResultType, ended.Done?.ResultId, code,
+                    ended.Done is null ? ProtonActionService.Short(ended.Message) : null, clock.UtcNow, CancellationToken.None);
+                return;
+            }
+            catch (Exception exception) when (attempt < RecordTries)
+            {
+                _log.LogWarning(exception, "Proton action {ActionId} ended as {Outcome}, which couldn't be recorded yet.", action.PublicId, ended.Outcome);
+                await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt));
+            }
+            catch (Exception exception)
+            {
+                _log.LogError(exception, "Proton action {ActionId} ({Tool}) ended as {Outcome}, which couldn't be recorded.", action.PublicId, action.Tool, ended.Outcome);
+                return;
+            }
+        }
+    }
+
+    /// <summary>What the model is told of a change that wasn't wholly done, by how it ended. The app shows its card as it now is.</summary>
+    private static ProtonToolResult NotWholly(string name, JsonElement input, ProtonDecidedAction card, Stopwatch watch)
+    {
+        var said = card.Outcome switch
+        {
+            ProtonActionOutcome.Done => $"It had already been carried out, and wasn't done a second time. {card.Message}",
+            ProtonActionOutcome.Running => $"It is already being carried out, and wasn't started a second time. {card.Message}",
+            ProtonActionOutcome.PartlyDone => $"Only part of it was done: {card.Message} Tell the user which part was and which wasn't, and never propose the done part again.",
+            ProtonActionOutcome.Uncertain => $"It may or may not have been done: {card.Message} Say exactly that, never that it was done or that it failed, " +
+                "and check with a tool whether it is there before it is proposed again.",
+            ProtonActionOutcome.NotDone => $"It failed, and nothing was changed: {card.Message}",
+            _ => $"It wasn't done: {card.Message}",
+        };
+        return Fail(name, input, card.Outcome == ProtonActionOutcome.Uncertain ? ProtonToolStatus.Failed : ProtonToolStatus.Refused, said, watch) with { Decided = card };
+    }
+
+    /// <summary>
+    /// Runs an action with no card, the way a confirmation would run it: counted against the same hourly cap and claimed
+    /// (<see cref="ProposeAsync"/>) so it can never run twice, outside the read-only guard, and recorded with how it
+    /// ended. The app is told, so the person sees what was done, or that it wasn't.
     /// </summary>
     private async Task<ProtonToolResult> RunAtOnceAsync(
         ProtonToolSession session, IProtonActionTool tool, JsonElement input, ProtonAction pending, ProtonProposal proposal, ProtonToolOutput output,
         Stopwatch watch)
     {
-        var settings = options.Value.Actions;
-        if (await actions.CountConfirmedSinceAsync(pending.UserId, clock.UtcNow.AddHours(-1), CancellationToken.None) >= settings.MaxConfirmedActionsPerHour)
+        var ended = await CarryOutAsync(pending, proposal.Arguments, () => Task.FromResult(session), "run at once");
+        var decided = new ProtonDecidedAction(
+            new ProtonPendingAction(pending.PublicId, tool.Name, tool.Risk, proposal.Preview, pending.ExpiresAt, proposal.Target),
+            ended.Status, ended.Outcome, ended.Message, AtOnce: true);
+        if (ended.Done is not { } done)
         {
-            await actions.CloseAsync(pending.PublicId, ProtonActionStatus.Cancelled, clock.UtcNow, CancellationToken.None);
-            return Fail(tool.Name, input, ProtonToolStatus.Refused,
-                $"{settings.MaxConfirmedActionsPerHour} changes were made through Proton in the last hour. Nothing was done: ask again a bit later, or make it in the app.", watch);
+            return NotWholly(tool.Name, input, decided, watch);
         }
 
-        if (!await actions.TryClaimAsync(pending.PublicId, pending.UserId, clock.UtcNow, CancellationToken.None))
-        {
-            return Fail(tool.Name, input, ProtonToolStatus.Refused, "This was already being done. Check with a tool before asking again.", watch);
-        }
-
-        ProtonActionDone done;
-        try
-        {
-            done = await ExecuteAsync(session, pending.Id, tool.Name, proposal.Arguments, CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            var failure = ProtonActionService.FailureOf(exception);
-            var message = failure.Message.Length <= 500 ? failure.Message : failure.Message[..500];
-            await actions.FinishAsync(pending.PublicId, ProtonActionStatus.Failed, null, null, failure.Code, message, clock.UtcNow, CancellationToken.None);
-            _log.Log(failure.MaybeSaved ? LogLevel.Error : LogLevel.Warning, exception,
-                "Proton action {ActionId} ({Tool}), run at once, failed with {Code}.", pending.PublicId, tool.Name, failure.Code);
-            return Fail(tool.Name, input, failure.MaybeSaved ? ProtonToolStatus.Failed : ProtonToolStatus.Refused,
-                failure.MaybeSaved
-                    ? "Something went wrong while this was being done: it may or may not have been saved. Say so, and check with a tool before trying again."
-                    : $"It failed, and nothing was changed: {message}", watch);
-        }
-
-        await actions.FinishAsync(pending.PublicId, ProtonActionStatus.Succeeded, done.ResultType, done.ResultId, null, null, clock.UtcNow, CancellationToken.None);
-        _log.LogInformation("Proton action {ActionId} ({Tool}) ran at once on {ResultType} {ResultId}.", pending.PublicId, tool.Name, done.ResultType, done.ResultId);
         var opens = await OpensAsync(session, tool.Name, proposal.Arguments, done, proposal.Preview);
         var model = new
         {
@@ -628,19 +749,9 @@ public sealed class ProtonToolbox(
             note = "This was done at once: there is no card, and nothing for the user to confirm. Tell them exactly what was done, " +
                    "what wasn't and why, and who was told." + Opened(opens),
         };
+        // told as done whatever became of its result: one too long for the model is still a change that was made
         var result = Ok(tool.Name, input, model, output, watch);
-        if (result.Status != ProtonToolStatus.Ok)
-        {
-            return result;
-        }
-
-        return result with
-        {
-            Decided = new ProtonDecidedAction(
-                new ProtonPendingAction(pending.PublicId, tool.Name, tool.Risk, proposal.Preview, pending.ExpiresAt, proposal.Target),
-                ProtonActionStatus.Succeeded, done.Message, AtOnce: true) { Opens = opens },
-            UiCommand = opens ?? result.UiCommand,
-        };
+        return result with { Decided = decided with { Opens = opens }, UiCommand = opens ?? result.UiCommand };
     }
 
     /// <summary>
@@ -721,7 +832,7 @@ public sealed class ProtonToolbox(
     /// Runs a confirmed action: only if the user still passes the write endpoint's policies now, and outside the
     /// read-only guard. The tool re-validates its stored request and calls the existing service.
     /// </summary>
-    internal async Task<ProtonActionDone> ExecuteAsync(
+    private async Task<ProtonActionDone> ExecuteAsync(
         ProtonToolSession session, long actionId, string name, string arguments, CancellationToken cancellationToken)
     {
         var tool = session.Tools.OfType<IProtonActionTool>().FirstOrDefault(t => t.Name == name);
@@ -779,16 +890,15 @@ public sealed class ProtonToolSession(
     /// <summary>What is left of the question's time for lookups: a lookup gets no longer, a tool that prepares or saves a change keeps its own limit.</summary>
     internal TimeSpan? MaxToolTime { get; set; }
 
+    /// <summary>Running it can change something: a tool that proposes a change (it may be done at once), or a yes to a card.</summary>
+    internal bool Changes(string name) => tools.Any(t => t.Name == name && t is IProtonActionTool or IProtonDecisionTool { Confirms: true });
+
     internal bool IsHeavy(string name) => tools.Any(t => t.Name == name && t.Heavy);
 
     internal bool Computes(string name) => tools.Any(t => t.Name == name && t.Computes);
 
     public Task<ProtonToolResult> RunAsync(string name, JsonElement input, CancellationToken cancellationToken)
         => toolbox.RunAsync(this, name, input, cancellationToken);
-
-    /// <summary>For the confirmation flow only (<see cref="ProtonActionService"/>); no model ever reaches it.</summary>
-    internal Task<ProtonActionDone> ExecuteAsync(long actionId, string name, string arguments, CancellationToken cancellationToken)
-        => toolbox.ExecuteAsync(this, actionId, name, arguments, cancellationToken);
 
     /// <summary>Where the app opens once a confirmed change is done: its result's place, if this user may open it.</summary>
     internal Task<Ui.ProtonUiCommand?> OpensAsync(string name, string arguments, ProtonActionDone done, ProtonPreview? preview)

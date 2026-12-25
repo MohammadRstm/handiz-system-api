@@ -1,3 +1,4 @@
+using ID_Indetails.api.Constants;
 using ID_Indetails.api.Data;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Models;
@@ -35,11 +36,15 @@ public sealed class ProtonActionRepository(IdIndetailsDbContext db) : IProtonAct
 
     public Task<int> CountDoneSinceAsync(long userId, string tool, DateTime since, CancellationToken cancellationToken = default)
         => db.ProtonActions.CountAsync(a => a.UserId == userId && a.Tool == tool && a.CreatedAt >= since.AddHours(-1) && a.DecidedAt >= since
-            && (a.Status == ProtonActionStatus.Executing || a.Status == ProtonActionStatus.Succeeded), cancellationToken);
+            && (a.Status == ProtonActionStatus.Executing || a.Status == ProtonActionStatus.Succeeded
+                || (a.Status == ProtonActionStatus.Failed && (a.ErrorCode == ErrorCodes.ProtonActionPartial || a.ErrorCode == ErrorCodes.ProtonActionUncertain))),
+            cancellationToken);
 
     public Task<int> CountDoneSinceAsync(long userId, IReadOnlyCollection<string> tools, DateTime since, CancellationToken cancellationToken = default)
         => db.ProtonActions.CountAsync(a => a.UserId == userId && tools.Contains(a.Tool) && a.CreatedAt >= since.AddHours(-1) && a.DecidedAt >= since
-            && (a.Status == ProtonActionStatus.Executing || a.Status == ProtonActionStatus.Succeeded), cancellationToken);
+            && (a.Status == ProtonActionStatus.Executing || a.Status == ProtonActionStatus.Succeeded
+                || (a.Status == ProtonActionStatus.Failed && (a.ErrorCode == ErrorCodes.ProtonActionPartial || a.ErrorCode == ErrorCodes.ProtonActionUncertain))),
+            cancellationToken);
 
     public async Task<IReadOnlyList<ProtonAction>> MineAsync(long userId, int take, CancellationToken cancellationToken = default)
         => await db.ProtonActions.AsNoTracking().Where(a => a.UserId == userId).OrderByDescending(a => a.CreatedAt).Take(take).ToListAsync(cancellationToken);
@@ -70,6 +75,19 @@ public sealed class ProtonActionRepository(IdIndetailsDbContext db) : IProtonAct
             .ToListAsync(cancellationToken);
         return rows.Select(r => (r.Action, $"{r.FirstName} {r.LastName}".Trim() is { Length: > 0 } name ? name : r.Email)).ToList();
     }
+
+    public Task LockProposerAsync(long userId, CancellationToken cancellationToken = default)
+        => db.Database.ExecuteSqlAsync($"SELECT `id` FROM `users` WHERE `id` = {userId} FOR UPDATE", cancellationToken);
+
+    // proposed within the last confirmations' reach ((UserId, CreatedAt) index), as the counts above
+    public async Task<IReadOnlyList<ProtonAction>> TriedSinceAsync(
+        long userId, string tool, string? targetType, long? targetId, DateTime since, CancellationToken cancellationToken = default)
+        => await db.ProtonActions.AsNoTracking()
+            .Where(a => a.UserId == userId && a.CreatedAt >= since.AddHours(-1) && a.DecidedAt >= since
+                && a.Tool == tool && a.TargetType == targetType && a.TargetId == targetId
+                && (a.Status == ProtonActionStatus.Executing || a.Status == ProtonActionStatus.Succeeded || a.Status == ProtonActionStatus.Failed))
+            .OrderByDescending(a => a.Id)
+            .ToListAsync(cancellationToken);
 
     public async Task<bool> TryClaimAsync(Guid publicId, long userId, DateTime at, CancellationToken cancellationToken = default)
         => await db.ProtonActions
@@ -132,16 +150,24 @@ public sealed class ProtonActionRepository(IdIndetailsDbContext db) : IProtonAct
             .Take(take)
             .ToListAsync(cancellationToken);
 
-    public Task FinishAsync(
+    public async Task<IReadOnlyList<ProtonAction>> StuckScheduledAsync(DateTime before, int take, CancellationToken cancellationToken = default)
+        => await db.ProtonActions.AsNoTracking()
+            .Where(a => a.Status == ProtonActionStatus.Executing && a.RunAt <= before && a.DecidedAt <= before)
+            .OrderBy(a => a.Id)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+
+    public async Task<bool> FinishAsync(
         Guid publicId, ProtonActionStatus status, string? resultType, long? resultId, string? errorCode, string? errorMessage,
         DateTime at, CancellationToken cancellationToken = default)
-        => db.ProtonActions
-            .Where(a => a.PublicId == publicId && a.Status == ProtonActionStatus.Executing)
+        => await db.ProtonActions
+            .Where(a => a.PublicId == publicId && (a.Status == ProtonActionStatus.Executing
+                || (a.Status == ProtonActionStatus.Failed && a.ErrorCode == ErrorCodes.ProtonActionUncertain && errorCode != ErrorCodes.ProtonActionUncertain)))
             .ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Status, status)
                 .SetProperty(a => a.ResultType, resultType)
                 .SetProperty(a => a.ResultId, resultId)
                 .SetProperty(a => a.ErrorCode, errorCode)
                 .SetProperty(a => a.ErrorMessage, errorMessage)
-                .SetProperty(a => a.FinishedAt, at), cancellationToken);
+                .SetProperty(a => a.FinishedAt, at), cancellationToken) == 1;
 }

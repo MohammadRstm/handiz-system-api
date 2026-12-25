@@ -296,10 +296,11 @@ public sealed class ProposeDesignVoTool(
             // kept as a blocked change, as the endpoint's error handler would; said in words that match what happened to the VO
             await recorder.RecordAsync(refused, CancellationToken.None);
             var kept = refused.Id is { } id ? $"refused change {id}" : "a refused change";
-            throw new BusinessRuleException(ErrorCodes.ProfitFloor,
+            var floor = new BusinessRuleException(ErrorCodes.ProfitFloor,
                 $"The profit floor refused it: applying it would take {project.Title}'s profit to zero or below, so the price is unchanged at {DesignVoText.Usd(args.PriceBefore)}. "
-                + (args.Step == ProtonDesignVoStep.Create ? "The variation order was made but stays pending. " : "The variation order stays pending. ")
+                + (args.Step == ProtonDesignVoStep.Create ? "" : "The variation order stays pending. ")
                 + $"It was kept as {kept}: someone with financial:view can force it through (propose_blocked_change) or drop it.");
+            throw args.Step == ProtonDesignVoStep.Create ? new PartlyDoneException(floor, "The variation order was made, but it stays pending.") : floor;
         }
     }
 

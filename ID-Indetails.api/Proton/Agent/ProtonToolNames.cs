@@ -96,6 +96,10 @@ public static class ProtonToolNames
         return char.ToUpperInvariant(words[0]) + words[1..];
     }
 
+    /// <summary>The change a tool makes, in plain words, when it was never begun and so has no title of its own.</summary>
+    public static string Change(string tool)
+        => tool.StartsWith("propose_", StringComparison.Ordinal) ? Words(tool["propose_".Length..]) : "your answer to a card";
+
     private static string Words(string code)
         => string.Join(' ', code.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(w => Spelled.GetValueOrDefault(w, w)));
 }

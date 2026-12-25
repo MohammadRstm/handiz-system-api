@@ -8,7 +8,8 @@ namespace ID_Indetails.api.Jobs;
 /// Proton's follow-ups, every minute (Proton:FollowUps:Enabled): each person is told of what they asked it to keep
 /// track of as it falls due, and the changes people confirmed for a later time are carried out. Each scheduled change
 /// runs in its own scope, as its owner; one that fails is recorded and doesn't stop the rest. With several API
-/// instances, a change is claimed before it runs, so it runs once.
+/// instances, a change is claimed before it runs, so it runs once; one whose server went away while it ran is never run
+/// again, and its owner is asked to check it.
 /// </summary>
 public sealed class ProtonFollowUpJob(
     IServiceScopeFactory scopes,
@@ -35,7 +36,9 @@ public sealed class ProtonFollowUpJob(
                 IReadOnlyList<Guid> due;
                 await using (var scope = scopes.CreateAsyncScope())
                 {
-                    due = await scope.ServiceProvider.GetRequiredService<ProtonScheduledChangeRunner>().DueAsync(stoppingToken);
+                    var runner = scope.ServiceProvider.GetRequiredService<ProtonScheduledChangeRunner>();
+                    await runner.SettleStuckAsync(stoppingToken);
+                    due = await runner.DueAsync(stoppingToken);
                 }
 
                 foreach (var actionId in due)

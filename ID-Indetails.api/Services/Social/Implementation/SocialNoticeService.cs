@@ -30,7 +30,7 @@ public sealed class SocialNoticeService(
         SocialScheduledCampaignRequest request, bool byProton = false, CancellationToken cancellationToken = default)
     {
         var campaign = await campaigns.CreateAsync(request.Campaign, byProton, cancellationToken);
-        return await AddAsync(campaign.Id, campaign.Name, request.Posts, byProton, cancellationToken);
+        return await AddAsync(campaign.Id, campaign.Name, request.Posts, byProton, isNew: true, cancellationToken);
     }
 
     public async Task<SocialScheduledCampaignResponse> AddToCampaignAsync(
@@ -38,33 +38,50 @@ public sealed class SocialNoticeService(
     {
         // refuses a campaign that isn't there
         var campaign = await campaigns.GetAsync(campaignId, cancellationToken);
-        return await AddAsync(campaign.Id, campaign.Name, request.Posts, byProton, cancellationToken);
+        return await AddAsync(campaign.Id, campaign.Name, request.Posts, byProton, isNew: false, cancellationToken);
     }
 
-    /// <summary>Writes the posts into the campaign, then gives the ones that have a time that time, with one notice for the lot.</summary>
+    /// <summary>
+    /// Writes the posts into the campaign, then gives the ones that have a time that time, with one notice for the lot.
+    /// Each is saved on its own, so a refusal on the way says what was saved before it.
+    /// </summary>
     private async Task<SocialScheduledCampaignResponse> AddAsync(
-        long campaignId, string campaignName, IReadOnlyList<SocialScheduledPostRequest> added, bool byProton, CancellationToken cancellationToken)
+        long campaignId, string campaignName, IReadOnlyList<SocialScheduledPostRequest> added, bool byProton, bool isNew, CancellationToken cancellationToken)
     {
         var timed = new List<SocialNoticeScheduleItem>();
         var untimed = new List<SocialNotScheduledResponse>();
-        foreach (var item in added)
+        try
         {
-            var post = await posts.CreateAsync(item.Post with { CampaignId = campaignId }, byProton, item.ScheduledAt, cancellationToken);
-            if (item.ScheduledAt is { } at)
-            {
-                timed.Add(new SocialNoticeScheduleItem { PostId = post.Id, ScheduledAt = at });
-            }
-            else
-            {
-                untimed.Add(new SocialNotScheduledResponse(post.Id, NoTime));
-            }
+            return await WriteAsync();
+        }
+        catch (AppException refused) when (isNew || timed.Count + untimed.Count > 0)
+        {
+            throw new PartlyDoneException(refused,
+                $"{(isNew ? $"The campaign {campaignName} was saved with" : $"The campaign {campaignName} was given")} " +
+                $"{timed.Count + untimed.Count} of the {added.Count} posts, as drafts with no time set.");
         }
 
-        var outcome = timed.Count == 0
-            ? new SocialNoticeScheduleResponse([], [])
-            : await posts.ScheduleWithNoticeAsync(
-                new ScheduleSocialPostsWithNoticeRequest { Posts = timed }, campaignId, campaignName, cancellationToken);
-        return new SocialScheduledCampaignResponse(campaignId, campaignName, outcome.Scheduled, [.. outcome.NotScheduled, .. untimed]);
+        async Task<SocialScheduledCampaignResponse> WriteAsync()
+        {
+            foreach (var item in added)
+            {
+                var post = await posts.CreateAsync(item.Post with { CampaignId = campaignId }, byProton, item.ScheduledAt, cancellationToken);
+                if (item.ScheduledAt is { } at)
+                {
+                    timed.Add(new SocialNoticeScheduleItem { PostId = post.Id, ScheduledAt = at });
+                }
+                else
+                {
+                    untimed.Add(new SocialNotScheduledResponse(post.Id, NoTime));
+                }
+            }
+
+            var outcome = timed.Count == 0
+                ? new SocialNoticeScheduleResponse([], [])
+                : await posts.ScheduleWithNoticeAsync(
+                    new ScheduleSocialPostsWithNoticeRequest { Posts = timed }, campaignId, campaignName, cancellationToken);
+            return new SocialScheduledCampaignResponse(campaignId, campaignName, outcome.Scheduled, [.. outcome.NotScheduled, .. untimed]);
+        }
     }
 
     public async Task<SocialWithdrawnResponse> WithdrawCampaignAsync(long campaignId, CancellationToken cancellationToken = default)

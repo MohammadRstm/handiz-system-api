@@ -232,11 +232,13 @@ public sealed record ProtonCompanyFactResponse(string Id, string Text, ProtonFac
 /// <param name="CanManage">The caller adds and removes facts (company_settings:manage).</param>
 public sealed record ProtonCompanyFactsResponse(IReadOnlyList<ProtonCompanyFactResponse> Facts, int MaxFacts, int MaxChars, int UsedChars, bool CanManage);
 
+/// <param name="Outcome">What became of it, from its record: also where the app looks when an answer never came back.</param>
 public sealed record ProtonActionSummaryResponse(
     Guid Id,
     string Tool,
     string Title,
     ID_Indetails.api.Enums.ProtonActionStatus Status,
+    ID_Indetails.api.Enums.ProtonActionOutcome Outcome,
     DateTime CreatedAt,
     DateTime? DecidedAt,
     string? ResultType,
@@ -282,6 +284,7 @@ public sealed record ProtonStoredMessageResponse(
 public sealed record ProtonStoredCardResponse(
     ID_Indetails.api.Proton.Actions.ProtonPendingAction Card,
     ID_Indetails.api.Enums.ProtonActionStatus Status,
+    ID_Indetails.api.Enums.ProtonActionOutcome Outcome,
     string? Message);
 
 /// <summary>

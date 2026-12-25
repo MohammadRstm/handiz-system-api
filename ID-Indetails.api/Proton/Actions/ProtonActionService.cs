@@ -111,40 +111,27 @@ public sealed class ProtonActionService(
             throw NotPending(await actions.FindAsync(actionId, cancellationToken));
         }
 
-        ProtonActionDone done;
-        ProtonToolSession session;
-        try
+        var arguments = call.Args.GetRawText();
+        var ended = await toolbox.CarryOutAsync(
+            action, arguments,
+            () => toolbox.OpenAsync(caller, userId, new ProtonOrigin(action.ConversationId, action.Model, action.PromptVersion), CancellationToken.None),
+            inWords ? "confirmed in words" : "confirmed on its card");
+        Note(userId, action, ended.Outcome switch
         {
-            // claimed, it runs to the end: a closed browser or a dropped connection must not stop it half way
-            session = await toolbox.OpenAsync(caller, userId,
-                new ProtonOrigin(action.ConversationId, action.Model, action.PromptVersion), CancellationToken.None);
-            done = await session.ExecuteAsync(action.Id, action.Tool, call.Args.GetRawText(), CancellationToken.None);
-        }
-        catch (Exception exception)
+            ProtonActionOutcome.Done => $"The user confirmed \"{Title(action)}\" and it was done: {ended.Message}",
+            ProtonActionOutcome.PartlyDone => $"The user confirmed \"{Title(action)}\" but only part of it was done: {ended.Message} " +
+                "Never propose the done part again.",
+            ProtonActionOutcome.Uncertain => $"The user confirmed \"{Title(action)}\" but something went wrong while it was being made: it may or " +
+                "may not have been saved. Say so, and before proposing it again, check with a tool whether it is there.",
+            _ => $"The user confirmed \"{Title(action)}\" but it failed, and nothing was changed: {ended.Message}",
+        }, tell: !inWords);
+        if (ended is not { Done: { } done, Session: { } session })
         {
-            var failure = FailureOf(exception);
-            await actions.FinishAsync(actionId, ProtonActionStatus.Failed, null, null, failure.Code, Short(failure.Message), clock.UtcNow, CancellationToken.None);
-            Note(userId, action, failure.MaybeSaved
-                ? $"The user confirmed \"{Title(action)}\" but something went wrong while it was being made: it may or may not have been " +
-                  "saved. Say so, and before proposing it again, check with a tool whether it is there."
-                : $"The user confirmed \"{Title(action)}\" but it failed, and nothing was changed: {failure.Message}", tell: !inWords);
-            _log.Log(failure.MaybeSaved ? LogLevel.Error : LogLevel.Warning, exception,
-                "Proton action {ActionId} ({Tool}) failed with {Code}.", actionId, action.Tool, failure.Code);
-            if (failure.MaybeSaved)
-            {
-                // the client is told only what is safe to know: that it may have been saved; the cause is in the log
-                throw new ConflictException(failure.Code, failure.Message);
-            }
-
-            throw;
+            throw ended.ToThrow();
         }
 
-        await actions.FinishAsync(actionId, ProtonActionStatus.Succeeded, done.ResultType, done.ResultId, null, null, clock.UtcNow, CancellationToken.None);
-        Note(userId, action, $"The user confirmed \"{Title(action)}\" and it was done: {done.Message}", tell: !inWords);
-        _log.LogInformation("Proton action {ActionId} ({Tool}), confirmed {How}, succeeded on {ResultType} {ResultId}.",
-            actionId, action.Tool, inWords ? "in words" : "on its card", done.ResultType, done.ResultId);
         // the app opens where the result shows, so the person sees it there (unless they asked to stay where they are)
-        var opens = await session.OpensAsync(action.Tool, call.Args.GetRawText(), done, Preview(action));
+        var opens = await session.OpensAsync(action.Tool, arguments, done, Preview(action));
         return new ProtonActionOutcomeResponse(actionId, ProtonActionStatus.Succeeded, done.Message, done.Refs, opens is null ? [] : [opens]);
     }
 
@@ -162,7 +149,8 @@ public sealed class ProtonActionService(
     }
 
     /// <summary>What a yes or no in the user's own words came to.</summary>
-    /// <param name="Failed">It was a yes, and the change wasn't made: the card closed (expired, tried and failed, access changed).</param>
+    /// <param name="Failed">It was a yes, and it didn't make the whole change now: the card had closed (expired, access
+    /// changed, answered elsewhere), or it was tried and refused, made in part, or can't be told.</param>
     public sealed record WordDecision(ProtonDecidedAction Decided, IReadOnlyList<ProtonRef> Refs, ProtonUiCommand? Opens, bool Failed = false);
 
     /// <summary>The cards among <paramref name="actions"/> that still wait for an answer at <paramref name="now"/>.</summary>
@@ -217,36 +205,67 @@ public sealed class ProtonActionService(
                 ? await ConfirmAsync(caller, userId, card.Id, request, CancellationToken.None, inWords: true)
                 : await CancelAsync(userId, card.Id, request, CancellationToken.None, inWords: true);
             var opens = outcome.UiCommands.FirstOrDefault();
-            return new WordDecision(new ProtonDecidedAction(card, outcome.Status, outcome.Message) { Opens = opens }, outcome.Refs, opens);
+            return new WordDecision(new ProtonDecidedAction(card, outcome.Status, OutcomeOf(outcome.Status), outcome.Message) { Opens = opens }, outcome.Refs, opens);
         }
         catch (Exception exception) when (exception is AppException or ValidationException)
         {
             // refused with the card still waiting (a limit, a switch): the model is told why. Otherwise the card has
             // closed, and the app shows it as it now is.
+            var now = clock.UtcNow;
             var after = await actions.FindAsync(card.Id, CancellationToken.None);
-            if (after is null || (after.Status == ProtonActionStatus.Pending && after.ExpiresAt > clock.UtcNow))
+            if (after is null || (after.Status == ProtonActionStatus.Pending && after.ExpiresAt > now))
             {
                 throw;
             }
 
+            var failure = FailureOf(exception);
             var status = after.Status == ProtonActionStatus.Pending ? ProtonActionStatus.Expired : after.Status;
-            return new WordDecision(new ProtonDecidedAction(card, status, FailureOf(exception).Message), [], null, Failed: true);
+            var became = ProtonActionOutcomes.Of(after, now);
+            if (status == ProtonActionStatus.Executing && failure.Code != ErrorCodes.ProtonActionNotPending)
+            {
+                // it ended here and only its record couldn't be written: what is known of it is what to tell
+                (status, became) = (ProtonActionStatus.Failed, failure.Outcome);
+            }
+
+            return new WordDecision(new ProtonDecidedAction(card, status, became, failure.Message), [], null, Failed: true);
         }
     }
 
-    /// <param name="MaybeSaved">The change may have been written before it failed.</param>
-    public sealed record Failure(string Code, string Message, bool MaybeSaved);
+    private static ProtonActionOutcome OutcomeOf(ProtonActionStatus status) => status switch
+    {
+        ProtonActionStatus.Succeeded => ProtonActionOutcome.Done,
+        ProtonActionStatus.Scheduled => ProtonActionOutcome.Scheduled,
+        _ => ProtonActionOutcome.Closed,
+    };
+
+    /// <param name="Outcome">Refused with nothing changed, made in part, or not known.</param>
+    public sealed record Failure(string Code, string Message, ProtonActionOutcome Outcome)
+    {
+        /// <summary>The change may have been written, or sent, before it failed.</summary>
+        public bool MaybeSaved => Outcome == ProtonActionOutcome.Uncertain;
+    }
 
     /// <summary>
-    /// What a failed confirmation tells the user and the model. A refusal (a business rule, a validation) comes before the
-    /// service writes anything; any other error may come after its save, so it is never reported as "nothing changed".
+    /// What a failed change tells the user and the model. A refusal (a business rule, a validation) comes before the
+    /// service writes anything, unless it says which part it had already made. An outside service that was sent something
+    /// and never answered may have done it, and any other error may come after a save, so neither is ever reported as
+    /// "nothing changed".
     /// </summary>
     public static Failure FailureOf(Exception exception) => exception switch
     {
-        AppException app => new Failure(app.Code, app.Message, false),
+        PartlyDoneException partly => new Failure(
+            ErrorCodes.ProtonActionPartial,
+            OutcomeUnknownException.Caused(partly) ? $"{partly.Message} It may still have gone through: check before trying that part again." : partly.Message,
+            ProtonActionOutcome.PartlyDone),
+        _ when OutcomeUnknownException.Caused(exception) => new Failure(
+            ErrorCodes.ProtonActionUncertain,
+            "The service this goes through stopped answering, so it may or may not have gone through. Check before asking again.",
+            ProtonActionOutcome.Uncertain),
+        AppException app => new Failure(app.Code, app.Message, ProtonActionOutcomes.OfFailure(app.Code)),
         ValidationException validation => new Failure(
-            ErrorCodes.ValidationFailed, string.Join(" ", validation.Errors.Select(e => e.ErrorMessage).Distinct()), false),
-        _ => new Failure(ErrorCodes.ProtonActionUncertain, "Something went wrong while this was being made, and it may have been saved. Check before asking again.", true),
+            ErrorCodes.ValidationFailed, string.Join(" ", validation.Errors.Select(e => e.ErrorMessage).Distinct()), ProtonActionOutcome.NotDone),
+        _ => new Failure(ErrorCodes.ProtonActionUncertain,
+            "Something went wrong while this was being made, and it may have been saved. Check before asking again.", ProtonActionOutcome.Uncertain),
     };
 
     private const int Listed = 50;
@@ -262,8 +281,9 @@ public sealed class ProtonActionService(
     private ProtonActionSummaryResponse Summary(ProtonAction a, string? who)
     {
         // a pending proposal past its time reads as expired, as a confirmation would find it
-        var status = a.Status == ProtonActionStatus.Pending && a.ExpiresAt <= clock.UtcNow ? ProtonActionStatus.Expired : a.Status;
-        return new ProtonActionSummaryResponse(a.PublicId, a.Tool, Title(a), status, a.CreatedAt, a.DecidedAt, a.ResultType, a.ResultId, a.ErrorMessage, who);
+        var now = clock.UtcNow;
+        var status = a.Status == ProtonActionStatus.Pending && a.ExpiresAt <= now ? ProtonActionStatus.Expired : a.Status;
+        return new ProtonActionSummaryResponse(a.PublicId, a.Tool, Title(a), status, ProtonActionOutcomes.Of(a, now), a.CreatedAt, a.DecidedAt, a.ResultType, a.ResultId, a.ErrorMessage, who);
     }
 
     /// <summary>The caller's own action in that conversation, still pending. Anyone else's reads as not found.</summary>
@@ -278,12 +298,18 @@ public sealed class ProtonActionService(
         return action.Status == ProtonActionStatus.Pending ? action : throw NotPending(action);
     }
 
-    private static ConflictException NotPending(ProtonAction? action) => new(ErrorCodes.ProtonActionNotPending, action?.Status switch
+    /// <summary>Why a card can't be answered again: what already became of it, never that it could be run a second time.</summary>
+    private ConflictException NotPending(ProtonAction? action) => new(ErrorCodes.ProtonActionNotPending, action?.Status switch
     {
         ProtonActionStatus.Scheduled => "This change is already scheduled. You can cancel it before it runs.",
-        ProtonActionStatus.Executing => "This proposal is already being carried out.",
-        ProtonActionStatus.Succeeded => "This proposal was already carried out.",
-        ProtonActionStatus.Failed => "This proposal was already tried and failed. Ask me again if you want another go.",
+        ProtonActionStatus.Executing or ProtonActionStatus.Succeeded or ProtonActionStatus.Failed => ProtonActionOutcomes.Of(action, clock.UtcNow) switch
+        {
+            ProtonActionOutcome.Running => "This proposal is already being carried out.",
+            ProtonActionOutcome.Done => "This proposal was already carried out.",
+            ProtonActionOutcome.PartlyDone => $"Part of this proposal was already carried out. {action.ErrorMessage}",
+            ProtonActionOutcome.Uncertain => "This proposal was already tried, and it may or may not have gone through. Check before asking for it again.",
+            _ => "This proposal was already tried and failed. Ask me again if you want another go.",
+        },
         ProtonActionStatus.Cancelled => "This proposal was cancelled.",
         ProtonActionStatus.Superseded => "A newer proposal replaced this one.",
         _ => "This proposal has expired. Ask me again if you still want it.",

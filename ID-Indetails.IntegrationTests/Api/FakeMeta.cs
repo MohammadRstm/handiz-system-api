@@ -346,8 +346,9 @@ public sealed class FakeMeta : IMetaClient
         }
 
         var answer = act();
-        return LosesAnswerOf.Contains(call) ? throw NoAnswer() : Task.FromResult(answer);
+        return LosesAnswerOf.Contains(call) ? throw NoAnswer(new OutcomeUnknownException("Simulated: Meta stopped answering.")) : Task.FromResult(answer);
     }
 
-    private static ServiceUnavailableException NoAnswer() => new(ErrorCodes.SocialUnavailable, SocialRules.UnavailableMessage);
+    private static ServiceUnavailableException NoAnswer(Exception? cause = null)
+        => new(ErrorCodes.SocialUnavailable, SocialRules.UnavailableMessage, cause);
 }

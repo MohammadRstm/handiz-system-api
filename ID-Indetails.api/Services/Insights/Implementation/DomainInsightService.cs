@@ -322,13 +322,14 @@ public sealed class DomainInsightService(
         }
         else
         {
-            assumptions.Add("A department's budget is its share of the price plus its variation orders.");
+            assumptions.Add("A department's share of the price is its percentage of it plus its variation orders. It isn't the project's cost budget, " +
+                "which these rules don't check.");
         }
 
         var leftOut = new List<string> { "Internal projects: cost centres, never a risk of loss." };
         if (noAgreedAmount > 0)
         {
-            leftOut.Add($"{noAgreedAmount} running project{(noAgreedAmount == 1 ? "" : "s")} with no agreed amount yet: no standing, projection or department budget to check.");
+            leftOut.Add($"{noAgreedAmount} running project{(noAgreedAmount == 1 ? "" : "s")} with no agreed amount yet: no standing, projection or department's share to check.");
         }
 
         return new InsightBasisResponse(

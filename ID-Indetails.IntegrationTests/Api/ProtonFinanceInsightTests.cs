@@ -244,7 +244,8 @@ public class ProtonFinanceInsightTests(ProtonApiFactory api) : IClassFixture<Pro
             .ShouldBeGreaterThanOrEqualTo(200m);
         var twice = data["anomalies"]!.AsArray().Single(a => a!["item"]?.GetValue<string>() == licence)!;
         (twice["kind"]!.GetValue<string>(), twice["project_id"]!.GetValue<long>(), twice["usd"]!.GetValue<decimal>()).ShouldBe(("same_amount_twice", project.Id, 100m));
-        twice["expense_ids"]!.AsArray().Count.ShouldBe(2);
+        twice["expense_count"]!.GetValue<int>().ShouldBe(2);
+        twice["expenses"]!.AsArray().ShouldAllBe(e => e!["item"]!.GetValue<string>() == licence && e["project_id"]!.GetValue<long>() == project.Id);
         twice["fact"]!.GetValue<string>().ShouldContain($"2 expenses of 100 USD for \"{licence}\"");
         twice["rule"]!.GetValue<string>().ShouldContain("maybe one typed twice");
         design["basis"]!["partial"]!.GetValue<bool>().ShouldBeTrue();
@@ -430,8 +431,10 @@ public class ProtonFinanceInsightTests(ProtonApiFactory api) : IClassFixture<Pro
         data["current"]!["version"]!.GetValue<int>().ShouldBe(1);
         data["current"]!["total"]!.GetValue<decimal>().ShouldBe(2_000m);
         var line = data["lines"]!.AsArray().ShouldHaveSingleItem()!;
-        (line["category"]!.GetValue<string>(), line["cost"]!.GetValue<decimal>(), line["left"]!.GetValue<decimal>(), line["over"]!.GetValue<bool>())
-            .ShouldBe(("expenses", 500m, 1_500m, false));
+        (line["category"]!.GetValue<string>(), line["cost"]!.GetValue<decimal>(), line["left"]!.GetValue<decimal>(), line["used_pct"]!.GetValue<decimal>(),
+                line["standing"]!.GetValue<string>())
+            .ShouldBe(("expenses", 500m, 1_500m, 25m, "within"));
+        (data["whole"]!["cost"]!.GetValue<decimal>(), data["whole"]!["standing"]!.GetValue<string>()).ShouldBe((500m, "within"));
         data["versions"]!.AsArray().Count.ShouldBe(1);
         // no one is named beside an amount
         data.ToJsonString().ShouldNotContain("set_by");

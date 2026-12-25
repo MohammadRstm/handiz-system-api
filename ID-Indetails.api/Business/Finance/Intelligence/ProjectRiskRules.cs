@@ -7,7 +7,8 @@ namespace ID_Indetails.api.Business.Finance.Intelligence;
 
 /// <summary>
 /// The financial risks of one project, each from a stated rule: the profit floor's standing, the straight-line
-/// projection, refused changes still waiting, Design departments past their budget, a site's money running out (the
+/// projection, refused changes still waiting, Design departments past their share of the price (never the cost budget
+/// someone set, which <see cref="BudgetRules"/> measures), a site's money running out (the
 /// site money timeline's projection), costs with no exchange rate, and a settlement that ended at zero or below (Q10).
 /// Every figure comes from the shared calculator; nothing here judges a person.
 /// </summary>
@@ -17,7 +18,8 @@ public static class ProjectRiskRules
     /// <param name="SettlementMonths">How far back a settlement on a finished project is listed.</param>
     public sealed record Thresholds(int RunwayWorkingDays, int SettlementMonths);
 
-    /// <summary>A Design department's budget and labour cost, in USD, without its people.</summary>
+    /// <summary>A Design department's share of the price and labour cost, in USD, without its people.</summary>
+    /// <param name="Budget">Its percentage of the price plus its variation orders.</param>
     public sealed record Department(string Name, decimal Budget, decimal Cost);
 
     /// <param name="ProfitTaken">What the settlement took off the agreed profit, in USD net of TVA (positive).</param>
@@ -61,7 +63,8 @@ public static class ProjectRiskRules
 
     public const string BlockedChangeRule = "a change the profit floor refused, waiting to be forced or dismissed";
 
-    public const string DepartmentRule = "a department's labour cost past its budget (its share of the price, plus its variation orders)";
+    public const string DepartmentRule =
+        "a department's labour cost past its share of the price (plus its variation orders); not the project's cost budget, which is set apart";
 
     public const string UnconvertedRule = "costs with no exchange rate on their day, left out of cost and profit";
 
@@ -165,7 +168,7 @@ public static class ProjectRiskRules
         {
             var over = department.Cost - department.Budget;
             risks.Add(new Risk(ProjectRiskKind.DepartmentOverBudget, over, over,
-                $"{department.Name}: {Usd(department.Cost)} of labour on a budget of {Usd(department.Budget)}, {Usd(over)} over.", DepartmentRule));
+                $"{department.Name}: {Usd(department.Cost)} of labour against a share of the price of {Usd(department.Budget)}, {Usd(over)} past it.", DepartmentRule));
         }
 
         if (f.Unconverted.Count > 0)

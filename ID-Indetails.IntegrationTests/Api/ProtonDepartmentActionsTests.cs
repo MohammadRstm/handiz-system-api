@@ -78,14 +78,16 @@ public class ProtonDepartmentActionsTests(ProtonAllActionsApiFactory api) : ICla
         var data = withMoney["data"]!;
         var rows = data["departments"]!.AsArray();
         rows.Count.ShouldBe(2);
-        rows.ShouldAllBe(r => r!["share_percent"]!.GetValue<decimal>() == 50m && r["budget"]!.GetValue<decimal>() == 5000m && r["left"]!.GetValue<decimal>() == 5000m);
+        rows.ShouldAllBe(r => r!["share_percent"]!.GetValue<decimal>() == 50m && r["share_of_price"]!.GetValue<decimal>() == 5000m && r["left_of_share"]!.GetValue<decimal>() == 5000m);
+        // a share of the price is never called a budget
+        data.ToJsonString().ShouldNotContain("\"budget\"");
         data["history"]!.AsArray().ShouldHaveSingleItem()!["kind"]!.GetValue<string>().ShouldBe("Created");
 
         // an admin without financial:view sees who works on it and nothing about money or the history
         var (_, plain) = await ProposeAsync(admin, "get_project_departments", new { project_id = project.Id });
         var plainRows = plain["data"]!["departments"]!.AsArray();
         plainRows.Count.ShouldBe(2);
-        plainRows.ShouldAllBe(r => r!["share_percent"] == null && r["budget"] == null && r["people"] == null);
+        plainRows.ShouldAllBe(r => r!["share_percent"] == null && r["share_of_price"] == null && r["people"] == null);
         plain["data"]!["history"].ShouldBeNull();
 
         // the project's own card names its departments

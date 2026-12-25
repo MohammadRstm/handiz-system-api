@@ -1,4 +1,5 @@
 using ID_Indetails.api.DTO.Response.WorkEntries;
+using ID_Indetails.api.Enums;
 
 namespace ID_Indetails.api.DTO.Response.Projects;
 
@@ -19,6 +20,10 @@ public sealed record ProjectBudgetResponse(
     decimal Uncovered,
     IReadOnlyList<CurrencyAmountResponse> Unconverted,
     IReadOnlyList<ProjectBudgetVersionResponse> History);
+
+/// <summary>A project with its cost budget, among many: the same figures as its own budget page.</summary>
+/// <param name="Budget">Its latest version against the cost so far (its history holds only that one); null while it has none.</param>
+public sealed record ProjectWithBudgetResponse(long ProjectId, string Title, string Domain, ProjectStatus Status, ProjectBudgetResponse? Budget);
 
 /// <param name="Total">Its lines added up.</param>
 public sealed record ProjectBudgetVersionResponse(

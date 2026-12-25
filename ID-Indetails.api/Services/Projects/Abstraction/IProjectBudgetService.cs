@@ -10,6 +10,13 @@ public interface IProjectBudgetService
     Task<ProjectBudgetResponse> GetAsync(long projectId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Every project of the business, or of each business the caller sees, with its latest budget against the cost so
+    /// far, worked out as <see cref="GetAsync"/> does. Needs <c>financial:view</c>; a business the caller can't see is
+    /// not found.
+    /// </summary>
+    Task<IReadOnlyList<ProjectWithBudgetResponse>> OverviewAsync(string? domain, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Sets the next version with its reason: <c>financial:write</c> on a Design project, <c>project:pricing_manage</c>
     /// on an Execution site, and <c>financial:view</c> to see what it returns.
     /// </summary>

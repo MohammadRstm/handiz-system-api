@@ -20,6 +20,9 @@ public interface IProjectBudgetRepository
     /// <summary>Every version of the project's budget, newest first.</summary>
     Task<IReadOnlyList<ProjectBudgetRow>> ListAsync(long projectId, CancellationToken cancellationToken = default);
 
+    /// <summary>The latest version of each of these projects' budgets, by project id; a project with none is missing.</summary>
+    Task<IReadOnlyDictionary<long, ProjectBudgetRow>> LatestAsync(IReadOnlyCollection<long> projectIds, CancellationToken cancellationToken = default);
+
     /// <summary>Whether a line of any version of any project's budget is the team's.</summary>
     Task<bool> HasTeamAsync(long teamId, CancellationToken cancellationToken = default);
 

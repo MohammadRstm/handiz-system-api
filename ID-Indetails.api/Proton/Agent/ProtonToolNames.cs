@@ -31,6 +31,8 @@ public static class ProtonToolNames
         ["get_finance_projects"] = "Projects and money",
         ["get_money_by_month"] = "Money by month",
         ["detect_project_financial_risks"] = "Financial risks",
+        ["get_budget_overview"] = "Project budgets",
+        ["list_domain_expenses"] = "Expenses",
         ["simulate_project_financial_scenario"] = "What-if scenario",
         ["forecast_company_cash"] = "Cash forecast",
         ["analyze_labor_costs"] = "Labour costs",

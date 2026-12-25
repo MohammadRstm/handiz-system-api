@@ -1,4 +1,5 @@
 using ID_Indetails.api.Business.Common;
+using ID_Indetails.api.Business.Finance;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Enums;
 
@@ -24,6 +25,9 @@ public static class BudgetRules
 
     public const string Expenses = "expenses";
     public const string GroundLabour = "ground_labour";
+
+    /// <summary>A budget is near its amount past this share of it: where the dashboards warn of cost against the price.</summary>
+    public const decimal NearShare = MoneyAttention.CostWarning;
 
     private static readonly IReadOnlyList<string> DesignCategories = [Expenses];
 
@@ -107,6 +111,21 @@ public static class BudgetRules
             ? RuleDenial.Invalid(ErrorCodes.BudgetLineInvalid, "lines", "Each department or category is budgeted once.")
             : null;
     }
+
+    /// <summary>
+    /// Where a line, or a whole budget, stands against the cost so far. Only a cost above the amount is over: one spent
+    /// to the cent is used up. It says nothing about profit, which is measured against the price.
+    /// </summary>
+    public static BudgetStanding StandingOf(decimal amount, decimal cost)
+        => cost > amount ? BudgetStanding.Over
+            : amount == 0 ? BudgetStanding.Within
+            : cost == amount ? BudgetStanding.UsedUp
+            : cost > amount * NearShare ? BudgetStanding.Near
+            : BudgetStanding.Within;
+
+    /// <summary>The cost so far as a percentage of the amount, to one decimal; null on an amount of 0.</summary>
+    public static decimal? UsedPct(decimal amount, decimal cost)
+        => amount > 0 ? Math.Round(cost / amount * 100, 1, MidpointRounding.AwayFromZero) : null;
 
     /// <summary>The total of a version: its lines added up.</summary>
     public static decimal TotalOf(IEnumerable<Line> lines) => lines.Sum(l => l.Amount);

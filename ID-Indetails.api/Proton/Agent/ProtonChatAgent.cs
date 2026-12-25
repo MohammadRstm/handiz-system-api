@@ -155,7 +155,7 @@ public sealed class ProtonChatAgent(
                 Waiting = waiting, OwnWords = tools.Context.OwnWords, JustMade = JustMade(inChat),
                 CompanyFacts = await companyFacts.NoteAsync(access, cancellationToken),
                 MemoryFile = await memoryFile.NoteAsync(access, cancellationToken),
-                FollowUps = await FollowUpNoteAsync(access, cancellationToken),
+                FollowUps = await FollowUpNoteAsync(access, conversation, text, request.Page, cancellationToken),
             };
             return new ProtonQuestion(caller, userId, access, conversation, tools, request, text, notes, rolledOver, hold) { Shown = shown, Background = background };
         }
@@ -886,20 +886,20 @@ public sealed class ProtonChatAgent(
         var patient = client.WithOptions(o => o with { Timeout = TimeSpan.FromSeconds(options.Value.StreamQuestionTimeoutSeconds) });
         var message = new ProtonStreamedMessage();
         var before = kept.Length > 0 ? $"{kept}\n\n" : "";
+        var apart = false;
         try
         {
-        var apart = false;
             await foreach (var streamEvent in patient.Messages.CreateStreaming(request, patience.Token))
             {
                 message.Add(streamEvent.Json);
-                if (streamEvent.TryPickContentBlockDelta(out var block) && block.Delta.TryPickText(out var text))
-                {
                 // as in the finished answer (ProtonAnswerRules.Written): what it did between two texts sets them apart
                 if (streamEvent.TryPickContentBlockStart(out var started) && !started.ContentBlock.TryPickText(out _))
                 {
                     apart = writing;
                 }
 
+                if (streamEvent.TryPickContentBlockDelta(out var block) && block.Delta.TryPickText(out var text))
+                {
                     await listener.DeltaAsync(trip, (apart ? "\n\n" : before) + text.Text, cancellationToken);
                     (before, apart) = ("", false);
                     writing = true;
@@ -1016,14 +1016,16 @@ public sealed class ProtonChatAgent(
     }
 
     /// <summary>What the person asked Proton to keep track of, and the changes they confirmed for later, for a question's context.</summary>
-    private async Task<string?> FollowUpNoteAsync(UserAccess access, CancellationToken cancellationToken)
+    private async Task<string?> FollowUpNoteAsync(
+        UserAccess access, ProtonConversation conversation, string question, ProtonPageContext? page, CancellationToken cancellationToken)
     {
         if (!commitments.IsOn)
         {
             return null;
         }
 
-        var note = await commitments.NoteAsync(access, cancellationToken);
+        (ProtonRefType, long)? at = page is { EntityType: { } type, EntityId: { } id } ? (type, id) : null;
+        var note = await commitments.NoteAsync(access, question, at, conversation.FollowUpsTold, cancellationToken);
         var waiting = await scheduledChanges.MineAsync(access.UserId, cancellationToken);
         if (waiting.Count == 0)
         {

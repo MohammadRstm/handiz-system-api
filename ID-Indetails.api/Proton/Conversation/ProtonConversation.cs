@@ -127,6 +127,9 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
 
     public ConversationFocus Focus { get; } = new();
 
+    /// <summary>What Proton keeps track of for the user that this chat was already told of: each is brought up once.</summary>
+    public HashSet<long> FollowUpsTold { get; } = [];
+
     /// <summary>The records tools have returned in this conversation: the only ones Proton may offer as choices.</summary>
     public Dictionary<(ProtonRefType Type, long Id), ProtonRef> Known { get; } = [];
 

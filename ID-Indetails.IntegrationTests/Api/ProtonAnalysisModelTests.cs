@@ -28,6 +28,15 @@ public sealed class ProtonSmallBudgetApiFactory : ProtonAnalysisApiFactory
     protected override decimal MonthlyBudgetUsd => 0.9m;
 }
 
+public sealed class ProtonNoAnalysisApiFactory : ProtonAnalysisApiFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Proton:Analysis:Enabled", "false");
+    }
+}
+
 public abstract class ProtonAnalysisSteps(ProtonAnalysisApiFactory api) : ProtonBudgetSteps(api)
 {
     protected const string Everyday = "claude-haiku-5-5";
@@ -43,6 +52,9 @@ public abstract class ProtonAnalysisSteps(ProtonAnalysisApiFactory api) : Proton
     protected static string ModelOf(JsonNode request) => request["model"]!.GetValue<string>();
 
     protected JsonNode LastRun() => JsonNode.Parse(Api.Runs.Last())!;
+
+    protected async Task<ProtonBudgetResponse> BudgetAsync(AuthResponse who)
+        => await (await Steps.Client.GetAsync("/api/proton/budget", who.AccessToken)).ReadAsync<ProtonBudgetResponse>();
 
     protected async Task<ProtonUsage> LastRowAsync(Guid conversationId)
     {
@@ -104,6 +116,9 @@ public class ProtonAnalysisModelTests(ProtonAnalysisApiFactory api) : ProtonAnal
         const decimal everyday = (1200 * 0.10m + 80 * 0.50m + 400 * 0.01m) / 1_000_000m;
         const decimal analysis = (1200 * 2m + 80 * 10m + 400 * 0.10m) / 1_000_000m;
         (await LastRowAsync(reply.ConversationId)).CostUsd.ShouldBe(everyday + 2 * analysis, 0.00001m);
+        // the page that shows the spending names both
+        var budget = await BudgetAsync(superAdmin);
+        (budget.Model, budget.AnalysisModel).ShouldBe((Everyday, Analysis));
     }
 
     [Fact]
@@ -246,5 +261,21 @@ public class ProtonAnalysisBudgetTests(ProtonSmallBudgetApiFactory api) : Proton
         reply.Reply.ShouldBe("Cash holds up.");
         Models().ShouldBe([Everyday, Everyday, Everyday]);
         Run()["analysis"]!["started"]!.GetValue<bool>().ShouldBeFalse();
+    }
+}
+
+public class ProtonAnalysisOffTests(ProtonNoAnalysisApiFactory api) : ProtonAnalysisSteps(api), IClassFixture<ProtonNoAnalysisApiFactory>
+{
+    [Fact]
+    public async Task Switched_off_the_everyday_model_answers_everything()
+    {
+        var superAdmin = await SuperAdminAsync();
+        Api.Anthropic.Reply(Forecast(), Look("a"), FakeAnthropic.Text("Cash holds up."));
+
+        (await ChatAsync(superAdmin, "Will we be ok?")).Reply.ShouldBe("Cash holds up.");
+
+        Models().ShouldBe([Everyday, Everyday, Everyday]);
+        Run()["analysis"].ShouldBeNull();
+        (await BudgetAsync(superAdmin)).AnalysisModel.ShouldBeNull();
     }
 }

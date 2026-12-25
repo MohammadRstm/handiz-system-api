@@ -190,6 +190,7 @@ public sealed class ProtonUsageService(
         return new ProtonBudgetResponse(
             month,
             options.Value.Model,
+            options.Value.Analysis is { Enabled: true } analysis ? analysis.Model : null,
             options.Value.MonthlyBudgetUsd,
             topUps.Sum(t => t.AmountUsd),
             position.Limit,

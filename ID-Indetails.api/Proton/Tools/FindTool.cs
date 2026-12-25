@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Nodes;
 using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
@@ -78,6 +79,21 @@ public sealed class FindTool(
     public override string Name => "find";
 
     public override string Description => Described;
+
+    /// <summary>The kinds find looks through: the schema offers only these, not every kind a link can name.</summary>
+    private static readonly JsonObject Schema = SchemaWithSearchedKinds();
+
+    public override JsonObject InputSchema => (JsonObject)Schema.DeepClone();
+
+    private static JsonObject SchemaWithSearchedKinds()
+    {
+        var searched = ProtonTargets.Records.Where(r => r.Value.Search is not null || ByDefault.Contains(r.Key))
+            .Select(r => r.Key).Append(ProtonRefType.WebsiteProject).Distinct().Select(k => ProtonTargets.Name(k)).ToHashSet(StringComparer.Ordinal);
+        var schema = ProtonJson.SchemaOf(typeof(FindInput));
+        var kinds = schema["properties"]!["types"]!["items"]!;
+        kinds["enum"] = new JsonArray(kinds["enum"]!.AsArray().Select(k => k!.GetValue<string>()).Where(searched.Contains).Select(k => (JsonNode)k).ToArray());
+        return schema;
+    }
 
     // anyone who uses Proton, service staff included (they see no projects): each kind is searched through its own list
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationsController>(nameof(NotificationsController.List));

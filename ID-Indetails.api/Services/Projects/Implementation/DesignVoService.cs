@@ -41,6 +41,19 @@ public sealed class DesignVoService(
         return await DescribeAsync(await vos.ListAsync(projectId, cancellationToken), cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ProjectDesignVo>> ListAllAsync(DesignVoStatus? status, CancellationToken cancellationToken = default)
+    {
+        var actor = (await ActorAsync(cancellationToken)).Require(PermissionCodes.FinancialView);
+        if (!actor.CanSee(DomainCodes.Design))
+        {
+            throw new NotFoundException("Domain not found.");
+        }
+
+        var all = await vos.ListAllAsync(status, cancellationToken);
+        var described = await DescribeAsync(all, cancellationToken);
+        return described.Zip(all, (response, vo) => new ProjectDesignVo(response, vo.Project.Title)).ToList();
+    }
+
     public async Task<OutsideScopeResponse> OutsideScopeAsync(long projectId, CancellationToken cancellationToken = default)
     {
         var actor = (await ActorAsync(cancellationToken)).Require(PermissionCodes.FinancialView);

@@ -77,6 +77,30 @@ public class ProtonMemoryFileTests(ProtonMemoryFileApiFactory api) : IClassFixtu
     private async Task<ProtonMemoryNote> KeepAsync(AuthResponse who, string text)
         => (await Store.SaveAsync(who.User.Id, text, [], CancellationToken.None)).Saved.ShouldNotBeNull().Note;
 
+    /// <summary>What follows a note is only a closing line: it must not take the place of the answer written with it.</summary>
+    [Fact]
+    public async Task An_answer_written_in_the_same_step_as_a_note_is_kept()
+    {
+        var superAdmin = await SuperAdminAsync();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("list_projects", new { status = "active" }),
+            FakeAnthropic.Blocks("tool_use",
+                new { type = "text", text = "Two projects are late: Alpha and Beta." },
+                new { type = "tool_use", id = "toolu_2", name = "save_to_memory", input = new { note = "Asks about late projects on Mondays." } }),
+            FakeAnthropic.Text("Anything else?"),
+            // a line on the way to an answer is still only that
+            FakeAnthropic.Blocks("tool_use",
+                new { type = "text", text = "Let me note that first." },
+                new { type = "tool_use", id = "toolu_3", name = "save_to_memory", input = new { note = "Calls Beta the tower." } }),
+            FakeAnthropic.Text("The tower is Beta."));
+
+        var first = await AskAsync(superAdmin, new { text = "Which projects are late?" });
+        first.Reply.ShouldContain("Two projects are late: Alpha and Beta.");
+        first.Memory.ShouldHaveSingleItem();
+
+        (await AskAsync(superAdmin, new { text = "By the tower I mean Beta." })).Reply.ShouldBe("The tower is Beta.");
+    }
+
     [Fact]
     public async Task Proton_saves_a_note_by_itself_the_reply_says_so_and_a_later_chat_reads_it()
     {

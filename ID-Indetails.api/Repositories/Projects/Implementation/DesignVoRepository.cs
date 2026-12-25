@@ -20,6 +20,18 @@ public sealed class DesignVoRepository(IdIndetailsDbContext db) : IDesignVoRepos
             .ThenByDescending(v => v.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<DesignVo>> ListAllAsync(DesignVoStatus? status, CancellationToken cancellationToken = default)
+        => await db.DesignVos
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(v => v.Lines)
+            .Include(v => v.Allocations).ThenInclude(a => a.Team)
+            .Include(v => v.Project)
+            .Where(v => status == null || v.Status == status)
+            .OrderByDescending(v => v.CreatedAt)
+            .ThenByDescending(v => v.Id)
+            .ToListAsync(cancellationToken);
+
     public Task<DesignVo?> GetAsync(long id, CancellationToken cancellationToken = default)
         => db.DesignVos
             .AsNoTracking()

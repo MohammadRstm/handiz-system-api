@@ -15,6 +15,7 @@ using ID_Indetails.api.Services.Files.Abstraction;
 using ID_Indetails.api.Services.Portal.Abstraction;
 using ID_Indetails.api.Services.Reports.Abstraction;
 using ID_Indetails.api.Services.WorkEntries.Abstraction;
+using ID_Indetails.api.Validators.Reports;
 using Microsoft.Extensions.Options;
 
 namespace ID_Indetails.api.Proton.Tools;
@@ -99,7 +100,7 @@ public sealed class ListWorkEntriesTool(IWorkEntryQueryService workEntries, IClo
 
 public sealed record TimeSummaryInput
 {
-    [Description("Default this_month.")]
+    [Description("Default this_month. For anything else, custom with from and to: up to three years, so a project's whole life in one call.")]
     public ProtonPeriod? Period { get; init; }
 
     public DateOnly? From { get; init; }
@@ -145,11 +146,15 @@ public sealed class GetTimeSummaryTool(IReportService reports) : ProtonTool<Time
     private const int Top = 15;
     private const int TopClients = 10;
 
+    /// <summary>Past this many weeks they are left to the dataset: a long period is asked about for its totals.</summary>
+    private const int MostWeeks = 54;
+
     public override string Name => "get_time_summary";
 
     public override string Description =>
         "Hours logged in a period, totalled by project, by person and by client, with weekly totals. Filters: project, " +
-        "person, client. Use it for 'who worked most', 'which project took most time', 'compare months'. Design only.";
+        "person, client. Every project is in one call: don't ask for them one by one. Use it for 'who worked most', 'which project " +
+        "took most time', 'compare months'. Design only.";
 
     public override string? OnlyInDomain => DomainCodes.Design;
 
@@ -157,7 +162,7 @@ public sealed class GetTimeSummaryTool(IReportService reports) : ProtonTool<Time
 
     protected override async Task<ProtonToolOutput> RunAsync(TimeSummaryInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
-        var range = context.Period(input.Period, input.From, input.To, ProtonPeriod.ThisMonth);
+        var range = context.Period(input.Period, input.From, input.To, ProtonPeriod.ThisMonth, WorkReportQueryValidator.MaxDays);
         var query = new WorkReportQuery
         {
             From = range.From,
@@ -180,7 +185,7 @@ public sealed class GetTimeSummaryTool(IReportService reports) : ProtonTool<Time
             report.From, report.To, ProtonText.Hours(report.TotalMinutes), ProtonText.Hours(report.OvertimeMinutes),
             report.EntryCount, report.ProjectCount, report.PeopleCount,
             report.BusiestWeek is { } busiest ? Week(busiest) : null,
-            report.Weekly.Select(Week).ToList(),
+            report.Weekly.Count > MostWeeks ? [] : report.Weekly.Select(Week).ToList(),
             byProject,
             byPerson,
             report.ByClient.Take(TopClients).Select(c => new TimeByClient(c.ClientId, c.Name, ProtonText.Hours(c.Minutes))).ToList(),
@@ -195,11 +200,13 @@ public sealed class GetTimeSummaryTool(IReportService reports) : ProtonTool<Time
     /// <summary>Which lists stop at their first rows, so none is read as everyone; null when all are whole.</summary>
     private static string? CutNote(WorkReportResponse report)
     {
+        var weeks = report.Weekly.Count > MostWeeks ? "The weekly hours of so long a period are only in the dataset." : null;
         var cut = new[] { ("projects", Top, report.ByProject.Count), ("people", Top, report.ByPerson.Count), ("clients", TopClients, report.ByClient.Count) }
             .Where(l => l.Item3 > l.Item2)
             .Select(l => $"the {l.Item2} {l.Item1} with the most hours of {l.Item3}")
             .ToList();
-        return cut.Count == 0 ? null : $"Listed are only {string.Join(" and ", cut)}. The datasets hold the rest and the totals count everything.";
+        var lists = cut.Count == 0 ? null : $"Listed are only {string.Join(" and ", cut)}. The datasets hold the rest and the totals count everything.";
+        return lists is null ? weeks : weeks is null ? lists : $"{lists} {weeks}";
     }
 
     /// <summary>The same report as tables: weekly hours, and hours by project, person and client (each adds up to the total).</summary>

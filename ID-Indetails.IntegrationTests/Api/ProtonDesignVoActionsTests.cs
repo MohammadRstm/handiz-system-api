@@ -118,6 +118,40 @@ public class ProtonDesignVoActionsTests(ProtonAllActionsApiFactory api) : IClass
     }
 
     [Fact]
+    public async Task Every_projects_VOs_come_in_one_call_for_whoever_sees_Designs_money()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var (first, second) = (await ProjectAsync(superAdmin), await ProjectAsync(superAdmin));
+        var applied = await MakeAsync(superAdmin, first.Id, 2000m, apply: true);
+        var pending = await MakeAsync(superAdmin, second.Id, 700m);
+
+        var (_, read) = await ProposeAsync(superAdmin, "list_design_vos", new { }, "Which VOs are waiting for a client?");
+        var data = read["data"]!;
+        List<JsonNode> Of(params long[] ids) => data["vos"]!.AsArray().Where(v => ids.Contains(v!["id"]!.GetValue<long>())).Select(v => v!).ToList();
+        // newest first, each with its project
+        Of(applied.Id, pending.Id).Select(v => (v["id"]!.GetValue<long>(), v["project"]!.GetValue<string>(), v["status"]!.GetValue<string>()))
+            .ShouldBe([(pending.Id, second.Title, "pending"), (applied.Id, first.Title, "applied")]);
+        data["pending"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(1);
+        data["pending_usd"]!.GetValue<decimal>().ShouldNotBe(0m);
+
+        var (_, waiting) = await ProposeAsync(superAdmin, "list_design_vos", new { status = "pending" }, "Only those waiting");
+        waiting["data"]!["vos"]!.AsArray().ShouldAllBe(v => v!["status"]!.GetValue<string>() == "pending");
+        waiting["data"]!["applied"]!.GetValue<int>().ShouldBe(0);
+        waiting["data"]!["vos"]!.AsArray().ShouldContain(v => v!["id"]!.GetValue<long>() == pending.Id);
+
+        // an admin without financial:view has no such tool, and one of Execution with it can't reach Design's
+        var (_, refused) = await ProposeAsync(await AdminWithAsync(superAdmin), "list_design_vos", new { }, "Which VOs are waiting?");
+        Message(refused).ShouldContain("isn't available to this user");
+        var (_, _, execution) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Execution);
+        var granted = await Client.PutJsonAsync($"/api/users/{execution.User.Id}/permissions",
+            new { changes = new[] { new { code = PermissionCodes.FinancialView, action = "grant", reason = "Sites' money" } } }, superAdmin.AccessToken);
+        granted.IsSuccessStatusCode.ShouldBeTrue(await granted.Content.ReadAsStringAsync());
+        var (_, elsewhere) = await ProposeAsync(execution, "list_design_vos", new { }, "Which VOs are waiting?");
+        elsewhere["data"].ShouldBeNull();
+        elsewhere.ToJsonString().ShouldNotContain(second.Title);
+    }
+
+    [Fact]
     public async Task A_VO_is_made_and_applied_on_a_card_with_every_amount_typed_and_nothing_exists_until_Confirm()
     {
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();

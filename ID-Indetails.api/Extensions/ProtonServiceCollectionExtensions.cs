@@ -153,6 +153,7 @@ public static class ProtonServiceCollectionExtensions
         services.AddScoped<IProtonTool, GetClientsOverviewTool>();
         services.AddScoped<IProtonTool, GetCompanyCashTool>();
         services.AddScoped<IProtonTool, ListExpenseCategoriesTool>();
+        services.AddScoped<IProtonTool, ListExchangeRatesTool>();
         services.AddScoped<IProtonTool, GetCompanyByMonthTool>();
         services.AddScoped<IProtonTool, GetProjectBoaTool>();
         services.AddScoped<IProtonTool, ListExpensesTool>();

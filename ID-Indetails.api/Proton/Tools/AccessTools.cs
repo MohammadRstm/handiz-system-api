@@ -123,7 +123,7 @@ public sealed class GetMyNotificationSettingsTool(INotificationSettingsService s
 {
     public override string Name => "get_my_notification_settings";
 
-    public override string Description => "The user's own push settings: their quiet hours (company time) and the categories they muted.";
+    public override string Description => "The user's own notification settings on their phone: their quiet hours, when nothing is pushed at night (company time), and the categories they muted. propose_notification_settings changes them.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationSettingsController>(nameof(NotificationSettingsController.Get));
 

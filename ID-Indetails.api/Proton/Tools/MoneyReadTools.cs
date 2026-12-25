@@ -3,10 +3,12 @@ using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Business.Reports;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
+using ID_Indetails.api.DTO.Request.Billing;
 using ID_Indetails.api.DTO.Request.Clients;
 using ID_Indetails.api.DTO.Request.Finance;
 using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Boa.Abstraction;
 using ID_Indetails.api.Services.Clients.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
@@ -97,8 +99,9 @@ public sealed class GetPaymentHistoryTool(IProjectService projects) : ProtonTool
     public override string Name => "get_payment_history";
 
     public override string Description =>
-        "Every change of a project's agreed payment, newest first: the amount before and after (USD, net of TVA), the TVA " +
-        "rate, on Execution sites the supervision rate and permits, why it changed, who changed it and when.";
+        "The history of a project's price: every change of its agreed payment, newest first, with the amount before and after (USD, net " +
+        "of TVA), the TVA rate, on Execution sites the supervision rate and permits, why it changed, who changed it and when. Use it for " +
+        "\"has the price changed\", \"what was agreed at first\", \"who raised the fee\".";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.PaymentChanges));
 
@@ -504,4 +507,52 @@ public sealed class ListExpenseCategoriesTool(IExpenseCategoryService categories
     protected override async Task<ProtonToolOutput> RunAsync(ExpenseCategoriesInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => ProtonToolOutput.Of((await categories.ListAsync(input.Domain.Code(), cancellationToken))
             .Select(c => new ExpenseCategoryRow(c.Id, c.Code, c.Name, c.Removable)).ToList());
+}
+
+public sealed record ExchangeRatesInput
+{
+    [Description("One currency (ISO code, e.g. LBP); leave out for all of them.")]
+    public string? Currency { get; init; }
+}
+
+/// <param name="Automatic">Added by the daily feed, not by a person.</param>
+public sealed record ExchangeRateRow(DateOnly From, decimal RatePerUsd, bool Automatic);
+
+/// <param name="RatePerUsd">In force today, the newest one (none is dated ahead): how many units one US dollar buys.</param>
+/// <param name="Rates">Newest first.</param>
+public sealed record CurrencyRates(string Currency, decimal RatePerUsd, DateOnly Since, int Count, IReadOnlyList<ExchangeRateRow> Rates);
+
+public sealed record ExchangeRates(IReadOnlyList<CurrencyRates> Currencies, string Note);
+
+/// <summary>The company's exchange rates, as GET /api/exchange-rates returns them: the one in force and the ones before it.</summary>
+public sealed class ListExchangeRatesTool(IBillingSettingsService settings) : ProtonTool<ExchangeRatesInput>
+{
+    public const int MaxRates = 20;
+
+    public override string Name => "list_exchange_rates";
+
+    public override string Description =>
+        "The company's exchange rates against the US dollar, by currency (the Lebanese pound, LBP): the rate in force today and since when, and the " +
+        "earlier ones with their days, each added by the daily feed or by a person. What costs, overhead and invoices in another currency " +
+        "are converted at. propose_exchange_rate adds one.";
+
+    public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<BillingSettingsController>(nameof(BillingSettingsController.ListExchangeRates));
+
+    protected override async Task<ProtonToolOutput> RunAsync(ExchangeRatesInput input, ProtonToolContext context, CancellationToken cancellationToken)
+    {
+        var query = new ExchangeRateListQuery { Currency = string.IsNullOrWhiteSpace(input.Currency) ? null : input.Currency.Trim() };
+        await context.ValidateAsync(query, cancellationToken);
+        var rates = await settings.ListExchangeRatesAsync(query, cancellationToken);
+        var currencies = rates.GroupBy(r => r.Currency).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g =>
+        {
+            var newest = g.OrderByDescending(r => r.EffectiveFrom).ThenByDescending(r => r.Id).ToList();
+            return new CurrencyRates(g.Key, newest[0].RatePerUsd, newest[0].EffectiveFrom, newest.Count,
+                newest.Take(MaxRates).Select(r => new ExchangeRateRow(r.EffectiveFrom, r.RatePerUsd, r.Automatic)).ToList());
+        }).ToList();
+        return ProtonToolOutput.Of(new ExchangeRates(currencies,
+            currencies.Count == 0
+                ? "No rate is set for this currency: amounts in it can't be converted."
+                : "Units of the currency for one US dollar. Each day's amounts convert at the rate in force that day; the US dollar itself needs none."
+                    + (currencies.Any(c => c.Count > MaxRates) ? $" Listed are a currency's {MaxRates} newest rates; count is all of them." : "")));
+    }
 }

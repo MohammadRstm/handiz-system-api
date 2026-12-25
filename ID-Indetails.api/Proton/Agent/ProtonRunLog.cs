@@ -44,6 +44,8 @@ internal static class ProtonRunLog
                 calculations_limit = budget.MaxCalculations,
                 model_calls = turn.ModelCalls.Count,
                 model_calls_limit = limits.ModelCalls,
+                // of those, the ones the limit doesn't count
+                model_calls_searching = turn.SearchRounds,
                 heavy_limit = limits.HeavyToolCalls,
                 seconds_limit = (int)limits.Time.TotalSeconds,
                 repeated = budget.Repeated,
@@ -58,6 +60,8 @@ internal static class ProtonRunLog
                 ms = calls.Sum(c => c.ElapsedMs),
                 calls = calls.Select(c => new { tool = c.Tool, status = c.Status, ms = c.ElapsedMs }),
             },
+            // the tools each search loaded; the words searched for stay out, they can repeat the question
+            tool_searches = turn.ToolSearches.Count == 0 ? null : turn.ToolSearches,
             model_calls = turn.ModelCalls,
             // What the model held after its last call: not what was billed, which is every call's prompt added up (the
             // row's token columns, cached ones apart). Null when the provider worked inside that call; the chat's own

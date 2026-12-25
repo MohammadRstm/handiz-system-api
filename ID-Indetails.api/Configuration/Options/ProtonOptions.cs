@@ -93,8 +93,8 @@ public sealed class ProtonOptions
     public int MonthlyQuestionsPerUser { get; init; } = 300;
 
     /// <summary>
-    /// Past this many tools for a person, all but the core set are deferred and found through tool search, so the
-    /// model keeps choosing well as the list grows.
+    /// Past this many tools for a person, all but the core set are deferred: named in the prompt and loaded with
+    /// <c>search_tools</c>, so the model keeps choosing well as the list grows.
     /// </summary>
     [Range(10, 500)]
     public int DeferToolsAbove { get; init; } = 55;

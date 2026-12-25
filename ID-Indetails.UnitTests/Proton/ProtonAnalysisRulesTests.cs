@@ -11,6 +11,7 @@ public class ProtonAnalysisRulesTests
     [InlineData(false, 0, null)]
     [InlineData(false, 3, null)]
     [InlineData(false, 4, ProtonAnalysisReason.Lookups)]
+    [InlineData(true, 0, null)]
     [InlineData(true, 1, ProtonAnalysisReason.AnalysisTool)]
     [InlineData(true, 9, ProtonAnalysisReason.AnalysisTool)]
     public void A_question_is_analysis_by_what_it_used_or_how_much_it_put_together(bool analysed, int found, ProtonAnalysisReason? reason)

@@ -124,6 +124,22 @@ public class ProtonAnalysisModelTests(ProtonAnalysisApiFactory api) : ProtonAnal
     }
 
     [Fact]
+    public async Task Working_a_figure_out_from_what_was_found_is_analysis_and_arithmetic_alone_isnt()
+    {
+        var superAdmin = await SuperAdminAsync();
+        Api.Anthropic.Reply(FakeAnthropic.Blocks("tool_use", Sum("3000 * 0.15", "s1")), FakeAnthropic.Text("450."),
+            Look("a"), FakeAnthropic.Blocks("tool_use", Sum("200 * 1.1", "s2")), FakeAnthropic.Text("It would come to 220."));
+
+        await ChatAsync(superAdmin, "15% of 3,000?");
+        Status(1).ShouldBe("ok");
+        Models().ShouldBe([Everyday, Everyday]);
+
+        await ChatAsync(superAdmin, "What would a cost 10% more?");
+        Status(4).ShouldBe("ok");
+        Models().ShouldBe([Everyday, Everyday, Everyday, Everyday, Analysis]);
+    }
+
+    [Fact]
     public async Task An_analysis_that_couldnt_run_brings_no_analysis_model()
     {
         var superAdmin = await SuperAdminAsync();

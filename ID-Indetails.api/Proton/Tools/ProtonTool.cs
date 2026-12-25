@@ -25,8 +25,8 @@ public interface IProtonTool
     bool Heavy => false;
 
     /// <summary>
-    /// Its result has to be weighed, not just told: a comparison, a trend, a forecast, a what-if. A question that uses it
-    /// goes on with the analysis model (Proton:Analysis).
+    /// Its result has to be weighed, not just told: a comparison, a trend, a forecast, a what-if, a figure worked out from
+    /// others. A question that uses it goes on with the analysis model (Proton:Analysis).
     /// </summary>
     bool Analyzes => false;
 

@@ -899,7 +899,7 @@ work past an ordinary limit, and what the question says ("investigate", "in dept
 - It grows only while it is getting somewhere: a lookup has found something, the last two rounds of lookups weren't
   both without anything new (the same call again, or failures), and it has cost less than `QuestionHoldUsd`.
 - An investigation ends its lookups at its own limits, after two rounds with nothing new, or once it has cost
-  `QuestionHoldUsd` (what a question holds of the month's budget).
+  `QuestionHoldUsd` (what a question holds of the month's budget; more with the [analysis model](#which-model-answers)).
 - Buttons, choices and charts under an answer (`suggest_replies`, `offer_choices`, `present_data`) aren't lookups.
 - **Sums aren't lookups either** (24 December 2026). A tool that only works figures out (`IProtonTool.Computes`:
   `calculate`, `add_up`) reads nothing from the database, so it uses none of the lookups and has a limit of its own,
@@ -915,6 +915,38 @@ work past an ordinary limit, and what the question says ("investigate", "in dept
 over a third of the whole) is kept for it once something has been found: a lookup still running then is stopped, though
 never a tool that prepares or saves a change (`IProtonTool.Saves`), and a streamed model call that writes nothing for
 `ModelSilenceSeconds` (60) is given up.
+
+### Which model answers
+
+25 December 2026. Two models, by what a question turns out to need. On Proton's own questions the everyday model looks
+things up as well as a stronger one, and weighs what it found clearly worse; what was measured is in
+[proton-models.md](proton-models.md).
+
+| | Everyday (`Proton:Model`, Claude Haiku 5.5) | Analysis (`Proton:Analysis`, Claude Sonnet 5.6) |
+|---|---|---|
+| Used for | every question's start; questions asked aloud, replies that aren't streamed, background runs, the briefing, reply suggestions, and looking after a chat | the rest of a streamed chat question, once it turned out to be analysis |
+
+- **What makes a question analysis** (`Business/Proton/ProtonAnalysisRules.cs`), checked before each model call: it used a
+  tool whose result has to be weighed (`IProtonTool.Analyzes`: comparisons, trends, risks, workload, forecasts, what-ifs,
+  the budget overview), it worked a figure out itself from what it had looked up (`calculate`; a plain total, `add_up`,
+  doesn't count), or `AfterLookups` (4) different lookups found something. Failed or repeated lookups don't count,
+  and neither do the question's words.
+- **It moves once, and nothing is done twice.** The next call goes to the analysis model with the same instructions, tools
+  and messages, the reasoning so far included, so no lookup runs again and no model call is added.
+- **A question asked within `FollowUpMinutes` (5) of an analysis in the same chat starts with the analysis model**, which
+  still has the prompt cached and can read its own reasoning; the everyday model can't. If that question wasn't analysis
+  by what it did itself, the one after it is an everyday question again.
+- **The budget comes first.** The question's hold is raised to `Analysis:QuestionHoldUsd` (1.00 USD), which also becomes
+  what it may cost before its lookups end. When the budget has no room for that, or `MaxBudgetUsedPct` (80) of the month's
+  budget is used, the everyday model goes on and nobody is refused for it.
+- **If a call to the analysis model fails or hangs,** the everyday model makes that call again, tools and all, and finishes
+  the question.
+- `diagnostics.analysis` says why a question moved, at which call, whether there was room, and whether it fell back; each
+  call in `diagnostics.model_calls` names its model and is priced at that model's rates. The row's `model` is the one that
+  wrote the answer.
+- To compare or go back: `Proton__Analysis__Enabled=false` leaves everything to the everyday model. `Analysis:Model` can
+  also be the everyday model with a higher `Analysis:Effort`; set `Analysis:Prices` to match the model.
+- **A new tool** whose result has to be weighed overrides `Analyzes`, and joins the list in `ProtonToolCatalogTests`.
 
 **No empty answers.**
 - When lookups are over, sums included, the model can only write (`tool_choice: none`), and a system message after the tool results
@@ -935,7 +967,8 @@ never a tool that prepares or saves a change (`IProtonTool.Saves`), and a stream
 line, `Proton run {…}`, to the server's log with the row's id, tokens and cost beside it. It holds the budget (lookups
 and sums used, and their limits), when and why it grew, every model call (stop reason, tokens, reasoning tokens, time), every tool (status, time;
 completed, rejected, failed, repeated), the context after the last call, how many calls the provider searched in, how
-many of the chat's questions stood in a summary, why its lookups ended, whether the answer was asked for again and who wrote it, the effort and the time. It never holds the question, the answer, a
+many of the chat's questions stood in a summary, why its lookups ended, whether the answer was asked for again and who wrote it, the model of each call,
+why it changed, the effort and the time. It never holds the question, the answer, a
 tool's input or data, or the model's reasoning: names of tools, counts, times and money only. So deleting a chat leaves
 it, as it leaves the cost. No endpoint returns it; it is read from the database. For example, what ended questions
 early this month:
@@ -998,6 +1031,7 @@ with units and periods, assumptions and decisions, sums and conclusions, and wha
 - The latest questions stay word for word, their reasoning with them, while they come to a quarter of the limit or less.
   The summary takes the place of the rest, as one signed block that goes back unchanged with every later call. A later
   summary covers the earlier one.
+- The everyday model writes it, whichever answered: any of the models can read it.
 - Nobody waits. A question asked while the summary is written goes on with the whole chat, and the next one takes the
   summary in. The instructions, tools and settings stay the same, so the prompt stays cached.
 - Everything else about the chat stays: its id, the focus, the known records, the datasets, offered options and cards.
@@ -1904,7 +1938,7 @@ person's name or an amount, and `NoSearch` cases check that a question about how
   remaining, percentage) — never money. Only questions Proton used a tool for count (decision 19).
 - Cost is estimated from `Proton:Prices` (USD per million tokens), one model call at a time: a call whose prompt
   (cached or not) is longer than `LongPromptAboveTokens` is priced at the `Long…` rates, as Claude Haiku 5.5 bills it.
-  The prices must match `Proton:Model`. Each web search (when `Proton:Web` is on) adds `Prices:WebSearchUsd`. The
+  The prices must match `Proton:Model`; calls to the analysis model are priced from `Proton:Analysis:Prices`. Each web search (when `Proton:Web` is on) adds `Prices:WebSearchUsd`. The
   provider's bill is the truth; also set a spend limit on the Anthropic workspace as a backstop.
 
 | Endpoint | Permission | |
@@ -1979,6 +2013,7 @@ one question per campaign, in the background, as the person who started the run:
 | `ApiKey` | — | user secrets locally; `Proton__ApiKey` (`PROTON_API_KEY` in the server's `.env`) in production. Required when enabled: the API won't start without it |
 | `Model` | `claude-haiku-5-5` | change `Prices` with it. How the models compare on Proton's own questions: [proton-models.md](proton-models.md) |
 | `Effort` | `medium` | `low` … `max`. Medium since the money fixes: answers must keep agreed and received figures apart |
+| `Analysis` | on; `claude-sonnet-5-6`, `medium`, 4, 5, 1.00, 80 | [Which model answers](#which-model-answers): `Enabled`, `Model`, `Effort`, `AfterLookups` (1–60), `FollowUpMinutes` (0–60), `QuestionHoldUsd` (0–100), `MaxBudgetUsedPct` (1–100), and `Prices` with the same keys as `Prices` below (Claude Sonnet 5.6's list prices: 2 / 10 USD, cache reads 0.10, cache writes 2.50, one rate card) |
 | `MaxOutputTokens` | 8000 | per model call |
 | `MaxRoundTrips`, `MaxToolCallsPerQuestion` | 8, 12 | an ordinary question's model calls and lookups ([How far a question goes](#how-far-a-question-goes)) |
 | `MaxCalculationsPerQuestion` | 30 | sums (`calculate`, `add_up`) one question may have worked out, 1–200; they use no lookups |

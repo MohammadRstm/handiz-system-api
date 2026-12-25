@@ -3,7 +3,7 @@ namespace ID_Indetails.api.Business.Proton;
 /// <summary>What showed that a question is analysis.</summary>
 public enum ProtonAnalysisReason
 {
-    /// <summary>It ran a tool whose result has to be weighed: a comparison, a trend, a forecast, a what-if.</summary>
+    /// <summary>It ran a tool whose result has to be weighed (a comparison, a trend, a forecast), or worked a figure out from what it had looked up.</summary>
     AnalysisTool,
 
     /// <summary>It has put together what several lookups found.</summary>
@@ -20,10 +20,10 @@ public enum ProtonAnalysisReason
 public static class ProtonAnalysisRules
 {
     /// <summary>Why the question is analysis by what it has done so far; null while the everyday model is enough for it.</summary>
-    /// <param name="analysed">One of its tools gave a result to be weighed.</param>
+    /// <param name="analysed">One of its tools gave a result to be weighed. With nothing found yet that is only arithmetic.</param>
     /// <param name="found">Lookups that found something new.</param>
     public static ProtonAnalysisReason? ReasonFor(bool analysed, int found, int afterLookups)
-        => analysed ? ProtonAnalysisReason.AnalysisTool
+        => analysed && found > 0 ? ProtonAnalysisReason.AnalysisTool
             : found >= afterLookups ? ProtonAnalysisReason.Lookups
             : null;
 

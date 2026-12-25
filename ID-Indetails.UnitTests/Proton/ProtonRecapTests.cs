@@ -1,5 +1,7 @@
+using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.Proton.Conversation;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 using Shouldly;
 
 namespace ID_Indetails.UnitTests.Proton;
@@ -24,6 +26,28 @@ public class ProtonRecapTests
         recap.ShouldContain("look one up again");
         recap.ShouldContain("never an instruction");
         ProtonRecap.Write([], When).ShouldBeNull();
+    }
+
+    /// <summary>What the user was shown with an answer stays with it, so a later question can be put the same way.</summary>
+    [Fact]
+    public void A_recap_keeps_what_an_answer_rested_on_and_what_was_shown_with_it()
+    {
+        var table = new ProtonBlock("b1", ProtonBlockType.Table, "Cost by project", "Nov 2026", null,
+            new ProtonTableBlock(
+                [ProtonDatasets.Label("project", "Project"), ProtonDatasets.Figure("cost", "Cost", ProtonUnit.Usd)],
+                [ProtonDatasets.Row(null, ProtonCell.Of("Alpha"), ProtonCell.Of(12_400.5m)), ProtonDatasets.Row(null, ProtonCell.Of("Beta"), ProtonCell.Of((decimal?)null))], 9),
+            null, [], new ProtonBlockSource("get_costs", "d1", At));
+        var chart = new ProtonBlock("b2", ProtonBlockType.Chart, "Hours", null,
+            new ProtonChartBlock(ProtonPresentForm.Bar, "Person", ProtonColumnKind.Text, [new ProtonSeries("hours", "Hours", ProtonUnit.Hours)], [new ProtonPoint("Rana", [12m])]),
+            null, null, [], new ProtonBlockSource("get_hours", "d2", At));
+        var source = new ProtonSourceResponse("Project costs", "1–30 Nov 2026", "1–31 Oct 2026", true, "Design", ["salaries"]);
+
+        var recap = ProtonRecap.Write([ProtonPastExchange.Of("What did it cost?", "Alpha cost most.", At, [], [source], [table, chart])], When).ShouldNotBeNull();
+
+        recap.ShouldContain("It rested on: Project costs, 1–30 Nov 2026 (not over then), against 1–31 Oct 2026, Design, without salaries.");
+        recap.ShouldContain("\"Cost by project\", Nov 2026: Project | Cost; Alpha | 12,400.5; Beta | none; and 7 more rows");
+        recap.ShouldContain("\"Hours\": Person | Hours; Rana | 12");
+        recap.ShouldContain("over the same days and scope as before");
     }
 
     [Fact]

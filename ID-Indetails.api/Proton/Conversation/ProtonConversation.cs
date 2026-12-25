@@ -262,14 +262,19 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
     }
 
     /// <summary>
-    /// Carries on a saved chat the server no longer held, from its questions and answers. Anything the tools found then
-    /// is gone, so the model looks it up again.
+    /// Carries on a saved chat the server no longer held, from its questions and answers and what was shown with them.
+    /// Anything else the tools found then is gone, so the model looks it up again.
     /// </summary>
-    public void Resume(IEnumerable<ProtonPastExchange> exchanges)
+    public void Resume(IEnumerable<ProtonPastExchange> exchanges, IEnumerable<string> said)
     {
         foreach (var exchange in exchanges)
         {
             RememberExchange(exchange);
+        }
+
+        foreach (var words in said)
+        {
+            RememberSaid(words);
         }
 
         StartAfresh();

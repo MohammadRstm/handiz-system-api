@@ -72,7 +72,9 @@ public sealed class ProtonHistoryService(
         }
 
         var last = await history.LastMessagesAsync(id, ResumeMessages, cancellationToken);
-        return conversations.Restore(userId, id, accessFingerprint, Exchanges(last));
+        // what they typed or said, never a button: an amount or an address they gave earlier in the chat is still theirs
+        var said = last.Where(m => m is { Role: ProtonMessageRole.User, Origin: ProtonMessageOrigin.Typed or ProtonMessageOrigin.Spoken }).Select(m => m.Text);
+        return conversations.Restore(userId, id, accessFingerprint, Exchanges(last), said);
     }
 
     /// <summary>Saves an answered question and its answer, starting the saved chat with its first one.</summary>
@@ -211,8 +213,9 @@ public sealed class ProtonHistoryService(
             if (messages[i].Role == ProtonMessageRole.User && messages[i + 1].Role == ProtonMessageRole.Proton)
             {
                 var answer = messages[i + 1];
-                yield return new ProtonPastExchange(messages[i].Text, answer.Text, answer.CreatedAt,
-                    (Read<List<ProtonRef>>(answer.Refs) ?? []).Select(ProtonRecap.Of).ToList());
+                yield return ProtonPastExchange.Of(
+                    messages[i].Text, answer.Text, answer.CreatedAt, Read<List<ProtonRef>>(answer.Refs) ?? [],
+                    Read<List<ProtonSourceResponse>>(answer.Sources) ?? [], Read<List<Ui.ProtonBlock>>(answer.Blocks) ?? []);
                 i++;
             }
         }

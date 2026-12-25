@@ -21,10 +21,12 @@ public sealed class ProtonConversationStore(IMemoryCache cache, IOptions<ProtonO
     public ProtonConversation Start(long userId, string accessFingerprint) => Hold(new ProtonConversation(Guid.NewGuid(), userId, accessFingerprint));
 
     /// <summary>A saved chat the server no longer held, carried on under its id from its questions and answers.</summary>
-    public ProtonConversation Restore(long userId, Guid conversationId, string accessFingerprint, IEnumerable<ProtonPastExchange> exchanges)
+    /// <param name="said">What the user typed or said themselves in it, oldest first.</param>
+    public ProtonConversation Restore(
+        long userId, Guid conversationId, string accessFingerprint, IEnumerable<ProtonPastExchange> exchanges, IEnumerable<string> said)
     {
         var conversation = new ProtonConversation(conversationId, userId, accessFingerprint);
-        conversation.Resume(exchanges);
+        conversation.Resume(exchanges, said);
         return Hold(conversation);
     }
 

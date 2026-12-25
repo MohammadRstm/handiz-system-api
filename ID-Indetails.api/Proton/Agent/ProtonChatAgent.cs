@@ -153,6 +153,7 @@ public sealed class ProtonChatAgent(
                 tools.Context.OwnWords ? ProtonVisualRequest.Detect(text) : null)
             {
                 Waiting = waiting, OwnWords = tools.Context.OwnWords, JustMade = JustMade(inChat),
+                DecidedBefore = conversation.Past.Count > 0 ? DecidedBefore(inChat) : null,
                 CompanyFacts = await companyFacts.NoteAsync(access, cancellationToken),
                 MemoryFile = await memoryFile.NoteAsync(access, cancellationToken),
                 FollowUps = await FollowUpNoteAsync(access, conversation, text, request.Page, cancellationToken),
@@ -217,7 +218,8 @@ public sealed class ProtonChatAgent(
 
         conversation.Add(turn.Messages);
         conversation.AnalysedAt = models.OnAnalysis && models.Analysed ? clock.UtcNow : null;
-        conversation.RememberExchange(new ProtonPastExchange(text, turn.Answer, clock.UtcNow, turn.RefsIn(turn.Answer).Select(ProtonRecap.Of).ToList()));
+        conversation.RememberExchange(ProtonPastExchange.Of(
+            text, turn.Answer, clock.UtcNow, turn.RefsIn(turn.Answer), turn.Sources(), turn.ToolCalls.Where(t => t.Status == ProtonToolStatus.Ok).Select(t => t.Block).OfType<ProtonBlock>()));
         if (tools.Context.OwnWords)
         {
             conversation.RememberSaid(text);
@@ -1071,6 +1073,32 @@ public sealed class ProtonChatAgent(
     }
 
     /// <summary>
+    /// What became of the cards of a chat whose messages are gone, from their records: the recap holds only what was said
+    /// when each was shown, which was before the user decided. The last half hour's are told by <see cref="JustMade"/>.
+    /// </summary>
+    private string? DecidedBefore(IReadOnlyList<ProtonAction> inChat)
+    {
+        const int named = 10;
+        var now = clock.UtcNow;
+        var decided = inChat
+            .Select(a => (Action: a, Outcome: ProtonActionOutcomes.Of(a, now)))
+            .Where(a => a.Outcome != ProtonActionOutcome.Waiting
+                && !(ProtonActionOutcomes.MayBeThere(a.Outcome) && ProtonActionOutcomes.StartedAt(a.Action) >= now - ProtonActionOutcomes.Recent))
+            .TakeLast(named)
+            .Select(a => $"\"{Actions.ProtonActionService.Title(a.Action)}\" " + a.Outcome switch
+            {
+                ProtonActionOutcome.Done => $"(done {CompanyTime(ProtonActionOutcomes.StartedAt(a.Action))})",
+                ProtonActionOutcome.PartlyDone => $"(only part of it was done {CompanyTime(ProtonActionOutcomes.StartedAt(a.Action))}: {a.Action.ErrorMessage})",
+                ProtonActionOutcome.Scheduled => $"(confirmed, to run {CompanyTime(a.Action.RunAt ?? a.Action.CreatedAt)})",
+                ProtonActionOutcome.NotDone => "(refused by the app, not done)",
+                ProtonActionOutcome.Closed => "(never confirmed, not done)",
+                _ => "(may or may not have been done: check with a tool before saying either)",
+            })
+            .ToList();
+        return decided.Count == 0 ? null : $"What became of the changes proposed earlier in this chat, from the app's own record: {string.Join("; ", decided)}.";
+    }
+
+    /// <summary>
     /// Facts the model needs each question, written by the app (not the user): today in the company's time zone, who
     /// is asking and what they can see, and what the conversation is about. Sent with the question rather than in the
     /// system prompt, so the prompt stays the same for everyone and is cached.
@@ -1161,6 +1189,11 @@ public sealed class ProtonChatAgent(
             note += $"\n{made}";
         }
 
+        if (notes.DecidedBefore is { } decided)
+        {
+            note += $"\n{decided}";
+        }
+
         if (actions.Count > 0)
         {
             note += "\nSince the last message (from the confirmation buttons): " + string.Join(" ", actions);
@@ -1187,6 +1220,9 @@ internal sealed record ProtonNotes(string? Page, string? Company, bool Suggested
 
     /// <summary>The changes this chat made a moment ago and how each ended; null when there are none.</summary>
     public string? JustMade { get; init; }
+
+    /// <summary>What became of the earlier cards of a chat whose messages are gone; null while they are there, or with none.</summary>
+    public string? DecidedBefore { get; init; }
 
     /// <summary>The company's standing facts this user is told; null when there are none for them.</summary>
     public string? CompanyFacts { get; init; }

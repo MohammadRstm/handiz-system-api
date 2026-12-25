@@ -88,6 +88,8 @@ internal static class ProtonRunLog
             web_searches = turn.WebSearches,
             summarised_questions = conversation.SummarisedQuestions,
             figures = Figures(turn, conversation),
+            // the second look at an analytical answer, which the tokens and cost of the row include; null when it had none
+            second_look = turn.Look,
             rolled_over = rolledOver,
             first_reply_ms = turn.FirstReplyMs,
             ms = turn.ElapsedMs,
@@ -101,8 +103,11 @@ internal static class ProtonRunLog
     private static ProtonFigures? Figures(ProtonTurn turn, ProtonConversation conversation)
         => turn.Outcome != ProtonOutcome.Answered || turn.WrittenByApp || turn.WebSearches > 0
             ? null
-            // the model's own words this turn are left out, or an answer would vouch for itself
-            : ProtonFigureCheck.Of(turn.Answer, conversation.Messages.Concat(turn.Messages.Where(m => m.Role == Speaker.User)).SelectMany(m => Words(JsonSerializer.SerializeToElement(m))));
+            : ProtonFigureCheck.Of(turn.Answer, Given(turn, conversation));
+
+    /// <summary>All an answer could rest on, in words: the chat, the question and what its lookups returned. The model's own words this turn are left out, or an answer would vouch for itself.</summary>
+    public static IEnumerable<string> Given(ProtonTurn turn, ProtonConversation conversation)
+        => conversation.Messages.Concat(turn.Messages.Where(m => m.Role == Speaker.User)).SelectMany(m => Words(JsonSerializer.SerializeToElement(m)));
 
     private static readonly IReadOnlySet<string> NotWords = new HashSet<string>(StringComparer.Ordinal) { "id", "tool_use_id", "type", "signature", "data", "encrypted_content" };
 

@@ -205,6 +205,9 @@ public sealed class ProtonAnalysisOptions
     /// <summary>Once this share of the month's budget is used, the everyday model answers everything until the next month or a top-up.</summary>
     public int MaxBudgetUsedPct { get; init; } = 80;
 
+    /// <summary>The everyday model reads an analytical answer once more against its lookups before it is final (docs/proton.md, "The second look").</summary>
+    public bool SecondLook { get; init; } = true;
+
     /// <summary>USD per million tokens of <see cref="Model"/>. The defaults are Claude Sonnet 5.6's list prices, one rate card for any length.</summary>
     public ProtonPrices Prices { get; init; } = new()
     {

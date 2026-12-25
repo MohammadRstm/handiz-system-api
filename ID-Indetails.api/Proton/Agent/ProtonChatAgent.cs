@@ -177,6 +177,11 @@ public sealed class ProtonChatAgent(
         var models = ModelsFor(question, streamed: listener is not null);
         var turn = await RunTurnAsync(question.Caller, question.Access, conversation, tools, text, question.Notes, listener, budget, models, cancellationToken);
 
+        if (IsDueASecondLook(turn, models, budget))
+        {
+            await LookAgainAsync(turn, conversation, models, listener, budget.EndsAt - turn.Elapsed, cancellationToken);
+        }
+
         var decided = turn.ToolCalls.Select(t => t.Decided).OfType<Actions.ProtonDecidedAction>().ToList();
         var memory = turn.ToolCalls.SelectMany(t => t.Memory ?? []).ToList();
         var tracked = turn.ToolCalls.SelectMany(t => t.Commitments ?? []).ToList();
@@ -217,6 +222,7 @@ public sealed class ProtonChatAgent(
         }
 
         conversation.Add(turn.Messages);
+        conversation.Corrected = turn.Corrected;
         conversation.AnalysedAt = models.OnAnalysis && models.Analysed ? clock.UtcNow : null;
         conversation.RememberExchange(ProtonPastExchange.Of(
             text, turn.Answer, clock.UtcNow, turn.RefsIn(turn.Answer), turn.Sources(), turn.ToolCalls.Where(t => t.Status == ProtonToolStatus.Ok).Select(t => t.Block).OfType<ProtonBlock>()));
@@ -454,6 +460,48 @@ public sealed class ProtonChatAgent(
     private ProtonModelSetting Everyday() => new(options.Value.Model, options.Value.Effort, usage.Prices);
 
     private static OutputConfig EffortOf(ProtonModelSetting by) => new() { Effort = Enum.Parse<Effort>(by.Effort, ignoreCase: true) };
+
+    /// <summary>The time a second look needs at least and may take at most.</summary>
+    private static readonly TimeSpan ShortestLook = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan LongestLook = TimeSpan.FromSeconds(25);
+
+    /// <summary>
+    /// Only an answer the analysis model finished, with figures that can be held against its lookups. What the web said
+    /// comes encrypted, and an answer beside a card or a change has the card and the record to go by.
+    /// </summary>
+    private bool IsDueASecondLook(ProtonTurn turn, ProtonModelPicker models, ProtonExecutionBudget budget)
+        => options.Value.Analysis.SecondLook && models.OnAnalysis && turn is { Outcome: ProtonOutcome.Answered, WrittenByApp: false, WebSearches: 0, ProviderCalls: 0, ChangedSomething: false }
+            && ProtonSecondLookRules.IsWorthALook(turn.Answer) && budget.EndsAt - turn.Elapsed > ShortestLook && (budget.MaxCost == 0 || turn.CostUsd < budget.MaxCost);
+
+    /// <summary>Has an analytical answer read once more against its lookups, and corrects what both models agree is wrong. The answer stands whatever fails.</summary>
+    private async Task LookAgainAsync(
+        ProtonTurn turn, ProtonConversation conversation, ProtonModelPicker models, IProtonListener? listener, TimeSpan left, CancellationToken stopped)
+    {
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(stopped);
+        time.CancelAfter(left < LongestLook ? left : LongestLook);
+        var (began, spent) = (turn.Elapsed, turn.CostUsd);
+        var look = new ProtonSecondLook(context.ClientFor(conversation), Everyday(), models.Current, turn.CountLook);
+        var failed = false;
+        try
+        {
+            if (listener is not null)
+            {
+                await listener.StatusAsync(ProtonStatus.SecondLook, null, time.Token);
+            }
+
+            // the last message is the answer itself, which goes apart
+            var (answer, made) = await look.AtAsync(
+                turn.Answer, [.. conversation.Messages, .. turn.Messages.SkipLast(1)], ProtonRunLog.Given(turn, conversation).ToList(), time.Token);
+            turn.Correct(answer, made);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            failed = true;
+            _log.LogWarning(exception, "Proton conversation {ConversationId}: a second look at an answer didn't finish, so the answer stands as written.", conversation.Id);
+        }
+
+        turn.Look = new ProtonLook(look.Doubted, turn.Corrected.Count, failed, turn.CostUsd - spent, (int)(turn.Elapsed - began).TotalMilliseconds);
+    }
 
     /// <summary>
     /// The models a question may use: the everyday one, and for a streamed chat question the analysis model too. One
@@ -1164,6 +1212,12 @@ public sealed class ProtonChatAgent(
             note += $"\n{ProtonNotices.OwnNotes(CompanyTime(summary.At))}";
         }
 
+        if (conversation.Corrected is { Count: > 0 } corrected)
+        {
+            note += "\nBefore the user saw your last answer, the app corrected it against its lookups. They read "
+                + string.Join("; ", corrected.Select(c => c.Replace.Length > 0 ? $"\"{c.Replace}\" instead of \"{c.Find}\"" : $"it without \"{c.Find}\"")) + ". Go on from what they read.";
+        }
+
         if (ProtonRecap.Write(conversation.Past, CompanyTime) is { } recap)
         {
             note += $"\n{recap}";
@@ -1364,8 +1418,7 @@ internal sealed class ProtonTurn(string everyday)
         AnsweredBy = by.Model;
         FirstReplyMs ??= _watch.ElapsedMilliseconds;
         var u = response.Usage;
-        var call = new ProtonTokens(
-            (int)u.InputTokens, (int)u.OutputTokens, (int)(u.CacheReadInputTokens ?? 0), (int)(u.CacheCreationInputTokens ?? 0));
+        var call = TokensOf(u);
         var providerWorked = response.Content.Any(b => b.TryPickServerToolUse(out _));
         ProviderCalls += providerWorked ? 1 : 0;
         ContextTokens = providerWorked ? null : call.Prompt + call.Output;
@@ -1383,6 +1436,25 @@ internal sealed class ProtonTurn(string everyday)
         ContextTokens = null;
         ModelCalls.Add(new ProtonModelCall(by.Model, "failed", withTools, 0, 0, 0, 0, null, (int)took.TotalMilliseconds));
     }
+
+    /// <summary>What the second look came to; null when the answer had none.</summary>
+    public ProtonLook? Look { get; set; }
+
+    /// <summary>What it corrected in the answer. The model's own message stays as it wrote it: the provider refuses a chat changed behind its reasoning.</summary>
+    public IReadOnlyList<ProtonCorrection> Corrected { get; private set; } = [];
+
+    /// <summary>A call of the second look is paid for with the question, but it is no step of it: the chat's context and who answered stay as they are.</summary>
+    public void CountLook(Message response, ProtonModelSetting by)
+    {
+        var call = TokensOf(response.Usage);
+        _costs.Add(ProtonUsageRules.CostOf(call, by.Prices));
+        _tokens = _tokens.Add(call);
+    }
+
+    public void Correct(string answer, IReadOnlyList<ProtonCorrection> made) => (Answer, Corrected) = (answer, made);
+
+    private static ProtonTokens TokensOf(Anthropic.Models.Messages.Usage u)
+        => new((int)u.InputTokens, (int)u.OutputTokens, (int)(u.CacheReadInputTokens ?? 0), (int)(u.CacheCreationInputTokens ?? 0));
 
     /// <summary>What the question has cost so far.</summary>
     public decimal CostUsd => _costs.Sum();

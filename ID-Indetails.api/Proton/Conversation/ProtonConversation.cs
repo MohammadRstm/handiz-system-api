@@ -76,6 +76,12 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
     /// <summary>When the analysis model last answered a question that was analysis; null once a question after it wasn't.</summary>
     public DateTime? AnalysedAt { get; set; }
 
+    /// <summary>
+    /// What a second look corrected in the last answer. The model's own message keeps the words it wrote, so the next
+    /// question tells it what the user was shown instead.
+    /// </summary>
+    public IReadOnlyList<ProtonCorrection> Corrected { get; set; } = [];
+
     public ProtonChatSnapshot Snapshot() => new([.. _messages], [.. _questions.Select(q => q.Start)], [.. _questions.Select(q => q.Length)]);
 
     /// <summary>

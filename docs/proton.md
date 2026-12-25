@@ -369,7 +369,7 @@ of their own.
 | `forecast_team_capacity` | The hours each Design employee has to log in the next 1 to 6 months, less holidays and approved time off, beside their average month | `report:view` (`GET /api/reports/workload/{domain}`); time off still waiting only for `time_off:decide` | yes |
 | `analyze_money` | Received, cost and cash profit by client, project, status or type, followed by month, quarter or year, up to 5 years; `ProjectPeriodsAsync`, the Financials' own | `financial:view` (`GET /api/finance/{domain}/summary`) | yes |
 | `compare_projects` | Projects over their whole life: chosen ones, all, or the ones most like one (`project_id`), with totals and medians by status, client or type | `project:view`; the money only with `financial:view`, the hours only with `report:view` | yes |
-| `simulate_business_scenario` | Prices, labour or other costs up or down by a percentage, or without some clients or projects, over all the projects together; nothing is saved | `financial:view` (`GET /api/finance/{domain}/projects`) | yes |
+| `simulate_business_scenario` | Prices, labour or other costs up or down by a percentage, or without some clients or projects, over all the projects together; each project's row names its `basis` (`when_done_from_now`, or `so_far` when it is too early to project); nothing is saved | `financial:view` (`GET /api/finance/{domain}/projects`) | yes |
 
 - **Like for like** (`Business/Projects/ProjectComparison.cs`): a running project's cost and hours are only part of what
   it will take, so it is compared on `when_done`: so far ÷ progress, the straight line the app already projects cost by,
@@ -948,6 +948,25 @@ things up as well as a stronger one, and weighs what it found clearly worse; wha
 - To compare or go back: `Proton__Analysis__Enabled=false` leaves everything to the everyday model. `Analysis:Model` can
   also be the everyday model with a higher `Analysis:Effort`; set `Analysis:Prices` to match the model.
 - **A new tool** whose result has to be weighed overrides `Analyzes`, and joins the list in `ProtonToolCatalogTests`.
+
+**The second look** (25 December 2026, `ProtonSecondLook`). An answer the analysis model finished is read once more
+against its own lookups before it is final. What it got wrong was seldom a figure and mostly a word about the figures:
+"the most", "only", "the other four add up to".
+- The everyday model gets the chat, its lookups and the answer (never the reasoning, and no tools), and lists the statements the
+  lookups contradict (`Prompts/second-look.md`). Usually there are none, and that is all it costs.
+- When there are some, the model that wrote the answer rules on them (`Prompts/second-look-ruling.md`), since the first
+  one is sometimes mistaken, and returns the words to replace. The app makes a replacement only where those words stand
+  exactly once, and only when it brings in no figure the lookups don't hold (`ProtonSecondLookRules`).
+- It adds a few seconds, while the answer can already be read on screen ("Checking the answer…"); the final reply takes
+  its place. If a call fails or takes too long (25 seconds, never past the question's own time), the answer stands as written.
+- Everyday answers have none, and neither do short ones, ones without figures, ones that read the web (its pages come
+  encrypted) and ones with a card or a change.
+- The model's own message stays in the chat as it wrote it, because the provider ties its reasoning to what came before.
+  The next question tells it what the user read instead.
+- Tried on 71 recorded analytical answers before it was built: of 10 with a wrong statement 6 were corrected, none of the
+  others was made wrong, and it cost 4% of what the answers had. It lowers the errors; it doesn't rule them out.
+- `diagnostics.second_look` counts what was doubted and corrected, with its cost (part of the row's) and time.
+  `Proton__Analysis__SecondLook=false` switches it off.
 
 **No empty answers.**
 - When lookups are over, sums included, the model can only write (`tool_choice: none`), and a system message after the tool results
@@ -2043,7 +2062,7 @@ one question per campaign, in the background, as the person who started the run:
 | `ApiKey` | — | user secrets locally; `Proton__ApiKey` (`PROTON_API_KEY` in the server's `.env`) in production. Required when enabled: the API won't start without it |
 | `Model` | `claude-haiku-5-5` | change `Prices` with it. How the models compare on Proton's own questions: [proton-models.md](proton-models.md) |
 | `Effort` | `medium` | `low` … `max`. Medium since the money fixes: answers must keep agreed and received figures apart |
-| `Analysis` | on; `claude-sonnet-5-6`, `medium`, 4, 5, 1.00, 80 | [Which model answers](#which-model-answers): `Enabled`, `Model`, `Effort`, `AfterLookups` (1–60), `FollowUpMinutes` (0–60), `QuestionHoldUsd` (0–100), `MaxBudgetUsedPct` (1–100), and `Prices` with the same keys as `Prices` below (Claude Sonnet 5.6's list prices: 2 / 10 USD, cache reads 0.10, cache writes 2.50, one rate card) |
+| `Analysis` | on; `claude-sonnet-5-6`, `medium`, 4, 5, 1.00, 80 | [Which model answers](#which-model-answers): `Enabled`, `Model`, `Effort`, `AfterLookups` (1–60), `FollowUpMinutes` (0–60), `QuestionHoldUsd` (0–100), `MaxBudgetUsedPct` (1–100), `SecondLook` (on), and `Prices` with the same keys as `Prices` below (Claude Sonnet 5.6's list prices: 2 / 10 USD, cache reads 0.10, cache writes 2.50, one rate card) |
 | `MaxOutputTokens` | 8000 | per model call |
 | `MaxRoundTrips`, `MaxToolCallsPerQuestion` | 8, 12 | an ordinary question's model calls and lookups ([How far a question goes](#how-far-a-question-goes)) |
 | `MaxCalculationsPerQuestion` | 30 | sums (`calculate`, `add_up`) one question may have worked out, 1–200; they use no lookups |

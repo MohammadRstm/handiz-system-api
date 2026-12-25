@@ -89,6 +89,22 @@ public sealed record CalendarEntry(
     int Minutes,
     string Description);
 
+/// <summary>An entry as an analysis adds it up: what it can be grouped by, and its minutes.</summary>
+/// <param name="TeamId">The department the hours were logged in: the logger's at the time, null when they had none.</param>
+public sealed record WorkFact(
+    long ProjectId,
+    string Project,
+    ProjectStatus ProjectStatus,
+    long? ClientId,
+    string? Client,
+    long UserId,
+    string Person,
+    long? TeamId,
+    string? Department,
+    DateTime StartedAt,
+    int Minutes,
+    bool OutsideScope);
+
 /// <summary>One person's live work on one project.</summary>
 public sealed record Contribution(long ProjectId, long UserId, string UserName, int Minutes, int Entries, DateTime LastStartedAt);
 
@@ -145,6 +161,9 @@ public interface IWorkEntryRepository
 
     /// <summary>Every matching entry's totals fields, ignoring the search's text and paging. Not tracked.</summary>
     Task<IReadOnlyList<WorkRow>> RowsAsync(WorkEntrySearch search, CancellationToken cancellationToken = default);
+
+    /// <summary>Every matching entry as an analysis adds it up, ignoring the search's text and paging, oldest first. Not tracked.</summary>
+    Task<IReadOnlyList<WorkFact>> FactsAsync(WorkEntrySearch search, CancellationToken cancellationToken = default);
 
     /// <summary>Every live Design entry starting in [from, to), oldest first, with its project and department. Not tracked.</summary>
     Task<IReadOnlyList<CalendarEntry>> CalendarEntriesAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default);

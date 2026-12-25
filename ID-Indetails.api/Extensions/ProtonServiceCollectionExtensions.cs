@@ -179,6 +179,13 @@ public static class ProtonServiceCollectionExtensions
         services.AddScoped<ProtonAnalysisService>();
         services.AddScoped<IProtonTool, CompareWorkTool>();
         services.AddScoped<IProtonTool, CompareMoneyTool>();
+        // cut any way, over any period: for questions no fixed report answers
+        services.AddScoped<IProtonTool, AnalyzeHoursTool>();
+        services.AddScoped<IProtonTool, FindUnusualHoursTool>();
+        services.AddScoped<IProtonTool, ForecastTeamCapacityTool>();
+        services.AddScoped<IProtonTool, AnalyzeMoneyTool>();
+        services.AddScoped<IProtonTool, CompareProjectsTool>();
+        services.AddScoped<IProtonTool, SimulateBusinessScenarioTool>();
         services.AddScoped<IProtonTool, ReviewProjectTool>();
         services.AddScoped<IProtonTool, GetProjectWorkTool>();
         services.AddScoped<IProtonTool, GetCompanySummaryTool>();

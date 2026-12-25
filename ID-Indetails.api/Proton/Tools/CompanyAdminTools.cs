@@ -37,7 +37,7 @@ public sealed class GetWorkingTimeTool(IWorkingTimeService workingTime) : Proton
     public override string Description =>
         "The company's working week in force today (work days, hours, break, required hours a day and a week, how " +
         "overtime counts and the monthly overtime threshold), with the changes set for later and the earlier ones. " +
-        "People with a week of their own: list_schedules.";
+        "People with a week of their own: list_schedules. The hours the team has in the months ahead: forecast_team_capacity.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<CompanyController>(nameof(CompanyController.GetWorkingTime));
 

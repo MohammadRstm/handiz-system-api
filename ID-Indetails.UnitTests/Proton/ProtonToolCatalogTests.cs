@@ -169,6 +169,10 @@ public class ProtonToolCatalogTests
                 "detect_project_financial_risks", "analyze_expense_trends", "analyze_labor_costs",
                 // every project with a cost budget, with all its money
                 "get_budget_overview",
+                // a business's projects or money together: every project's money, for each interval asked for
+                "analyze_money", "compare_projects", "simulate_business_scenario",
+                // every Design employee's days against their schedules, for up to 3 months, or the months to come
+                "find_unusual_hours", "forecast_team_capacity",
                 // the company's cash ahead: both businesses' billing and the overview's months
                 "forecast_company_cash",
                 // the pipeline: both businesses' billing, their sent BOQs and Lead Search's leads
@@ -503,6 +507,8 @@ public class ProtonToolCatalogTests
     [Theory]
     [InlineData("get_budget_overview", $"ProjectBudgets.{nameof(ProjectBudgetsController.Get)}", true)]
     [InlineData("list_domain_expenses", $"Finance.{nameof(FinanceController.Costs)}", false)]
+    [InlineData("analyze_money", $"Finance.{nameof(FinanceController.Summary)}", true)]
+    [InlineData("simulate_business_scenario", $"Finance.{nameof(FinanceController.Projects)}", true)]
     public void The_reads_across_projects_need_financial_view_and_are_deferred(string name, string endpoint, bool heavy)
     {
         var tool = Tools.Single(t => t.Name == name);
@@ -513,6 +519,33 @@ public class ProtonToolCatalogTests
         tool.Heavy.ShouldBe(heavy);
         ProtonToolSearch.Core.ShouldNotContain(name);
         (tool.InputSchema["required"]?.AsArray().Count ?? 0).ShouldBe(0);
+    }
+
+    /// <summary>
+    /// The flexible reads of hours need the work report's permission and hold no money; the comparison of projects is open
+    /// to whoever sees the project list, and leaves out the money and hours they may not see.
+    /// </summary>
+    [Theory]
+    [InlineData("analyze_hours", $"Reports.{nameof(ReportsController.Work)}", PermissionCodes.ReportView, typeof(HoursAnalysis))]
+    [InlineData("find_unusual_hours", $"Reports.{nameof(ReportsController.Work)}", PermissionCodes.ReportView, typeof(UnusualHours))]
+    [InlineData("forecast_team_capacity", $"Reports.{nameof(ReportsController.Workload)}", PermissionCodes.ReportView, typeof(TeamCapacity))]
+    [InlineData("compare_projects", $"Projects.{nameof(ProjectsController.List)}", PermissionCodes.ProjectView, null)]
+    public void The_flexible_reads_keep_their_endpoints_permission_and_hours_hold_no_money(string name, string endpoint, string permission, Type? hoursOnly)
+    {
+        var tool = Tools.Single(t => t.Name == name);
+
+        tool.Endpoint.Name.ShouldBe(endpoint);
+        tool.Endpoint.Policies.ShouldBe([AuthorizationPolicies.PermissionPrefix + permission]);
+        tool.Endpoint.Writes.ShouldBeFalse();
+        ProtonToolSearch.Core.ShouldNotContain(name);
+        (tool.InputSchema["required"]?.AsArray().Count ?? 0).ShouldBe(0);
+        if (hoursOnly is not null)
+        {
+            var properties = new HashSet<string>();
+            Collect(hoursOnly, properties, []);
+            properties.ShouldNotBeEmpty();
+            properties.ShouldAllBe(p => !System.Text.RegularExpressions.Regex.IsMatch(p, "Cost|Usd|Pay|Salary|Rate|Price|Profit"));
+        }
     }
 
     private static void Collect(Type type, HashSet<string> properties, HashSet<Type> seen)

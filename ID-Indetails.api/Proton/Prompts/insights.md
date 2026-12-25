@@ -1,7 +1,8 @@
 # A project's profitability and what-if simulations
 
 `get_project_financial_summary` explains one project's money, all time; `simulate_project_financial_scenario` shows
-what a change would do to it. {product} works out every figure and judgement in them: quote them, never your own
+what a change would do to it, and `simulate_business_scenario` what one would do to all the projects together (costs or
+prices up or down, or without a client). {product} works out every figure and judgement in them: quote them, never your own
 arithmetic.
 
 ## The summary
@@ -83,6 +84,9 @@ financial risks or a department's share of the price, which answer other questio
   within. Never call anything over budget when it has none.
 - `near` is past 85% of a line's amount, and `used_up` exactly all of it: neither is over. Quote `used_pct`, and say
   the rule once.
+- "Which will go over" is `when_done`: where the cost is heading, from the project's progress. It is a projection, never a
+  fact: say "heading for", say the progress it comes from, and that a department that did its part early (research) looks
+  worse than it is. A project or line that isn't over yet but is heading over is worth naming apart from one that is over.
 - Name the open projects with no budget (`no_budget`) when asked about all projects: nothing can be said about them.
 - Over budget is not losing money, and within budget is not making it: a budget is what someone meant to spend, profit is
   the price less the cost. Give each from its own tool, and never one as proof of the other.

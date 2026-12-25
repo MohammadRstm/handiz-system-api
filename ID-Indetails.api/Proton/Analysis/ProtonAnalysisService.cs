@@ -57,6 +57,7 @@ public sealed class ProtonAnalysisService(
 
     private readonly Dictionary<WorkReportQuery, WorkTotalsResponse> _work = [];
     private readonly Dictionary<string, FinanceProjectPeriodsResponse> _money = [];
+    private readonly Dictionary<string, FinanceProjectsResponse> _finance = [];
     private readonly Dictionary<string, IReadOnlyList<ProjectSummaryResponse>> _projects = [];
     private readonly Dictionary<string, IReadOnlyList<MoneyAttentionResponse>> _moneyAttention = [];
 
@@ -85,6 +86,18 @@ public sealed class ProtonAnalysisService(
             money = await finance.ProjectPeriodsAsync(
                 domain, ranges.Select(r => new FinancePeriodQuery { From = r.From, To = r.To }).ToList(), cancellationToken);
             _money[key] = money;
+        }
+
+        return money;
+    }
+
+    /// <summary>Every project's money over its whole life, projected where it is heading (GET /api/finance/{domain}/projects).</summary>
+    public async Task<FinanceProjectsResponse> FinanceProjectsAsync(string domain, CancellationToken cancellationToken)
+    {
+        if (!_finance.TryGetValue(domain, out var money))
+        {
+            money = await finance.ProjectsAsync(domain, cancellationToken);
+            _finance[domain] = money;
         }
 
         return money;

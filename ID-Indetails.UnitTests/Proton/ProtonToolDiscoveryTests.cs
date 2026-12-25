@@ -45,6 +45,16 @@ public class ProtonToolDiscoveryTests
     [InlineData("budget overview projects over budget", "get_budget_overview")]
     [InlineData("get project files drawings", "get_project_files")]
     [InlineData("job openings open jobs applicants", "get_job_openings")]
+    // the flexible reads (Stage 2C)
+    [InlineData("hours by department by month", "analyze_hours")]
+    [InlineData("hours per project by quarter over time", "analyze_hours")]
+    [InlineData("money received by client by quarter", "analyze_money")]
+    [InlineData("compare similar projects hours margin", "compare_projects")]
+    [InlineData("price per m2 of projects", "compare_projects")]
+    [InlineData("price per hour by project", "compare_projects")]
+    [InlineData("what if labour cost goes up across all projects", "simulate_business_scenario")]
+    [InlineData("unusual hours logged long days weekend work", "find_unusual_hours")]
+    [InlineData("team capacity next month hours available", "forecast_team_capacity")]
     // what the baseline never found, or had no tool for
     [InlineData("exchange rate LBP", "list_exchange_rates")]
     [InlineData("quiet hours notifications at night", "get_my_notification_settings")]

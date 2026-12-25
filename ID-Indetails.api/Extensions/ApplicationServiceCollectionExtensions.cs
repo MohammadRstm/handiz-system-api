@@ -540,6 +540,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IMeetingReminders, MeetingReminders>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IUtilizationService, UtilizationService>();
+        services.AddScoped<IWorkAnalysisService, WorkAnalysisService>();
         services.AddScoped<IWorkloadService, WorkloadService>();
         services.AddScoped<IMonthlyReportService, MonthlyReportService>();
         services.AddScoped<IAnnualReportService, AnnualReportService>();

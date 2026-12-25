@@ -354,6 +354,7 @@ public static class ProtonServiceCollectionExtensions
         services.AddScoped<IProtonTool, ProposeNotificationSettingsTool>();
         services.AddScoped<IProtonTool, ProposeRemoveDeviceTool>();
         services.AddScoped<IProtonTool, GetPermissionsTool>();
+        services.AddScoped<IProtonTool, GetMyPermissionsTool>();
         services.AddScoped<IProtonTool, ListHourExcusesTool>();
         services.AddScoped<IProtonTool, ListMyDevicesTool>();
         services.AddScoped<IProtonTool, GetMyNotificationSettingsTool>();

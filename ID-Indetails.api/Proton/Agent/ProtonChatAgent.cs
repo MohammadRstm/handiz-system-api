@@ -201,7 +201,7 @@ public sealed class ProtonChatAgent(
 
         var channel = tools.Context.Turn == ProtonTurnOrigin.Spoken ? ProtonChannel.Voice : ProtonChannel.Text;
         var record = turn.Record(question.UserId, conversation.Id, text, clock.UtcNow, channel);
-        record.Diagnostics = ProtonRunLog.Diagnostics(turn, budget, record, models, conversation.SummarisedQuestions, question.RolledOver);
+        record.Diagnostics = ProtonRunLog.Diagnostics(turn, budget, record, models, conversation, question.RolledOver);
         await usage.RecordAsync(record, CancellationToken.None);
         question.CostUsd = record.CostUsd;
         // what a question costs in time and money, to measure before Proton grows (no question or answer text)
@@ -511,6 +511,8 @@ public sealed class ProtonChatAgent(
             // the answer written before a call that only adds buttons (options, suggested replies) is the answer itself:
             // what comes after such a call is only a closing line, so the two are kept together
             var answered = "";
+            // the last answer-sized text written beside a lookup: the answer too, if only a closing line follows it
+            var draft = "";
             var askedToAnswer = 0;
             var askedForVisual = false;
             var followsOn = ProtonAnalysisRules.FollowsOn(conversation.AnalysedAt, clock.UtcNow, settings.Analysis.FollowUpMinutes);
@@ -633,6 +635,7 @@ public sealed class ProtonChatAgent(
                     else if (written.Length > 0)
                     {
                         turn.Notes.Add(written);
+                        draft = written.Length >= AnswerLength ? written : draft;
                     }
 
                     var run = early ? toolUses.Where(t => t.Name != SuggestReplies).ToList() : toolUses;
@@ -656,6 +659,11 @@ public sealed class ProtonChatAgent(
 
                 // the provider paused a long step of its own (a web search): sending the turn back lets it carry on
                 if (response.StopReason == StopReason.PauseTurn && !lastTrip) continue;
+
+                if (answered.Length == 0 && response.StopReason == StopReason.EndTurn)
+                {
+                    answered = ProtonAnswerRules.Drafted(draft, TextOf(response));
+                }
 
                 // The user asked for a chart or a table in their own words and the answer came without it: the model is
                 // sent back once, to show it or say why the data can't take that form. What it wrote stays the answer.
@@ -943,7 +951,7 @@ public sealed class ProtonChatAgent(
         "save_to_memory", "forget_from_memory", "keep_follow_up", "change_follow_up", "close_follow_up",
     };
 
-    /// <summary>Text at least this long beside a note is the answer, not a line on the way to it ("I'll remember that").</summary>
+    /// <summary>Text at least this long beside a note or a lookup may be the answer, not a line on the way to it ("I'll remember that").</summary>
     private const int AnswerLength = 200;
 
     /// <summary>

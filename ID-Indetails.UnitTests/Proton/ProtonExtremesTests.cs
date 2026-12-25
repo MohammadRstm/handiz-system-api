@@ -31,6 +31,38 @@ public class ProtonExtremesTests
     }
 
     [Fact]
+    public void A_row_listed_by_its_day_is_told_by_what_it_is_about()
+    {
+        var payments = new ProtonDataset(
+            "Payments",
+            [ProtonDatasets.Label("received", "Received", ProtonColumnKind.Date), ProtonDatasets.Figure("amount_usd", "Amount (USD)", ProtonUnit.Usd)],
+            Enumerable.Range(1, 4).Select(i => ProtonDatasets.Row(
+                new ProtonRef(ProtonRefType.Project, i, $"Site {i}"), ProtonCell.Of(new DateOnly(2026, 12, i)), ProtonCell.Of(i * 100m))).ToList());
+
+        ProtonExtremes.Of(payments).ShouldBe(
+        [
+            "amount_usd: most 4 Dec 2026 (Site 4) 400 USD, then 3 Dec 2026 (Site 3) 300 USD, then 2 Dec 2026 (Site 2) 200 USD; least 1 Dec 2026 (Site 1) 100 USD",
+            "received: earliest 1 Dec 2026 Site 1; latest 4 Dec 2026 Site 4",
+        ]);
+    }
+
+    [Fact]
+    public void Dates_have_an_earliest_and_a_latest()
+    {
+        var invoices = new ProtonDataset(
+            "Invoices",
+            [ProtonDatasets.Label("invoice", "Invoice"), ProtonDatasets.Label("due", "Due", ProtonColumnKind.Date), ProtonDatasets.Figure("days_overdue", "Days overdue", ProtonUnit.Days)],
+            new[] { 5, 9, 9, 7 }.Select((day, i) => ProtonDatasets.Row(
+                new ProtonRef(ProtonRefType.Project, i, $"Site {i}"), ProtonCell.Of($"INV-{i}"), ProtonCell.Of(new DateOnly(2026, 12, day)), ProtonCell.Of(20m - day))).ToList());
+
+        ProtonExtremes.Of(invoices).ShouldBe(
+        [
+            "days_overdue: most INV-0 (Site 0) 15 days, then INV-3 (Site 3) 13 days; least 11 days, shared by 2",
+            "due: earliest 5 Dec 2026 INV-0 (Site 0); latest 9 Dec 2026 shared by 2",
+        ]);
+    }
+
+    [Fact]
     public void A_list_that_was_cut_says_the_ranking_is_only_of_what_is_there()
         => ProtonExtremes.Of(Costs(("Alpha", 1m), ("Beta", 2m), ("Gamma", 3m), ("Delta", 4m)) with { TotalRows = 30 })!
             [0].ShouldBe("Only among the 4 rows given here, not all 30");

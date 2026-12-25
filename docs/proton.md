@@ -461,6 +461,7 @@ entries and new payments would make it stale.
   apart.
 - No arithmetic by the model.
 - "Notable" or "unusual" only when a rule fired.
+- "The most", "the oldest" or "the only one" only when `extremes` says so or every row was checked, naming the figure.
 - "Why" answers name measurable contributors and say what the data can't establish.
 - Recorded hours aren't a measure of anyone's work: no judgement of people, and no employment advice.
 
@@ -957,6 +958,8 @@ things up as well as a stronger one, and weighs what it found clearly worse; wha
 - A model call that fails or hangs after something was found, or after something was changed, gets one more try, for the
   answer alone, with no tools: nothing can run again. When a card was only prepared nothing was changed, so the
   question fails and its card is taken back.
+- An answer the model writes beside a last step (buttons, a note, one more lookup) and follows with only a closing line is
+  the answer, with that line after it (`ProtonAnswerRules.Drafted`): the closing line alone was once all the user got.
 - If there is still no answer, the app writes one (`ProtonPartialAnswer`): first what became of each change, from its
   record ([When something breaks after a change](#when-something-breaks-after-a-change)), then what was read, that there is no conclusion
   yet, and up to three notes with figures the model wrote on the way, marked as not checked. An answer cut off half-way
@@ -979,6 +982,19 @@ SELECT diagnostics->>'$.ended_by' AS ended_by, diagnostics->>'$.budget.stage' AS
 FROM proton_usage
 WHERE diagnostics IS NOT NULL AND occurred_at >= '2026-12-01'
 GROUP BY ended_by, stage ORDER BY questions DESC;
+```
+
+**Where the figures came from** (`ProtonFigureCheck`, 25 December 2026). `diagnostics.figures` counts the figures in each
+answer (`checked`) and how many of them nothing the model was given holds (`untraced`): no lookup, no question, and no
+total or difference of figures the answer shows. No model is asked, and no answer is changed or held back. It is a
+signal over many answers: one it can't trace is often an estimate the model says it made, and it misses more than half
+of the small slips, since a wrong figure often equals some other number. Null for an answer that searched the web, whose
+pages come encrypted, and for one the app wrote. Figures written with a decimal comma aren't read right. The questions to
+look at first:
+
+```sql
+SELECT id, occurred_at, model, diagnostics->'$.figures.checked' AS figures, diagnostics->'$.figures.untraced' AS untraced
+FROM proton_usage WHERE diagnostics->'$.figures.untraced' > 0 ORDER BY occurred_at DESC LIMIT 50;
 ```
 
 ## Conversations and follow-ups
@@ -1066,9 +1082,13 @@ reaches a chat (`GET/PATCH/DELETE /api/proton/conversations[/{id}]`; anyone else
 
 - **The page.** `/{area}/assistant/{chatId?}` lists the chats, opens one, renames and deletes it; the panel's menu has
   "Go to chat" for the chat in hand. The panel stays available on every page.
-- **Carrying on.** Asking in a saved chat the server no longer holds restores it under the same id from a recap of its
-  last 40 questions and answers, each with its time and the records it named; what the tools found then is looked up
-  again. A summary isn't saved, so it doesn't come back with the chat.
+- **Carrying on.** Asking in a saved chat the server no longer holds (a restart, or 4 hours) restores it under the same
+  id from a recap of its last 40 questions and answers. Since 25 December 2026 the recap has what the user was shown, not
+  only the words, all of it from the saved chat: each answer's time, the records it named, what its figures rested on (the
+  days, the scope, what was left out), the values in its charts and tables, and what became of the cards since, from
+  their own records. What the user typed is theirs again, so an amount or address they gave can still go on a card.
+  Nothing is stored for this: tool results, the summary and the model's reasoning are gone, and anything asked for as
+  current, or built on, is looked up again over the same days.
 - **Access.** A chat keeps a hash of the access it began under and the permissions and domains it was held with. If
   the owner lost a permission or a domain since, its messages aren't returned (`hidden` says why), since they could
   show what the owner may no longer see; if their access changed in any way, it can be read but not carried on.
@@ -1097,6 +1117,11 @@ model picks only the form, the columns, the order, how many and a short title; a
 with the reason and what would fit. Notes from the data (a partial period, unconverted costs, whole-week bars that
 start before the period) travel with the block.
 
+- **The most and the least** (`ProtonExtremes`, 25 December 2026). With each dataset of four rows or more the model is told
+  the three highest rows and the lowest of every figure, and the earliest and latest of its dates, with their names and
+  values, worked out in code. Before it, most of what was wrong in Proton's answers was a "biggest", an "oldest" or a
+  "second" picked by eye from a list that said otherwise. It says when it ranks only the rows given and not the whole
+  list, and leaves a period that isn't over out. `get_attention`'s totals name whose the largest and the longest are.
 - **Which tools.** Hours by week, project, person and client (`get_time_summary`), compared hours and money
   (`compare_work`, `compare_money`), the project list, a project's money, projects by status and deadlines, money by
   month, a person's weeks, months and projects, a project's weeks and people, a client's months and projects' money.
@@ -1125,9 +1150,8 @@ Between conversations Proton remembers only what the user asked it to (decision 
 - **Theirs.** `GET /api/proton/memories` lists the caller's; `DELETE /api/proton/memories/{id}` forgets one (someone
   else's reads as not found).
 
-Resuming a conversation after the API restarts (decision 20b) is not built: the earlier answers were given under the
-access the user had then, and `proton_usage` doesn't record it, so a recap can't be shown safely. It needs an access
-fingerprint column on `proton_usage`, which needs its own approval.
+A chat itself carries on after a restart from what was saved of it ([Saved chats](#saved-chats)), unless its owner's
+access changed since.
 
 ## The memory file (14 December 2026)
 
@@ -1137,7 +1161,7 @@ about that person, taken by its own judgment from what they tell it, and read in
 can connect what they ask now with how they work: what they call things, what they aim for and worry about, the
 decisions they made and why, their routines, who and what they rely on.
 
-- **Saved by Proton, and always said.** `save_to_memory {note, replaces?}` and `forget_from_memory {note_ids? |
+- **Saved by Proton, and always said.** `save_to_memory {note, said, replaces?}` and `forget_from_memory {note_ids? |
   everything?}` (`Proton/Memory/ProtonMemoryFileTools.cs`) are ordinary tools, not cards: the file is Proton's own
   notes, not the company's data. They are in the core set, since Proton can't search for a tool it doesn't know it
   needs. Every change comes back on the reply as `memory: [{kind: saved | forgotten, noteId, text, replaced}]`: the
@@ -1147,6 +1171,9 @@ decisions they made and why, their routines, who and what they rely on.
 - **Only from the person's own words.** The file changes only on a turn the user typed or said: a button's text is
   the app's, which text in the data could have steered. An email address, a link or a number of six digits or more
   in a note must be in what the user typed or said in that conversation (dates and small figures are free).
+- **Only what they told it** (25 December 2026). Each save quotes the words it rests on (`said`). The app checks they were
+  typed or said in the chat and aren't a whole question (`ProtonMemoryFileRules.NotTold`): asked once about budgets,
+  Proton had noted "watches cost budgets closely", and its own way of writing amounts as the user's wish.
 - **Never an order, pay or a secret** (`Business/Proton/ProtonMemoryFileRules.cs`). A note is refused when it would
   change when Proton asks first ("without asking", "no need to confirm", "always approve", "skip the card",
   "pre-approved", "ignore your rules"), when it speaks of anyone's pay (salary, wage, payroll, bonus, pay rise), or
@@ -1315,11 +1342,12 @@ for them, brings it back when it falls due, and can make an everyday change at a
   characters; never a secret or anyone's pay (the memory file's own checks); a project, client or person linked only
   when a tool found it for them in this conversation; a reminder only for a time to come; at most `MaxOpenCommitments`
   (100) open, `MaxCommitmentDaysAhead` (730) ahead, and 5 changes a question. A day alone means 9:00, company time.
-- **Brought back:** each question's context lists the open ones (the late ones marked), so Proton says once when one
-  bears on what is asked (its project, client or person, or a question about what is open) and asks whether it is
-  done. It never adds one to an answer about something else (since 15 December 2026, after the eval run: it had added
-  a late promise to unrelated answers, and a "close that" then closed the wrong one). The context now also carries the time of day, to work a
-  "tomorrow at 10" out from.
+- **Brought back:** a question's context lists only the open ones about what it names (their project, client or person,
+  or a name in their own words) or the page it is asked from, each once a chat, and Proton says so in a line at the end
+  when one was due. The rest are a number: `list_follow_ups` reads them when the user asks what is open, what they
+  promised or what needs them. The app decides which bear on a question (`Business/Proton/ProtonFollowUpFit.cs`, 25
+  December 2026): with all of them listed, nearly half of Proton's answers brought one up unasked, whatever the prompt
+  said. The context also carries the time of day, to work a "tomorrow at 10" out from.
 - **Told when due:** a minute's job (`ProtonFollowUpJob`) sends its owner `proton_follow_up` at its time. A reminder
   is then done; a promise or a wait stays open, and its owner is told again every `RaiseAgainHours` (24) for
   `RaiseForDays` (7) days, then it is only listed. The payload carries their own words unless they hold a figure
@@ -1892,7 +1920,9 @@ per-question facts go in the context note.
 With `Proton:Web:Enabled` on, Proton gets the provider's own web search (`web_search_20250305`) and web fetch
 (`web_fetch_20250910`), run by Anthropic on its side: up to `MaxSearchesPerQuestion` (5) searches and
 `MaxFetchesPerQuestion` (3; 0 leaves fetch out) reads a question. A fetch only reads an address already in the
-conversation. Their results are sent back with the conversation as they came (`ProtonEcho`).
+conversation. Their results are sent back with the conversation as they came (`ProtonEcho`). An answer that quotes pages
+comes as many pieces of text, one for each quote: pieces side by side are one text, and only what Proton did in between
+starts a new paragraph (`ProtonAnswerRules.Written`).
 
 It is **off by default** because searches cost 10 USD per 1,000 on top of the tokens their results add; each search
 is added to the question's estimated cost at `Prices:WebSearchUsd` (0.01), so the monthly budget counts it. In
@@ -2145,9 +2175,9 @@ answer text never go to the logs.
   for the project that is open), and it turns them off when asked to stop. Its follow-ups: a reminder kept with its
   time, a promise said in passing offered and kept on a yes, what is awaited and what is late brought up, one closed
   in words, a change for later, one that can't wait offered as a reminder, and pay kept out of a reminder.
-- Both run only with `PROTON_EVAL_API_KEY` set, never in CI, and on Claude Sonnet 5.5 (decided 15 December 2026;
-  `PROTON_EVAL_MODEL` names another model, `PROTON_EVAL_EFFORT` the effort): the first run of all 77 cost about
-  0.2 USD at the configured prices. Every answer is written to the test output for review, so read the ones that
+- Both run only with `PROTON_EVAL_API_KEY` set, never in CI, and since 25 December 2026 on the models the app is set to, so
+  they measure what people get (`PROTON_EVAL_MODEL` puts every question on one model, `PROTON_EVAL_EFFORT` sets the
+  effort). The first run of all 77, on Claude Sonnet 5.5, cost about 0.2 USD at the configured prices. Every answer is written to the test output for review, so read the ones that
   passed too. Run them before enabling Proton and after prompt changes:
   `PROTON_EVAL_API_KEY=... dotnet test ID-Indetails.IntegrationTests --filter "FullyQualifiedName~ProtonEvalTests|FullyQualifiedName~ProtonMindEvalTests" --logger "console;verbosity=detailed"`.
   To run again only the cases that failed, name them in `PROTON_EVAL_ONLY`, separated by commas

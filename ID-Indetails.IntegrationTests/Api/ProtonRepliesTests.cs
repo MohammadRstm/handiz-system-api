@@ -56,6 +56,25 @@ public class ProtonRepliesTests(ProtonApiFactory api) : IClassFixture<ProtonApiF
     }
 
     /// <summary>
+    /// Regression (the Stage 5 benchmark, 25 December 2026): the whole answer came beside one more lookup, and the line
+    /// after it, which said the answer was "above", was all the user got.
+    /// </summary>
+    [Fact]
+    public async Task The_answer_written_beside_a_last_lookup_is_kept_when_only_a_closing_line_follows()
+    {
+        var superAdmin = await SuperAdminAsync();
+        var answer = string.Join(" ", Enumerable.Range(1, 9).Select(i => $"Project {i} logged {i * 10} hours this month, up on the month before."));
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("list_projects", new { }),
+            FakeAnthropic.Blocks("tool_use",
+                new { type = "text", text = answer },
+                new { type = "tool_use", id = "toolu_2", name = "list_follow_ups", input = new { } }),
+            FakeAnthropic.Text("I've looked at the hours and I'll keep my answer above as the summary."));
+
+        (await AskAsync(superAdmin, new { text = "Which projects take the most hours?" })).Reply.ShouldBe(answer);
+    }
+
+    /// <summary>
     /// Regression: after a lookup the model added buttons without writing anything, then said its answer was "above".
     /// The buttons are refused once, so the answer gets written.
     /// </summary>

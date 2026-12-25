@@ -56,9 +56,24 @@ public static partial class ProtonAnswerRules
             return rest.Length > 0 ? rest : last;
         }
 
-        // the answer written with the buttons, then written again once they were added: shown once
-        return last.Length == 0 || Repeats(before, last) ? before : $"{before}\n\n{last}";
+        // the answer written with the buttons, then written again once they were added: shown once, and a line that only
+        // says it is above adds nothing to it
+        return last.Length == 0 || Pointer().Replace(last, "", 1).Length == 0 || Repeats(before, last) ? before : $"{before}\n\n{last}";
     }
+
+    /// <summary>A whole answer, not a line on the way to one ("I'll look at its hours and its budget next").</summary>
+    private const int WholeAnswer = 400;
+
+    /// <summary>What comes after a whole answer closes it when it is this many times shorter.</summary>
+    private const int TimesShorter = 4;
+
+    /// <summary>
+    /// The answer, when the model wrote it beside one more lookup (<paramref name="draft"/>) and ended with only a closing
+    /// line (<paramref name="last"/>): taking that line for the answer would lose the real one. Empty when
+    /// <paramref name="last"/> is an answer of its own.
+    /// </summary>
+    public static string Drafted(string draft, string last)
+        => last.Length > 0 && (PointsAbove(last) || (draft.Length >= WholeAnswer && last.Length * TimesShorter <= draft.Length)) ? draft : "";
 
     /// <summary>A closing text longer than a closing line that mostly says again what was already written.</summary>
     private const int ClosingLineWords = 12;

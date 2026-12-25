@@ -19,7 +19,8 @@ namespace ID_Indetails.IntegrationTests.Api;
 
 /// <summary>
 /// Runs only when PROTON_EVAL_API_KEY is set: these call the real model and cost money (a few USD a run).
-/// Never in CI. They run on Claude Sonnet 5.5 (decided 15 December 2026) unless PROTON_EVAL_MODEL names another model;
+/// Never in CI. They run on the models the app itself is set to, so they measure what people get, unless PROTON_EVAL_MODEL
+/// names one: then every question runs on that model alone.
 /// PROTON_EVAL_EFFORT picks the effort (default: the configured one).
 /// </summary>
 public sealed class ProtonEvalFactAttribute : TheoryAttribute
@@ -86,8 +87,6 @@ public class ProtonEvalApiFactory : ApiFactory
 {
     public const string KeyVariable = "PROTON_EVAL_API_KEY";
 
-    public const string DefaultModel = "claude-sonnet-5-5";
-
     private readonly SemaphoreSlim _seeding = new(1, 1);
 
     public RecordingHandler Recorder { get; } = new();
@@ -101,7 +100,11 @@ public class ProtonEvalApiFactory : ApiFactory
         builder.UseSetting("Proton:Enabled", "true");
         builder.UseSetting("Proton:ApiKey", key);
         builder.UseSetting("RateLimiting:ProtonPermitsPerMinute", "10000");
-        builder.UseSetting("Proton:Model", Environment.GetEnvironmentVariable("PROTON_EVAL_MODEL") is { Length: > 0 } model ? model : DefaultModel);
+        if (Environment.GetEnvironmentVariable("PROTON_EVAL_MODEL") is { Length: > 0 } model)
+        {
+            builder.UseSetting("Proton:Model", model);
+            builder.UseSetting("Proton:Analysis:Enabled", "false");
+        }
 
         if (Environment.GetEnvironmentVariable("PROTON_EVAL_EFFORT") is { Length: > 0 } effort)
         {

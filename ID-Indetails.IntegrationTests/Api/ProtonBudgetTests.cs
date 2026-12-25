@@ -251,6 +251,9 @@ public class ProtonBudgetTests(ProtonBudgetApiFactory api) : ProtonBudgetSteps(a
         var run = JsonNode.Parse(kept)!;
         run["budget"]!["calculations"]!.GetValue<int>().ShouldBe(1);
         run["model_calls"]!.AsArray().Count.ShouldBe(2);
+        // how many of the answer's figures were traced, never which: 8,484 is what the calculator gave
+        run["figures"]!["checked"]!.GetValue<int>().ShouldBe(1);
+        run["figures"]!["untraced"]!.GetValue<int>().ShouldBe(0);
         run["tools"]!["calls"]!.AsArray().Select(c => c!["tool"]!.GetValue<string>()).ShouldBe(["list_projects", "calculate"]);
         // the log's line is the same facts, with the row's ids and cost
         var line = Run();

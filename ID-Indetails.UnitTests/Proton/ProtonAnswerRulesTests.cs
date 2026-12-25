@@ -58,6 +58,32 @@ public class ProtonAnswerRulesTests
         ProtonAnswerRules.Join(first, more).ShouldBe($"{first}\n\n{more}");
     }
 
+    /// <summary>
+    /// Regression (25 December 2026): the model wrote its whole answer beside a look at the user's follow-ups, then ended
+    /// with "I'll keep my answer above as the summary", and that line was all the user got.
+    /// </summary>
+    [Fact]
+    public void An_answer_written_beside_a_last_lookup_is_kept_when_only_a_closing_line_follows()
+    {
+        var draft = string.Join(" ", Enumerable.Repeat(Real, 6));
+        const string pointer = "I've looked at the hours and I'll keep my answer above as the summary.";
+
+        ProtonAnswerRules.Drafted(draft, pointer).ShouldBe(draft);
+        ProtonAnswerRules.Join(draft, pointer).ShouldBe(draft);
+        ProtonAnswerRules.Drafted(Real, pointer).ShouldBe(Real);
+        ProtonAnswerRules.Drafted(draft, "Want me to open it?").ShouldBe(draft);
+    }
+
+    [Fact]
+    public void An_answer_that_follows_a_lookup_replaces_what_was_written_on_the_way()
+    {
+        var onTheWay = string.Join(" ", Enumerable.Repeat("I'll check its hours next.", 20));
+
+        ProtonAnswerRules.Drafted(onTheWay, string.Join(" ", Enumerable.Repeat(Real, 3))).ShouldBe("");
+        ProtonAnswerRules.Drafted("I'll look at its hours and its budget next.", "It is 70% done.").ShouldBe("");
+        ProtonAnswerRules.Drafted(onTheWay, "").ShouldBe("");
+    }
+
     [Theory]
     [InlineData("The floor above the garage is 40 m2 larger than the plan allows, so the permit needs a variance.")]
     [InlineData("Cost is above 85% of the agreed revenue on Showroom Hamra.")]

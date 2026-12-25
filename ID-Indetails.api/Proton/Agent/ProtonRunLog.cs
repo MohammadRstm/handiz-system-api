@@ -1,9 +1,12 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Data;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Models;
+using ID_Indetails.api.Proton.Conversation;
 using ID_Indetails.api.Proton.Tools;
+using Speaker = Anthropic.Models.Messages.Role;
 
 namespace ID_Indetails.api.Proton.Agent;
 
@@ -22,7 +25,7 @@ internal sealed record ProtonModelCall(string Model, string Stop, bool Tools, in
 internal static class ProtonRunLog
 {
     /// <summary>What the usage row's own columns don't say.</summary>
-    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, ProtonModelPicker models, int summarisedQuestions, bool rolledOver)
+    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, ProtonModelPicker models, ProtonConversation conversation, bool rolledOver)
     {
         var limits = budget.Limits;
         var calls = turn.ToolCalls;
@@ -83,12 +86,34 @@ internal static class ProtonRunLog
             context_tokens = turn.ContextTokens,
             provider_calls = turn.ProviderCalls,
             web_searches = turn.WebSearches,
-            summarised_questions = summarisedQuestions,
+            summarised_questions = conversation.SummarisedQuestions,
+            figures = Figures(turn, conversation),
             rolled_over = rolledOver,
             first_reply_ms = turn.FirstReplyMs,
             ms = turn.ElapsedMs,
         });
     }
+
+    /// <summary>
+    /// How many of the answer's figures nothing the model was given holds (<see cref="ProtonFigureCheck"/>). Null for an
+    /// answer the app wrote, and for one that searched the web, whose pages come encrypted.
+    /// </summary>
+    private static ProtonFigures? Figures(ProtonTurn turn, ProtonConversation conversation)
+        => turn.Outcome != ProtonOutcome.Answered || turn.WrittenByApp || turn.WebSearches > 0
+            ? null
+            // the model's own words this turn are left out, or an answer would vouch for itself
+            : ProtonFigureCheck.Of(turn.Answer, conversation.Messages.Concat(turn.Messages.Where(m => m.Role == Speaker.User)).SelectMany(m => Words(JsonSerializer.SerializeToElement(m))));
+
+    private static readonly IReadOnlySet<string> NotWords = new HashSet<string>(StringComparer.Ordinal) { "id", "tool_use_id", "type", "signature", "data", "encrypted_content" };
+
+    private static IEnumerable<string> Words(JsonElement json) => json.ValueKind switch
+    {
+        JsonValueKind.String => [json.GetString()!],
+        JsonValueKind.Number => [json.GetRawText()],
+        JsonValueKind.Array => json.EnumerateArray().SelectMany(Words),
+        JsonValueKind.Object => json.EnumerateObject().Where(p => !NotWords.Contains(p.Name)).SelectMany(p => Words(p.Value)),
+        _ => [],
+    };
 
     /// <summary>The saved row's line for the log: its diagnostics with the ids, tokens and cost the row holds beside them.</summary>
     public static string Line(ProtonUsage record)

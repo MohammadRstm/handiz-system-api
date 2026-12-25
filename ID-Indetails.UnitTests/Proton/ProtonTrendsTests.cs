@@ -208,8 +208,8 @@ public class ProtonTrendsTests
 
         ProtonSignals.Totals(signals).ShouldBe(
         [
-            new ProtonSignalTotal(ProtonSignalKind.OverdueInvoice, "design", 4, 3, 24_000m, 10_000m, 40),
-            new ProtonSignalTotal(ProtonSignalKind.OverdueRequirements, "design", 5, 1, null, null, 12),
+            new ProtonSignalTotal(ProtonSignalKind.OverdueInvoice, "design", 4, 3, 24_000m, 10_000m, 40, LargestOn: "P2", LongestOn: "P1"),
+            new ProtonSignalTotal(ProtonSignalKind.OverdueRequirements, "design", 5, 1, null, null, 12, LongestOn: "P1"),
             new ProtonSignalTotal(ProtonSignalKind.NotLogging, "design", 3, 0, null, null, null),
         ]);
     }

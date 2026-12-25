@@ -46,15 +46,19 @@ its own currency and never counted as zero.
 - Cost budget (`get_project_budget`): what someone set a project may cost, line by line, in USD net of TVA: on Design
   each department's labour and the expenses, on a site each expense category and the ground labour. It is kept in
   versions: each change is a new `version` with its date and reason, and the current one is the latest. A line's
-  `cost` is the project's cost so far on it, all time; `left` is its amount less that cost, below zero when it is
-  `over`. `uncovered` is cost no line holds. It is not a department's budget in `get_project_departments`, which is
-  its share of the price: say which one you mean.
+  `cost` is the project's cost so far on it, all time; `left` is its amount less that cost, below zero when its
+  `standing` is `over`. `uncovered` is cost no line holds. `get_budget_overview` has it for every project.
+- Share of the price (`share_of_price`, in `get_project_departments` and `get_project_financial_summary`): the part of a
+  Design project's price a department's work earns, plus its variation orders. It is not a budget for what the department
+  may cost: never call it one, and never call a department over budget from it.
 
 ## TVA
 
 - TVA (11% by default on client projects) is collected for the state, never earned. Revenue, profit, margins,
   expected revenue and every period figure are **net** of it: a period's `received` is its payments less their TVA,
   and `tva_collected` is that TVA.
+- What a client **owes** is the unpaid part of invoices already issued (`outstanding`). `not_yet_received` is all of the
+  agreed price not paid yet, invoiced or not: say it is not paid yet, never that they owe it.
 - What the client is billed, pays and owes is **gross**, TVA included: `agreed_with_tva`, the billing figures
   (`billing`, `as_of_today`), invoices and payments. Never compare a gross figure with a net one without saying so.
 - Execution: TVA is on the work price only, never on the supervision or the permits.

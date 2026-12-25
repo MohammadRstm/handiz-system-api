@@ -28,7 +28,7 @@ public sealed record StatusCountRow(ProjectStatus Status, int Count);
 
 public sealed record RunningProjectRow(long Id, string Title, string Code, DateOnly StartDate);
 
-public sealed record ExpenseDetailRow(long Id, long ProjectId, string Label, string Category, string Currency, decimal Amount, DateOnly SpentOn);
+public sealed record ExpenseDetailRow(long Id, long ProjectId, string Label, string Category, string Currency, decimal Amount, DateOnly SpentOn, string? Note = null);
 
 /// <summary>A site expense with its item: <paramref name="Quantity"/> and <paramref name="UnitCost"/> when it was entered as a quantity × a unit cost.</summary>
 /// <param name="Total">Its cost in its own currency, whichever way it was entered.</param>
@@ -42,7 +42,8 @@ public sealed record SiteExpenseDetailRow(
     decimal? UnitCost,
     decimal Total,
     string Currency,
-    DateOnly SpentOn);
+    DateOnly SpentOn,
+    string? Note = null);
 
 /// <summary>What the money summaries read besides the shared finance calculator. One query each, whatever the number of projects.</summary>
 public interface IMoneySummaryRepository

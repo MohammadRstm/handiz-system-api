@@ -173,5 +173,24 @@ public class MoneySummaryTests
 
         var many = Enumerable.Range(1, 8).Select(id => Project(id, ProjectStatus.Active, revenue: 0m)).ToList();
         MoneyAttention.Of(many, [], Today, warnOnCost: true).Count.ShouldBe(MoneyAttention.MaxItems);
+
+        // every one of them, in the same order, for whoever must not take the dashboard's few for all of them
+        MoneyAttention.All(many, [], Today, warnOnCost: true).Count.ShouldBe(8);
+        MoneyAttention.All(projects, invoices, Today, warnOnCost: true).ShouldBe(items);
+    }
+
+    [Theory]
+    [InlineData(10_000, 10, 1_000, 40)] // ten times the money, a quarter of the days
+    [InlineData(5_000, 60, 5_000, 20)] // the same money, later
+    [InlineData(5_000, 0, 4_000, 1)] // due today still counts as a day
+    public void An_overdue_invoice_presses_by_its_amount_and_its_days_together(int amount, int days, int lessAmount, int lessDays)
+        => MoneyAttention.OverdueWeight(amount, days).ShouldBeGreaterThan(MoneyAttention.OverdueWeight(lessAmount, lessDays));
+
+    [Fact]
+    public void The_dashboards_few_are_the_first_of_them_all()
+    {
+        var projects = Enumerable.Range(1, 9).Select(id => new MoneyAttention.Project(id, ProjectStatus.Active, true, 0m, 0m, 0m, 0m)).ToList();
+        MoneyAttention.Of(projects, [], Today, warnOnCost: false)
+            .ShouldBe(MoneyAttention.All(projects, [], Today, warnOnCost: false).Take(MoneyAttention.MaxItems));
     }
 }

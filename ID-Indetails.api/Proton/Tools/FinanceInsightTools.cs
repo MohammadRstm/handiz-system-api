@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using ID_Indetails.api.Business.Finance;
 using ID_Indetails.api.Business.Finance.Intelligence;
 using ID_Indetails.api.Business.Projects;
 using ID_Indetails.api.Business.Proton;
@@ -7,12 +8,14 @@ using ID_Indetails.api.Configuration.Options;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Insights;
+using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.Insights;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Insights.Abstraction;
+using ID_Indetails.api.Services.MoneySummaries.Abstraction;
 using Microsoft.Extensions.Options;
 
 namespace ID_Indetails.api.Proton.Tools;
@@ -23,15 +26,17 @@ public sealed record BridgeRow(BridgeStepKind Step, decimal Amount);
 /// <summary>A Design department's part of a project and the labour logged in it. It never lists the people in it.</summary>
 /// <param name="Id">Null for the hours of people in no department, or in one no longer on the project.</param>
 /// <param name="SharePercent">Its part of the price; null for those other hours.</param>
+/// <param name="ShareOfPrice">That part of the price in USD, plus its variation orders: not a cost budget.</param>
+/// <param name="LeftOfShare">The share less the cost; below zero when the labour has passed it.</param>
 /// <param name="LabourSharePercent">Its share of the project's labour cost, while there is any.</param>
 /// <param name="UnconvertedLabour">Labour with no exchange rate on its day, per currency: not in the cost or what is left.</param>
 public sealed record InsightDepartmentRow(
     long? Id,
     string Name,
     decimal? SharePercent,
-    decimal Budget,
+    decimal ShareOfPrice,
     decimal Cost,
-    decimal Left,
+    decimal LeftOfShare,
     int MinutesLogged,
     decimal? LabourSharePercent,
     IReadOnlyList<CurrencyAmountResponse>? UnconvertedLabour);
@@ -43,7 +48,7 @@ public sealed record InsightDepartmentRow(
 /// <param name="AgreedMarginPct">Agreed profit as a whole percentage of the agreed revenue; empty until it means something.</param>
 /// <param name="Standing">Against the profit floor; empty where the floor doesn't apply (internal work, no agreed amount yet).</param>
 /// <param name="Received">What the client paid, TVA included; <paramref name="ReceivedTva"/> is the TVA in it.</param>
-/// <param name="Owed">What the client still owes, TVA included.</param>
+/// <param name="NotYetReceived">All of the agreed price the client hasn't paid, TVA included, invoiced or not: more than what is owed on issued invoices.</param>
 /// <param name="SiteCashProfit">Execution: received net of TVA, less cost, less what was moved to the pocket money, plus what it paid in.</param>
 /// <param name="Bridge">From the base price to the agreed profit, in order; the steps add up to it.</param>
 /// <param name="Departments">Design only.</param>
@@ -66,7 +71,7 @@ public sealed record ProjectFinancialSummary(
     ProtonProjection? Projected,
     decimal Received,
     decimal ReceivedTva,
-    decimal Owed,
+    decimal NotYetReceived,
     decimal? SiteCashProfit,
     decimal? ToPocket,
     decimal? FromPocket,
@@ -103,7 +108,7 @@ internal static class ProtonInsights
         ProjectRiskKind.ProjectedLoss => "Projected loss",
         ProjectRiskKind.ProfitClose => "Profit close to zero",
         ProjectRiskKind.BlockedChange => "Refused change waiting",
-        ProjectRiskKind.DepartmentOverBudget => "Department over budget",
+        ProjectRiskKind.DepartmentOverBudget => "Department past its share of the price",
         ProjectRiskKind.UnconvertedCosts => "Costs not converted",
         _ => "Settled at zero or below",
     };
@@ -142,10 +147,11 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
     public override string Description =>
         "One project's profitability, all time, in USD: agreed revenue (net of TVA) and with TVA, cost by source, agreed profit " +
         "and margin, its standing against the profit floor (fine, close or at_zero), progress, recognised to date and projection; " +
-        "what the client paid and still owes (TVA included); on a site its site cash profit and the pocket money moved out and " +
+        "what the client paid and what is not yet received of the agreed price, invoiced or not (TVA included; what they owe on issued invoices " +
+        "is get_project_financials' outstanding); on a site its site cash profit and the pocket money moved out and " +
         "paid in; the bridge from the base price to the agreed profit (variation orders, a settlement, supervision, permits, " +
-        "each cost, pocket money); and on a Design project each department's share, budget, cost, minutes and share of the " +
-        "labour, never its people. Use it for \"how profitable is it\", \"where does its profit come from\", \"how close is it to the floor\".";
+        "each cost, pocket money); and on a Design project each department's share of the price, cost, minutes and share of the " +
+        "labour, never its people. It says nothing about the cost budget (get_project_budget). Use it for \"how profitable is it\", \"where does its profit come from\", \"how close is it to the floor\".";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Project));
 
@@ -165,8 +171,9 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
                 d.Id, d.Name, d.Share * 100, d.Budget, d.Cost, d.Left, d.Minutes, d.LabourShare * 100,
                 d.Unconverted.Count > 0 ? d.Unconverted : null)).ToList(),
             "All time, in USD. Agreed revenue, cost, agreed_profit and the bridge are net of TVA; agreed_with_tva, received " +
-            "and owed include it. The bridge's steps add up to agreed_profit. Departments carry no people: never work out " +
-            "one person's pay or hourly cost from them.");
+            "and not_yet_received include it. not_yet_received is all of the agreed price not paid yet, invoiced or not: say it is not paid yet, " +
+            "never that the client owes it (that is the unpaid part of issued invoices). The bridge's steps add up to agreed_profit. A department's share_of_price is its part of the " +
+            "price, not a budget for its cost. Departments carry no people: never work out one person's pay or hourly cost from them.");
         return new ProtonToolOutput(summary, [new ProtonRef(ProtonRefType.Project, p.ProjectId, p.Title, p.Domain)])
         {
             Basis = ProtonInsights.Basis($"Financial summary of {p.Title}", p.ProjectId, p.Basis, ProtonInsights.StandingRule),
@@ -183,7 +190,7 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
         {
             site
                 ? "Agreed revenue, cost and profit are net of TVA; received includes it. Site cash profit: received net of TVA, less cost and pocket money moved out, plus pocket money paid in."
-                : "Agreed revenue, cost and profit are net of TVA; received and owed include it.",
+                : "Agreed revenue, cost and profit are net of TVA; received and not yet received include it. Not yet received is of the whole agreed price, invoiced or not.",
         };
         if (p.Cost.Unconverted.Count > 0)
         {
@@ -200,7 +207,7 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
             $"{p.Title}: profitability",
             [ProtonDatasets.Label("project", "Project"), usd("agreed_revenue", "Agreed revenue"), usd("cost", "Cost"),
                 usd("agreed_profit", "Profit (vs agreed)"), ProtonDatasets.Figure("margin", "Margin", ProtonUnit.Percent),
-                usd("received", "Received (with TVA)"), site ? usd("site_cash_profit", "Site cash profit") : usd("owed", "Owed (with TVA)")],
+                usd("received", "Received (with TVA)"), site ? usd("site_cash_profit", "Site cash profit") : usd("not_yet_received", "Not yet received (with TVA)")],
             [ProtonDatasets.Row(
                 new ProtonRef(ProtonRefType.Project, p.ProjectId, p.Title, p.Domain),
                 ProtonCell.Of(p.Title), ProtonCell.Of(p.AgreedRevenue), ProtonCell.Of(p.Cost.Total), ProtonCell.Of(p.AgreedProfit),
@@ -250,9 +257,9 @@ public sealed record ProjectScenarioInput
 }
 
 /// <param name="AgreedWithTva">What the client would be agreed to pay, TVA included.</param>
-/// <param name="Owed">What the client would still owe, TVA included.</param>
+/// <param name="NotYetReceived">All of the agreed price the client wouldn't have paid yet, TVA included, invoiced or not.</param>
 public sealed record ScenarioFigures(
-    decimal AgreedRevenue, decimal AgreedWithTva, decimal Cost, decimal AgreedProfit, int? AgreedMarginPct, decimal Owed, ProfitStanding? Standing)
+    decimal AgreedRevenue, decimal AgreedWithTva, decimal Cost, decimal AgreedProfit, int? AgreedMarginPct, decimal NotYetReceived, ProfitStanding? Standing)
 {
     public static ScenarioFigures Of(ScenarioFiguresResponse f)
         => new(f.AgreedRevenue, f.AgreedWithTva, f.Cost, f.AgreedProfit, ProtonAnalysis.Pct(f.Margin), f.Owed, f.Standing);
@@ -281,7 +288,7 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
         "What a change would do to one project's money, simulated: a variation order, an extra cost by source, a site's " +
         "supervision rate or the TVA rate, settling what the client still owes, or finishing some weeks later. Give at least " +
         "one; rates are fractions (0.10 is 10%). Returns the figures before and after (agreed revenue, with TVA, cost, agreed " +
-        "profit, margin, owed, standing), the change in agreed profit and whether the profit floor would refuse it as a real " +
+        "profit, margin, not_yet_received, standing), the change in agreed profit and whether the profit floor would refuse it as a real " +
         "change. Nothing is saved: it changes nothing in the app.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Scenario));
@@ -303,7 +310,7 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
         var scenario = new ProjectScenario(
             s.ProjectId, ScenarioFigures.Of(s.Before), ScenarioFigures.Of(s.After), s.ProfitChange, s.FloorWouldRefuse, s.WeeklyCost,
             "A simulation: nothing was saved or changed. Agreed revenue, cost and agreed profit are net of TVA; agreed_with_tva " +
-            "and owed include it. basis.rules says what was changed.");
+            "and not_yet_received (of the agreed price, invoiced or not) include it. basis.rules says what was changed.");
         // the project was found by an earlier tool in this conversation: its name, for a link; the scenario names none
         var known = context.KnownRecord(ProtonRefType.Project, s.ProjectId);
         var name = known?.Name ?? $"project #{s.ProjectId}";
@@ -325,7 +332,7 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
         ProtonDataRow Row(string label, ScenarioFiguresResponse f) => ProtonDatasets.Row(
             null, ProtonCell.Of(label), ProtonCell.Of(f.AgreedRevenue), ProtonCell.Of(f.AgreedWithTva), ProtonCell.Of(f.Cost),
             ProtonCell.Of(f.AgreedProfit), ProtonCell.Of(ProtonAnalysis.Pct(f.Margin)), ProtonCell.Of(f.Owed));
-        var notes = new List<string> { "A simulation: nothing was saved. Agreed revenue, cost and profit are net of TVA; with TVA and owed include it." };
+        var notes = new List<string> { "A simulation: nothing was saved. Agreed revenue, cost and profit are net of TVA; with TVA and not yet received include it." };
         if (s.FloorWouldRefuse)
         {
             notes.Add("As a real change, the profit floor would refuse it.");
@@ -337,7 +344,7 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
                 $"{name}: today and with the changes",
                 [ProtonDatasets.Label("scenario", "Scenario"), usd("agreed_revenue", "Agreed revenue"), usd("agreed_with_tva", "Agreed with TVA"),
                     usd("cost", "Cost"), usd("agreed_profit", "Profit (vs agreed)"), ProtonDatasets.Figure("margin", "Margin", ProtonUnit.Percent),
-                    usd("owed", "Owed (with TVA)")],
+                    usd("not_yet_received", "Not yet received (with TVA)")],
                 [Row("With the changes", s.After), Row("Today", s.Before)],
                 Compared: true,
                 Notes: notes),
@@ -352,6 +359,9 @@ public sealed record ProjectRisksInput
 
     [Description("Projects to return, most pressing first, 1 to 20 (default 8).")]
     public int? Limit { get; init; }
+
+    [Description("Projects to skip: next_offset of the call before, to read the rest. Default 0.")]
+    public int? Offset { get; init; }
 }
 
 /// <param name="Amount">The USD figure the risk is about, net of TVA, where there is one: a loss, a projected profit, an overspend, the profit a settlement took.</param>
@@ -378,6 +388,7 @@ public sealed record ProjectRiskRegister(
     int WithRisks,
     IReadOnlyList<InsightRiskProject> Projects,
     int More,
+    int? NextOffset,
     IReadOnlyList<InsightRiskCount> Counts,
     string Note);
 
@@ -395,8 +406,8 @@ public sealed class DetectProjectFinancialRisksTool(IDomainInsightService insigh
     public override string Description =>
         "A domain's client projects with a financial risk, most pressing first: an agreed profit at zero or below, a site's " +
         "cash profit below zero or running out soon, a projected loss, a margin close to the profit floor, a refused change " +
-        "waiting, a Design department over its budget, costs with no exchange rate, or a settlement that ended at zero or " +
-        "below. Each risk has its amount (USD net of TVA), the measured fact and the rule that fired; also how many projects " +
+        "waiting, a Design department's labour past its share of the price, costs with no exchange rate, or a settlement that " +
+        "ended at zero or below. It doesn't check the projects' cost budgets: get_budget_overview does. Each risk has its amount (USD net of TVA), the measured fact and the rule that fired; also how many projects " +
         "were checked and the counts by kind. Internal projects are never listed. Use it for \"which projects are at risk\", " +
         "\"is any project losing money\", \"what should I worry about financially\".";
 
@@ -409,7 +420,8 @@ public sealed class DetectProjectFinancialRisksTool(IDomainInsightService insigh
         var domain = context.DomainOf(input.Domain);
         var r = await insights.RisksAsync(domain, cancellationToken);
         var name = ProtonInsights.DomainName(r.Domain);
-        var shown = r.Projects.Take(ProtonText.Limit(input.Limit, DefaultLimit, MaxLimit)).ToList();
+        var offset = Math.Max(0, input.Offset ?? 0);
+        var shown = r.Projects.Skip(offset).Take(ProtonText.Limit(input.Limit, DefaultLimit, MaxLimit)).ToList();
         var register = new ProjectRiskRegister(
             r.Domain,
             r.Today,
@@ -417,13 +429,16 @@ public sealed class DetectProjectFinancialRisksTool(IDomainInsightService insigh
             r.Projects.Count,
             shown.Select(p => new InsightRiskProject(
                 p.ProjectId, p.Title, p.Status, p.Risks.Select(k => new InsightRisk(k.Kind, k.Amount, k.Fact, k.Rule)).ToList())).ToList(),
-            r.Projects.Count - shown.Count,
+            Math.Max(0, r.Projects.Count - offset - shown.Count),
+            ProtonAttention.Next(offset, shown.Count, r.Projects.Count),
             r.Counts.Select(c => new InsightRiskCount(c.Kind, c.Projects)).ToList(),
             "Most pressing first: by each project's most pressing risk, in the order of the kinds (profit_at_zero, short_runway, " +
             "projected_loss, profit_close, blocked_change, department_over_budget, unconverted_costs, settlement_at_zero), then " +
-            "its size. Amounts are USD net of TVA, all time. Each risk is a rule that fired: quote its fact and say its rule, " +
+            "its size. department_over_budget is labour past the department's share of the price, never past a cost budget: those " +
+            "aren't checked here. Amounts are USD net of TVA, all time. Each risk is a rule that fired: quote its fact and say its rule, " +
             "never a judgement of your own. A projection is an estimate. A running client project not listed had no rule " +
-            "fire; a finished one is checked only for a recent settlement, and internal projects never (basis says so).");
+            "fire; a finished one is checked only for a recent settlement, and internal projects never (basis says so)." +
+            (ProtonAttention.Part(offset, shown.Count, r.Projects.Count, "projects with a risk") is { } part ? $" {part}" : string.Empty));
         return new ProtonToolOutput(register, shown.Select(p => new ProtonRef(ProtonRefType.Project, p.ProjectId, p.Title, r.Domain)).ToList())
         {
             Basis = ProtonInsights.Basis(
@@ -486,7 +501,9 @@ public sealed record ExpenseMonth(DateOnly Month, bool SoFar, decimal Total, IRe
 /// <param name="Usd">The month's total, the expense's cost, or one matching expense's cost, in USD; empty with no exchange rate.</param>
 /// <param name="Baseline">What it was judged by: the category's average month, or the item's average unit cost, in USD.</param>
 /// <param name="PctAbove">How far above that, as a whole percentage.</param>
-/// <param name="ExpenseIds">The expenses it is about; empty for a category's month.</param>
+/// <param name="Expenses">The entries it is made of, the biggest 5: what was recorded, not why.</param>
+/// <param name="ExpenseCount">How many entries it is made of, listed or not.</param>
+/// <param name="ExpensesUsd">All of them added up, in USD.</param>
 public sealed record ExpenseAnomaly(
     ExpenseAnomalyKind Kind,
     DateOnly On,
@@ -497,9 +514,11 @@ public sealed record ExpenseAnomaly(
     decimal? Usd,
     decimal? Baseline,
     int? PctAbove,
-    IReadOnlyList<long>? ExpenseIds,
     string Fact,
-    string Rule);
+    string Rule,
+    IReadOnlyList<ExpenseEntryRow> Expenses,
+    int ExpenseCount,
+    decimal ExpensesUsd);
 
 /// <summary>A domain's spending by category, month by month, as GET /api/finance/insights/{domain}/expenses returns it.</summary>
 /// <param name="Categories">Every category of the domain's scheme, in its order.</param>
@@ -520,9 +539,10 @@ public sealed record ExpenseTrends(
 /// A domain's spending by category month by month, with each category's average of the months before, and what the
 /// owner's rules call unusual in it. It reads every project's expenses, so it is heavy. Expenses carry no person.
 /// </summary>
-public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights) : ProtonTool<ExpenseTrendsInput>
+public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights, IDomainFinanceService finance) : ProtonTool<ExpenseTrendsInput>
 {
     public const int MaxAnomalies = 15;
+    private const int MaxEntries = 5;
 
     public override string Name => "analyze_expense_trends";
 
@@ -531,8 +551,9 @@ public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights) : P
         "each expense's day: Design's project expenses or Execution's site expenses, by category, internal projects included, " +
         "with each category's average over the months before. Also what the owner's rules call unusual: a category's month " +
         "far above its average, an item bought at a unit cost far above its last purchases (site expenses), or the same item, " +
-        "amount and currency entered twice on one project, each with its fact and the rule that fired; and spending with no " +
-        "exchange rate, listed apart. Use it for \"how is our spending going\", \"spending by category\", \"anything unusual in the expenses\".";
+        "amount and currency entered twice on one project, each with its fact, the rule that fired and the expense entries " +
+        "behind it (project, day, item, amount, note); and spending with no exchange rate, listed apart. list_domain_expenses " +
+        "has every entry of any month or category. Use it for \"how is our spending going\", \"spending by category\", \"anything unusual in the expenses\".";
 
     public override bool Heavy => true;
 
@@ -547,21 +568,24 @@ public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights) : P
         var name = ProtonInsights.DomainName(e.Domain);
         var thisMonth = new DateOnly(context.Today.Year, context.Today.Month, 1);
         var anomalies = e.Anomalies.Take(MaxAnomalies).ToList();
+        IReadOnlyList<ExpenseEntryResponse> entries = anomalies.Count == 0
+            ? []
+            : await finance.ExpenseEntriesAsync(domain, null, context.Today, cancellationToken);
         var trends = new ExpenseTrends(
             e.Domain,
             e.Categories,
             e.Months.Select(m => new ExpenseMonth(
                 m.Month, m.Month == thisMonth, m.Total,
                 m.Categories.Where(c => c.Usd != 0 || c.Baseline is not null).Select(c => new ExpenseCategoryMonth(c.Category, c.Usd, c.Baseline)).ToList())).ToList(),
-            anomalies.Select(a => new ExpenseAnomaly(
-                a.Kind, a.On, a.Category, a.ProjectId, a.ProjectTitle, a.Item, a.Usd, a.Baseline, a.Pct,
-                a.ExpenseIds.Count > 0 ? a.ExpenseIds : null, a.Fact, a.Rule)).ToList(),
+            anomalies.Select(a => AnomalyOf(a, entries)).ToList(),
             e.Anomalies.Count - anomalies.Count,
             e.Unconverted.Count > 0 ? ProtonInsights.Amounts(e.Unconverted) : null,
             "In USD at the rate of each expense's day; this month runs to today, so its figures are so far. A baseline is the " +
             "category's average month over the months before; empty while there isn't that much history. Spending is unusual " +
-            "only where an anomaly lists it: quote its fact and say its rule, never a judgement of your own. Unconverted " +
-            "spending is in no USD figure. Expenses name no supplier and no one who added them.");
+            "only where an anomaly lists it: quote its fact and say its rule, never a judgement of your own. An anomaly's " +
+            "expenses are what was recorded, the biggest first: say which made it up. Why the money was spent is recorded only " +
+            "in an entry's item or note; without one there, no reason is recorded, and anything more is a possible explanation " +
+            "to check, never a cause. Unconverted spending is in no USD figure. Expenses name no supplier and no one who added them.");
         var refs = anomalies
             .Where(a => a.ProjectId is not null && a.ProjectTitle is not null)
             .Select(a => new ProtonRef(ProtonRefType.Project, a.ProjectId!.Value, a.ProjectTitle!, e.Domain))
@@ -576,6 +600,24 @@ public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights) : P
                 anomalies.Select(a => a.Rule)),
             Datasets = Datasets(name, e, anomalies, period, thisMonth),
         };
+    }
+
+    /// <summary>
+    /// An anomaly with the entries it is made of: a category's month is every expense of the category in it, any other
+    /// the expenses its rule matched.
+    /// </summary>
+    private static ExpenseAnomaly AnomalyOf(ExpenseAnomalyResponse a, IReadOnlyList<ExpenseEntryResponse> entries)
+    {
+        var behind = entries
+            .Where(x => a.Kind == ExpenseAnomalyKind.CategoryHigh
+                ? x.Category == a.Category && Recognition.MonthOf(x.SpentOn) == a.On && x.Usd is not null
+                : a.ExpenseIds.Contains(x.Id))
+            .OrderByDescending(x => x.Usd)
+            .ThenBy(x => x.SpentOn)
+            .ToList();
+        return new ExpenseAnomaly(
+            a.Kind, a.On, a.Category, a.ProjectId, a.ProjectTitle, a.Item, a.Usd, a.Baseline, a.Pct, a.Fact, a.Rule,
+            behind.Take(MaxEntries).Select(ExpenseEntryRow.Of).ToList(), behind.Count, behind.Sum(x => x.Usd ?? 0));
     }
 
     /// <summary>

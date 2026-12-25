@@ -67,7 +67,24 @@ public class ProtonPromptsTests
         ProtonPrompts.Chat.ShouldContain("`get_project_budget`");
         ProtonPrompts.Chat.ShouldContain("\"Over budget\" only for a line whose cost so far is above its amount");
         ProtonPrompts.Chat.ShouldContain("- Cost budget (`get_project_budget`):");
-        ProtonPrompts.Chat.ShouldContain("It is not a department's budget in `get_project_departments`");
+        ProtonPrompts.Chat.ShouldContain("`get_budget_overview` reads every project's budget at once");
+        ProtonPrompts.Chat.ShouldContain("- Share of the price (`share_of_price`, in `get_project_departments`");
+        ProtonPrompts.Chat.ShouldContain("never call a department over budget from it");
+        ProtonPrompts.Chat.ShouldContain("Over budget is not losing money");
+    }
+
+    /// <summary>
+    /// A cut list is never told as all there is, and what made a figure move comes from its records: a reason only where
+    /// one is written, anything else as a possible explanation.
+    /// </summary>
+    [Fact]
+    public void The_chat_prompt_says_how_to_tell_a_part_from_the_whole_and_a_record_from_a_guess()
+    {
+        ProtonPrompts.Chat.ShouldContain("## When a list is not the whole of it");
+        ProtonPrompts.Chat.ShouldContain("`next_offset`");
+        ProtonPrompts.Chat.ShouldContain("`list_domain_expenses`");
+        ProtonPrompts.Chat.ShouldContain("say no reason is recorded");
+        ProtonPrompts.Chat.ShouldContain("only as a possible explanation");
     }
 
     /// <summary>

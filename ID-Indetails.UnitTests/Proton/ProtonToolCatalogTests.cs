@@ -167,6 +167,8 @@ public class ProtonToolCatalogTests
                 "read_project_file", "read_discussion", "get_website_analytics",
                 // Financial Intelligence across a domain: every project's money, every expense, or every hour priced
                 "detect_project_financial_risks", "analyze_expense_trends", "analyze_labor_costs",
+                // every project with a cost budget, with all its money
+                "get_budget_overview",
                 // the company's cash ahead: both businesses' billing and the overview's months
                 "forecast_company_cash",
                 // the pipeline: both businesses' billing, their sent BOQs and Lead Search's leads
@@ -377,7 +379,7 @@ public class ProtonToolCatalogTests
     {
         var properties = new HashSet<string>();
         var types = new HashSet<Type>();
-        foreach (var root in new[] { typeof(ProjectFinancialSummary), typeof(ProjectScenario), typeof(ProjectRiskRegister), typeof(ExpenseTrends), typeof(LabourInsight), typeof(ProjectCostBudget) })
+        foreach (var root in new[] { typeof(ProjectFinancialSummary), typeof(ProjectScenario), typeof(ProjectRiskRegister), typeof(ExpenseTrends), typeof(LabourInsight), typeof(ProjectCostBudget), typeof(BudgetOverview), typeof(DomainExpenseList) })
         {
             Collect(root, properties, types);
         }
@@ -394,6 +396,8 @@ public class ProtonToolCatalogTests
         types.ShouldContain(typeof(LabourDepartmentRow));
         types.ShouldContain(typeof(BudgetLineRow));
         types.ShouldContain(typeof(BudgetVersionRow));
+        types.ShouldContain(typeof(BudgetOverviewRow));
+        types.ShouldContain(typeof(ExpenseEntryRow));
         foreach (var type in types)
         {
             type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
@@ -427,7 +431,7 @@ public class ProtonToolCatalogTests
             (tool.InputSchema["required"]?.AsArray().Count ?? 0).ShouldBe(0, tool.Name);
         }
 
-        risks.InputSchema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["domain", "limit"], ignoreOrder: true);
+        risks.InputSchema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["domain", "limit", "offset"], ignoreOrder: true);
         expenses.InputSchema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["domain", "months"], ignoreOrder: true);
     }
 
@@ -490,6 +494,25 @@ public class ProtonToolCatalogTests
         ProtonToolSearch.Core.ShouldNotContain(budget.Name);
         budget.InputSchema["required"]!.AsArray().Select(r => r!.ToString()).ShouldBe(["project_id"]);
         typeof(BudgetVersionRow).GetProperties().Select(p => p.Name).ShouldNotContain("SetByName");
+    }
+
+    /// <summary>
+    /// Every project's budget, and the entries behind a business's spending, are money read across projects: the same
+    /// financial:view as the pages that show it, writing nothing, found through tool search.
+    /// </summary>
+    [Theory]
+    [InlineData("get_budget_overview", $"ProjectBudgets.{nameof(ProjectBudgetsController.Get)}", true)]
+    [InlineData("list_domain_expenses", $"Finance.{nameof(FinanceController.Costs)}", false)]
+    public void The_reads_across_projects_need_financial_view_and_are_deferred(string name, string endpoint, bool heavy)
+    {
+        var tool = Tools.Single(t => t.Name == name);
+
+        tool.Endpoint.Name.ShouldBe(endpoint);
+        tool.Endpoint.Policies.ShouldBe([AuthorizationPolicies.PermissionPrefix + PermissionCodes.FinancialView]);
+        tool.Endpoint.Writes.ShouldBeFalse();
+        tool.Heavy.ShouldBe(heavy);
+        ProtonToolSearch.Core.ShouldNotContain(name);
+        (tool.InputSchema["required"]?.AsArray().Count ?? 0).ShouldBe(0);
     }
 
     private static void Collect(Type type, HashSet<string> properties, HashSet<Type> seen)

@@ -195,9 +195,11 @@ public static class ProtonServiceCollectionExtensions
         services.AddScoped<IProtonTool, ReadHandedOutWorkTool>();
         services.AddScoped<IProtonTool, ListProtonChangesTool>();
         services.AddScoped<IProtonTool, AnalyzeExpenseTrendsTool>();
+        services.AddScoped<IProtonTool, ListDomainExpensesTool>();
         services.AddScoped<IProtonTool, AnalyzeLaborCostsTool>();
         // a project's cost budget against its cost so far, without who set each version
         services.AddScoped<IProtonTool, GetProjectBudgetTool>();
+        services.AddScoped<IProtonTool, GetBudgetOverviewTool>();
 
         // The user's own chats and notifications, read as them through their services (no message bodies).
         services.AddScoped<IProtonTool, FindRecipientTool>();

@@ -71,6 +71,18 @@ public sealed class DashboardService(
                 .ToList());
     }
 
+    public async Task<IReadOnlyList<OverdueRequirementsResponse>> OverdueByProjectAsync(string domain, CancellationToken cancellationToken = default)
+    {
+        (await permissions.GetAccessAsync(currentUser.Id, cancellationToken)).Require(PermissionCodes.ReportView);
+        await CheckDomainAsync(domain, cancellationToken);
+        var today = clock.CompanyToday;
+        return (await requirements.OpenDueByAsync(domain, today, cancellationToken))
+            .Where(r => RequirementRules.IsOverdue(r.Deadline, r.IsDone, today))
+            .GroupBy(r => r.ProjectId)
+            .Select(g => new OverdueRequirementsResponse(g.Key, g.First().Project.Title, g.Count(), g.Min(r => r.Deadline!.Value)))
+            .ToList();
+    }
+
     /// <summary>A domain the caller can't see is not found.</summary>
     private async Task CheckDomainAsync(string domain, CancellationToken cancellationToken)
     {

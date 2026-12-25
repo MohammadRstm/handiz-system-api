@@ -136,12 +136,14 @@ public sealed record TimeSummary(
     IReadOnlyList<TimeWeek> Weekly,
     IReadOnlyList<TimeByProject> ByProject,
     IReadOnlyList<TimeByPerson> ByPerson,
-    IReadOnlyList<TimeByClient> ByClient);
+    IReadOnlyList<TimeByClient> ByClient,
+    string? Note);
 
 /// <summary>Hours added up for a period, as GET /api/reports/work computes them. Labour cost per person is left out.</summary>
 public sealed class GetTimeSummaryTool(IReportService reports) : ProtonTool<TimeSummaryInput>
 {
     private const int Top = 15;
+    private const int TopClients = 10;
 
     public override string Name => "get_time_summary";
 
@@ -181,12 +183,23 @@ public sealed class GetTimeSummaryTool(IReportService reports) : ProtonTool<Time
             report.Weekly.Select(Week).ToList(),
             byProject,
             byPerson,
-            report.ByClient.Take(10).Select(c => new TimeByClient(c.ClientId, c.Name, ProtonText.Hours(c.Minutes))).ToList());
+            report.ByClient.Take(TopClients).Select(c => new TimeByClient(c.ClientId, c.Name, ProtonText.Hours(c.Minutes))).ToList(),
+            CutNote(report));
 
         var refs = byProject.Select(p => new ProtonRef(ProtonRefType.Project, p.ProjectId, p.Title, DomainCodes.Design))
             .Concat(byPerson.Select(p => new ProtonRef(ProtonRefType.Person, p.UserId, p.Name)))
             .ToList();
         return new ProtonToolOutput(summary, refs, new DayRange(report.From, report.To)) { Datasets = Datasets(report, context.Today) };
+    }
+
+    /// <summary>Which lists stop at their first rows, so none is read as everyone; null when all are whole.</summary>
+    private static string? CutNote(WorkReportResponse report)
+    {
+        var cut = new[] { ("projects", Top, report.ByProject.Count), ("people", Top, report.ByPerson.Count), ("clients", TopClients, report.ByClient.Count) }
+            .Where(l => l.Item3 > l.Item2)
+            .Select(l => $"the {l.Item2} {l.Item1} with the most hours of {l.Item3}")
+            .ToList();
+        return cut.Count == 0 ? null : $"Listed are only {string.Join(" and ", cut)}. The datasets hold the rest and the totals count everything.";
     }
 
     /// <summary>The same report as tables: weekly hours, and hours by project, person and client (each adds up to the total).</summary>

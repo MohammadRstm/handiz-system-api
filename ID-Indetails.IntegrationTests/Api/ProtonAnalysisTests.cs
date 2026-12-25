@@ -213,25 +213,31 @@ public class ProtonAnalysisTests(ProtonApiFactory api) : IClassFixture<ProtonApi
     }
 
     /// <summary>
-    /// Regression: the money follow-ups stop at the dashboard's 6 most urgent, and attention read as if that were
-    /// every money problem there is.
+    /// Regression: the money follow-ups stopped at the dashboard's 6 most urgent, and attention read as if that were
+    /// every money problem there is. It counts them all now (ProtonToolAccuracyTests has the paging).
     /// </summary>
     [Fact]
-    public async Task Attention_says_when_the_money_follow_ups_were_capped()
+    public async Task Attention_counts_every_money_follow_up_past_the_dashboards_six()
     {
         api.Anthropic.Reset();
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
         var (_, _, admin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Design);
-        // created by someone who can't set money, so none has a payment agreed: seven follow-ups, one over the cap
+        // created by someone who can't set money, so none has a payment agreed: seven follow-ups, one past the dashboard's
+        var unpriced = new List<long>();
         for (var i = 0; i < 7; i++)
         {
-            await Projects.CreateProjectAsync(admin.AccessToken, DomainCodes.Design);
+            unpriced.Add((await Projects.CreateProjectAsync(admin.AccessToken, DomainCodes.Design)).Id);
         }
 
-        api.Anthropic.Reply(FakeAnthropic.ToolUse("get_attention", new { domain = "design", limit = 10 }), FakeAnthropic.Text("Several things."));
+        api.Anthropic.Reply(FakeAnthropic.ToolUse("get_attention", new { domain = "design", limit = 15 }), FakeAnthropic.Text("Several things."));
         await OkAsync(AskAsync(superAdmin, "Is there anything I should look at?"));
 
-        Result(1)["basis"]!["omitted"]!.ToJsonString().ShouldContain("most urgent");
+        var data = Result(1)["data"]!;
+        data["totals"]!.AsArray().Single(t => t!["kind"]!.GetValue<string>() == "no_payment")!["count"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(7);
+        (data["items"]!.AsArray().Count + data["more"]!.GetValue<int>()).ShouldBe(data["total"]!.GetValue<int>());
+        data["truncated"]!.GetValue<bool>().ShouldBe(data["more"]!.GetValue<int>() > 0);
+        // the cost budgets have rules of their own, so attention never reads as if it had checked them
+        Result(1)["basis"]!["omitted"]!.ToJsonString().ShouldContain("get_budget_overview");
     }
 
     [Fact]

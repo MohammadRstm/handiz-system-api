@@ -11,8 +11,8 @@ using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Models;
 using ID_Indetails.api.Repositories.Activity.Abstraction;
 using ID_Indetails.api.Repositories.Common.Abstraction;
-using ID_Indetails.api.Repositories.Execution.Abstraction;
 using ID_Indetails.api.Repositories.Finance.Abstraction;
+using ID_Indetails.api.Repositories.MoneySummaries.Abstraction;
 using ID_Indetails.api.Repositories.Projects.Abstraction;
 using ID_Indetails.api.Services.Auth.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
@@ -35,7 +35,7 @@ public sealed class ProjectBudgetService(
     IProjectDepartmentRepository departments,
     IProjectFinanceService finance,
     IProjectFinanceRepository financeSources,
-    IAccountFiguresRepository siteExpenses,
+    IMoneySummaryRepository summaries,
     IActivityEventRepository activity,
     IExpenseCategoryRepository expenseCategories,
     IUnitOfWork unitOfWork,
@@ -53,6 +53,28 @@ public sealed class ProjectBudgetService(
         }
 
         return await DescribeAsync(project, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ProjectWithBudgetResponse>> OverviewAsync(string? domain, CancellationToken cancellationToken = default)
+    {
+        var actor = (await permissions.GetAccessAsync(currentUser.Id, cancellationToken)).Require(PermissionCodes.FinancialView);
+        if (domain is not null && (!DomainCodes.IsBusiness(domain) || !actor.CanSee(domain)))
+        {
+            throw new NotFoundException("Domain not found.");
+        }
+
+        var all = new List<Project>();
+        foreach (var business in domain is null ? actor.VisibleBusinesses : [domain])
+        {
+            all.AddRange(await summaries.DomainProjectsAsync(business, cancellationToken));
+        }
+
+        var current = await budgets.LatestAsync(all.Select(p => p.Id).ToList(), cancellationToken);
+        var described = await DescribeAsync(
+            all.Where(p => current.ContainsKey(p.Id)).Select(p => (p, (IReadOnlyList<ProjectBudgetRow>)[current[p.Id]])).ToList(), cancellationToken);
+        return all
+            .Select(p => new ProjectWithBudgetResponse(p.Id, p.Title, p.DomainCode, p.Status, described.GetValueOrDefault(p.Id)))
+            .ToList();
     }
 
     public async Task<ProjectBudgetResponse> SetAsync(long projectId, SetProjectBudgetRequest request, CancellationToken cancellationToken = default)
@@ -121,18 +143,40 @@ public sealed class ProjectBudgetService(
     }
 
     private async Task<ProjectBudgetResponse> DescribeAsync(Project project, CancellationToken cancellationToken)
-    {
-        var versions = await budgets.ListAsync(project.Id, cancellationToken);
-        var money = await finance.GetAsync(project, cancellationToken);
-        var current = versions.FirstOrDefault();
-        IReadOnlyList<ProjectBudgetLineRow> lines = current?.Lines ?? [];
+        => (await DescribeAsync([(project, await budgets.ListAsync(project.Id, cancellationToken))], cancellationToken))[project.Id];
 
-        var figures = BudgetRules.Compare(
-            lines.Select(l => new BudgetRules.Line(l.TeamId, l.Category, l.AmountUsd)).ToList(),
-            await CostsAsync(project, money.Costs, cancellationToken));
-        var siteCategories = project.DomainCode == DomainCodes.Execution
+    /// <summary>Each project's budget against its cost so far, by project id, with one load per source whatever their number.</summary>
+    /// <param name="projectVersions">Each project with the versions to show, newest first: the first is the current one.</param>
+    private async Task<IReadOnlyDictionary<long, ProjectBudgetResponse>> DescribeAsync(
+        IReadOnlyList<(Project Project, IReadOnlyList<ProjectBudgetRow> Versions)> projectVersions,
+        CancellationToken cancellationToken)
+    {
+        if (projectVersions.Count == 0)
+        {
+            return new Dictionary<long, ProjectBudgetResponse>();
+        }
+
+        var described = projectVersions.Select(p => p.Project).ToList();
+        var money = await finance.GetAsync(described, cancellationToken);
+        var costs = await CostsAsync(described, money, cancellationToken);
+        IReadOnlyList<ExpenseCategory> siteCategories = described.Any(p => p.DomainCode == DomainCodes.Execution)
             ? await expenseCategories.ListAsync(DomainCodes.Execution, cancellationToken)
             : [];
+        return projectVersions.ToDictionary(
+            p => p.Project.Id,
+            p => Describe(p.Project, p.Versions, money[p.Project.Id].Costs, costs[p.Project.Id], siteCategories));
+    }
+
+    private static ProjectBudgetResponse Describe(
+        Project project,
+        IReadOnlyList<ProjectBudgetRow> versions,
+        ProjectFinance.Costs projectCosts,
+        IReadOnlyList<BudgetRules.Cost> costs,
+        IReadOnlyList<ExpenseCategory> siteCategories)
+    {
+        var current = versions.FirstOrDefault();
+        IReadOnlyList<ProjectBudgetLineRow> lines = current?.Lines ?? [];
+        var figures = BudgetRules.Compare(lines.Select(l => new BudgetRules.Line(l.TeamId, l.Category, l.AmountUsd)).ToList(), costs);
         var names = siteCategories.ToDictionary(c => c.Code, c => c.Name);
         var order = BudgetRules.CategoriesOf(project.DomainCode, siteCategories.Select(c => c.Code).ToList());
         var rows = lines
@@ -154,7 +198,7 @@ public sealed class ProjectBudgetService(
             current is null ? null : VersionOf(current),
             rows,
             figures.Uncovered,
-            money.Costs.Unconverted
+            projectCosts.Unconverted
                 .GroupBy(u => u.Currency.ToUpperInvariant())
                 .Select(g => new CurrencyAmountResponse(g.Key, Math.Round(g.Sum(u => u.Amount), 2)))
                 .OrderBy(u => u.Currency)
@@ -163,35 +207,50 @@ public sealed class ProjectBudgetService(
     }
 
     /// <summary>
-    /// The project's costs so far, keyed as budget lines hold them. Their sum is the project's cost: what no line of the
-    /// business can hold (a site's employee labour, a Design project's site costs, should there be any) is keyed to none.
+    /// Each project's costs so far, by project id, keyed as budget lines hold them. Their sum is the project's cost: what
+    /// no line of the business can hold (a site's employee labour, a Design project's site costs, should there be any) is
+    /// keyed to none.
     /// </summary>
-    private async Task<IReadOnlyList<BudgetRules.Cost>> CostsAsync(Project project, ProjectFinance.Costs costs, CancellationToken cancellationToken)
+    private async Task<IReadOnlyDictionary<long, IReadOnlyList<BudgetRules.Cost>>> CostsAsync(
+        IReadOnlyList<Project> described,
+        IReadOnlyDictionary<long, ProjectFinancials> money,
+        CancellationToken cancellationToken)
     {
-        var result = new List<BudgetRules.Cost>
-        {
-            new(null, BudgetRules.Expenses, costs.Expenses),
-            new(null, BudgetRules.GroundLabour, costs.GroundLabour),
-        };
+        var design = described.Where(p => p.DomainCode == DomainCodes.Design).ToList();
+        var labour = await finance.DepartmentLabourAsync(design, cancellationToken);
+        var sites = described.Where(p => p.DomainCode != DomainCodes.Design).Select(p => p.Id).ToList();
+        var rates = new ExchangeRateTable(sites.Count == 0 ? [] : await financeSources.ExchangeRatesAsync(cancellationToken));
+        var siteExpenses = (sites.Count == 0 ? [] : await summaries.SiteExpensesAsync(sites, DateOnly.MinValue, DateOnly.MaxValue, cancellationToken))
+            .ToLookup(e => e.ProjectId);
 
-        if (project.DomainCode == DomainCodes.Design)
+        return described.ToDictionary(p => p.Id, p =>
         {
-            // each person's labour rounded as the departments window rounds it, so a department's cost reads the same there
-            result.AddRange((await finance.LabourByDepartmentAsync(project, cancellationToken))
-                .GroupBy(l => (l.TeamId, l.UserId))
-                .Select(g => new BudgetRules.Cost(g.Key.TeamId, null, Math.Round(g.Sum(l => l.Cost), 2))));
-            result.Add(new BudgetRules.Cost(null, null, costs.SiteExpenses));
-            return result;
-        }
+            var costs = money[p.Id].Costs;
+            var result = new List<BudgetRules.Cost>
+            {
+                new(null, BudgetRules.Expenses, costs.Expenses),
+                new(null, BudgetRules.GroundLabour, costs.GroundLabour),
+            };
+            if (p.DomainCode == DomainCodes.Design)
+            {
+                // each person's labour rounded as the departments window rounds it, so a department's cost reads the same there
+                result.AddRange(labour[p.Id]
+                    .GroupBy(l => (l.TeamId, l.UserId))
+                    .Select(g => new BudgetRules.Cost(g.Key.TeamId, null, Math.Round(g.Sum(l => l.Cost), 2))));
+                result.Add(new BudgetRules.Cost(null, null, costs.SiteExpenses));
+            }
+            else
+            {
+                result.AddRange(siteExpenses[p.Id]
+                    .Select(e => (e.Category, Usd: rates.ToUsd(e.Total, e.Currency, e.SpentOn)))
+                    .Where(e => e.Usd is not null)
+                    .GroupBy(e => e.Category)
+                    .Select(g => new BudgetRules.Cost(null, g.Key, g.Sum(e => e.Usd!.Value))));
+                result.Add(new BudgetRules.Cost(null, null, costs.Labour));
+            }
 
-        var rates = new ExchangeRateTable(await financeSources.ExchangeRatesAsync(cancellationToken));
-        result.AddRange((await siteExpenses.SiteExpensesAsync(project.Id, cancellationToken))
-            .Select(e => (e.Category, Usd: rates.ToUsd(e.Total, e.Currency, e.SpentOn)))
-            .Where(e => e.Usd is not null)
-            .GroupBy(e => e.Category)
-            .Select(g => new BudgetRules.Cost(null, g.Key, g.Sum(e => e.Usd!.Value))));
-        result.Add(new BudgetRules.Cost(null, null, costs.Labour));
-        return result;
+            return (IReadOnlyList<BudgetRules.Cost>)result;
+        });
     }
 
     private async Task<IReadOnlyList<string>> SiteCategoriesAsync(Project project, CancellationToken cancellationToken)

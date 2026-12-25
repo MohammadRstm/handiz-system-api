@@ -221,7 +221,7 @@ public sealed class GetDomainCostsTool(IDomainFinanceService finance) : ProtonTo
 
     public override string Description =>
         "A domain's costs for a period, in USD: by source (labour, expenses, site expenses, ground labour), expenses by " +
-        "category, and the 12 biggest expenses with their project. Labour is one total: what each person cost isn't available.";
+        "category, and the 12 biggest expenses with their project (list_domain_expenses has them all). Labour is one total: what each person cost isn't available.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Costs));
 
@@ -238,7 +238,8 @@ public sealed class GetDomainCostsTool(IDomainFinanceService finance) : ProtonTo
                 input.Domain.Code(), c.From, c.To, c.To >= context.Today, PeriodCost.Of(c.BySource),
                 c.ExpensesByCategory.Select(e => new CategoryCostRow(e.Category, e.Usd)).ToList(), biggest,
                 c.Unconverted.Count > 0 ? ProtonAnalysis.Unconverted(c.Unconverted) : null,
-                "Each cost is in USD at the rate of its day; costs with no rate are listed apart, not counted. An expense's usd is empty when its day has no rate."),
+                "Each cost is in USD at the rate of its day; costs with no rate are listed apart, not counted. An expense's usd is empty when its day has no rate. " +
+                "biggest_expenses are only the 12 biggest: list_domain_expenses has every one, by category or project."),
             biggest.DistinctBy(e => e.ProjectId).Select(e => new ProtonRef(ProtonRefType.Project, e.ProjectId, e.Project, input.Domain.Code())).ToList(),
             new DayRange(c.From, c.To));
     }

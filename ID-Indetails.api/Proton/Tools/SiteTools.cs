@@ -181,11 +181,13 @@ public sealed record LabourWeekDetail(
 /// <param name="DailyPay">A crew worker's day rate: a site cost, not an employee's pay.</param>
 public sealed record LabourDefaultRow(DateOnly EffectiveFrom, int Workers, decimal DailyPay);
 
-/// <param name="Weeks">Newest first, from the current week back.</param>
-/// <param name="DefaultsHistory">Every change to the defaults, newest first: from when each crew size and day rate applied.</param>
+/// <param name="Weeks">Newest first, from the current week back: the last 20.</param>
+/// <param name="DefaultsHistory">The changes to the defaults, newest first, the last 20: from when each crew size and day rate applied.</param>
+/// <param name="OlderWeeks">How many older weeks there are than are listed; the total counts them.</param>
+/// <param name="OlderDefaults">How many older changes to the defaults there are than are listed.</param>
 public sealed record SiteLabour(
     string Currency, decimal Total, int ReportedWeeks, LabourDefaultRow? Defaults, IReadOnlyList<LabourDefaultRow> DefaultsHistory,
-    IReadOnlyList<LabourWeekRow> Weeks, LabourWeekDetail? Week);
+    IReadOnlyList<LabourWeekRow> Weeks, LabourWeekDetail? Week, int OlderWeeks, int OlderDefaults);
 
 /// <summary>
 /// An Execution site's ground labour, as GET /api/projects/{id}/labour-weeks and /labour-defaults return it: a crew's
@@ -226,7 +228,7 @@ public sealed class GetLabourTool(ILabourService labour) : ProtonTool<LabourInpu
             defaults is null ? null : new LabourDefaultRow(defaults.EffectiveFrom, defaults.Workers, defaults.DailyPay),
             allDefaults.History.Take(MaxWeeks).Select(d => new LabourDefaultRow(d.EffectiveFrom, d.Workers, d.DailyPay)).ToList(),
             weeks.Weeks.Take(MaxWeeks).Select(w => new LabourWeekRow(w.WeekStart, w.IsReported, w.Total, w.WorkerDays, w.SubmittedBy?.Name)).ToList(),
-            week));
+            week, Math.Max(0, weeks.Weeks.Count - MaxWeeks), Math.Max(0, allDefaults.History.Count - MaxWeeks)));
     }
 }
 
@@ -497,6 +499,7 @@ public sealed record SiteAccount(
     IReadOnlyList<AccountLabelRow> ByLabel,
     IReadOnlyList<AccountCategoryRowResponse> ByCategory,
     IReadOnlyList<AccountPayeeRow> TopPayees,
+    int MorePayees,
     IReadOnlyList<string>? Unconverted,
     IReadOnlyList<SupervisionTakenRow> SupervisionTaken);
 
@@ -535,6 +538,7 @@ public sealed class GetSiteAccountTool(IAccountFiguresService figures, ISupervis
             a.ByLabel.Select(r => new AccountLabelRow(r.AccountLabel?.Name ?? "No label", r.ReceivedUsd, r.SpentUsd, r.OtherUsd, r.RestUsd)).ToList(),
             a.ByCategory,
             a.ByPayee.Take(MaxPayees).Select(p => new AccountPayeeRow(p.Payee, p.SpentUsd)).ToList(),
+            Math.Max(0, a.ByPayee.Count - MaxPayees),
             a.Unconverted.Count > 0 ? ProtonAnalysis.Unconverted(a.Unconverted) : null,
             taken.Select(t => new SupervisionTakenRow(t.Id, t.TakenOn, t.AmountUsd, ProtonText.Cut(t.Note, 200), t.CreatedBy?.Name)).ToList()));
     }

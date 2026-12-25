@@ -9,14 +9,27 @@ namespace ID_Indetails.api.Repositories.Projects.Implementation;
 public sealed class ProjectBudgetRepository(IdIndetailsDbContext db) : IProjectBudgetRepository
 {
     public async Task<IReadOnlyList<ProjectBudgetRow>> ListAsync(long projectId, CancellationToken cancellationToken = default)
+        => (await RowsAsync(db.ProjectBudgets.Where(b => b.ProjectId == projectId), cancellationToken)).Select(b => b.Row).ToList();
+
+    public async Task<IReadOnlyDictionary<long, ProjectBudgetRow>> LatestAsync(
+        IReadOnlyCollection<long> projectIds,
+        CancellationToken cancellationToken = default)
+        => (await RowsAsync(
+                db.ProjectBudgets.Where(b => projectIds.Contains(b.ProjectId)
+                    && !db.ProjectBudgets.Any(later => later.ProjectId == b.ProjectId && later.Version > b.Version)),
+                cancellationToken))
+            .ToDictionary(b => b.ProjectId, b => b.Row);
+
+    /// <summary>These versions with who set them and their lines, newest first.</summary>
+    private async Task<IReadOnlyList<(long ProjectId, ProjectBudgetRow Row)>> RowsAsync(IQueryable<ProjectBudget> versions, CancellationToken cancellationToken)
     {
-        var budgets = await db.ProjectBudgets
+        var budgets = await versions
             .AsNoTracking()
-            .Where(b => b.ProjectId == projectId)
             .OrderByDescending(b => b.Version)
             .Select(b => new
             {
                 b.Id,
+                b.ProjectId,
                 b.Version,
                 b.EffectiveFrom,
                 b.Reason,
@@ -41,13 +54,13 @@ public sealed class ProjectBudgetRepository(IdIndetailsDbContext db) : IProjectB
             .ToLookup(l => l.BudgetId, l => l.Row);
 
         return budgets
-            .Select(b => new ProjectBudgetRow(
+            .Select(b => (b.ProjectId, new ProjectBudgetRow(
                 b.Version,
                 b.EffectiveFrom,
                 b.Reason,
                 PersonName.Of(b.By.FirstName, b.By.LastName, b.By.Email),
                 b.SetAt,
-                lines[b.Id].ToList()))
+                lines[b.Id].ToList())))
             .ToList();
     }
 

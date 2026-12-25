@@ -103,6 +103,28 @@ public class BudgetRulesTests
         BudgetRules.TotalOf(lines).ShouldBe(6500m);
     }
 
+    [Theory]
+    [InlineData(1000, 1000.01, BudgetStanding.Over, 100.0)]
+    [InlineData(1000, 1000, BudgetStanding.UsedUp, 100.0)] // spent to the cent isn't over
+    [InlineData(1000, 850.01, BudgetStanding.Near, 85.0)]
+    [InlineData(1000, 850, BudgetStanding.Within, 85.0)] // near only past the share, as the dashboards' warning is
+    [InlineData(1000, 0, BudgetStanding.Within, 0.0)]
+    [InlineData(1000, -20, BudgetStanding.Within, -2.0)] // refunds past the costs
+    public void A_line_stands_by_its_cost_so_far(double amount, double cost, BudgetStanding standing, double usedPct)
+    {
+        BudgetRules.StandingOf((decimal)amount, (decimal)cost).ShouldBe(standing);
+        BudgetRules.UsedPct((decimal)amount, (decimal)cost).ShouldBe((decimal)usedPct);
+    }
+
+    [Fact]
+    public void A_line_of_nothing_is_over_with_any_cost_and_has_no_percentage()
+    {
+        BudgetRules.StandingOf(0, 0).ShouldBe(BudgetStanding.Within);
+        BudgetRules.StandingOf(0, 0.01m).ShouldBe(BudgetStanding.Over);
+        BudgetRules.UsedPct(0, 5).ShouldBeNull();
+        BudgetRules.NearShare.ShouldBe(0.85m);
+    }
+
     [Fact]
     public void Without_a_budget_every_cost_is_uncovered()
     {

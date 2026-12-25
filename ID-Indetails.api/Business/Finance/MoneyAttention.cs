@@ -5,9 +5,10 @@ using ID_Indetails.api.Enums;
 namespace ID_Indetails.api.Business.Finance;
 
 /// <summary>
-/// A domain dashboard's money follow-ups, as in the prototype, 6 at most: overdue invoices (oldest due first), then
-/// finished projects (completed or archived) still owed on their invoices with nothing overdue, then active client
-/// projects with no payment agreed or, in Design, whose cost has passed 85% of it.
+/// A domain's money follow-ups, as in the prototype: overdue invoices (oldest due first), then finished projects
+/// (completed or archived) still owed on their invoices with nothing overdue, then active client projects with no
+/// payment agreed or, in Design, whose cost has passed 85% of it. A dashboard shows the first 6 (<see cref="Of"/>);
+/// Proton reads them all (<see cref="All"/>), so it never takes the dashboard's few for everything there is.
 /// </summary>
 public static class MoneyAttention
 {
@@ -33,9 +34,24 @@ public static class MoneyAttention
 
     public static int UsedPct(decimal revenue, decimal cost) => (int)Math.Round(cost / revenue * 100, MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// How much an overdue invoice presses, for ranking them against each other: what is owed × the days it is late, so
+    /// neither a large one just past its date nor a small one long past it hides the other.
+    /// </summary>
+    public static decimal OverdueWeight(decimal balance, int daysOverdue) => balance * Math.Max(1, daysOverdue);
+
+    /// <summary>What a dashboard shows: the first <see cref="MaxItems"/> of <see cref="All"/>.</summary>
+    public static IReadOnlyList<Item> Of(
+        IReadOnlyCollection<Project> projects,
+        IEnumerable<ProjectBilling.Invoice> invoices,
+        DateOnly today,
+        bool warnOnCost)
+        => All(projects, invoices, today, warnOnCost).Take(MaxItems).ToList();
+
+    /// <summary>Every follow-up there is.</summary>
     /// <param name="projects">In the order their items should appear.</param>
     /// <param name="warnOnCost">Whether the projects' domain gets the cost warning (<see cref="WarnsOnCost"/>).</param>
-    public static IReadOnlyList<Item> Of(
+    public static IReadOnlyList<Item> All(
         IReadOnlyCollection<Project> projects,
         IEnumerable<ProjectBilling.Invoice> invoices,
         DateOnly today,
@@ -64,6 +80,6 @@ public static class MoneyAttention
             }
         }
 
-        return items.Take(MaxItems).ToList();
+        return items;
     }
 }

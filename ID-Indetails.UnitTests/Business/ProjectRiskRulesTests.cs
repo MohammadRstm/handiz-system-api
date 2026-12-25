@@ -189,7 +189,7 @@ public class ProjectRiskRulesTests
     }
 
     [Fact]
-    public void A_department_is_over_budget_only_once_its_labour_cost_passes_it()
+    public void A_department_is_a_risk_only_once_its_labour_cost_passes_its_share_of_the_price()
     {
         var risk = Risks(Facts(departments:
         [
@@ -202,8 +202,10 @@ public class ProjectRiskRulesTests
             r => r.Kind.ShouldBe(ProjectRiskKind.DepartmentOverBudget),
             r => r.Amount.ShouldBe(600m),
             r => r.Weight.ShouldBe(600m),
-            r => r.Fact.ShouldBe("Architecture: 5,600 USD of labour on a budget of 5,000 USD, 600 USD over."),
+            r => r.Fact.ShouldBe("Architecture: 5,600 USD of labour against a share of the price of 5,000 USD, 600 USD past it."),
             r => r.Rule.ShouldBe(ProjectRiskRules.DepartmentRule));
+        // the cost budget someone sets is another thing (BudgetRules): the rule says so
+        ProjectRiskRules.DepartmentRule.ShouldContain("not the project's cost budget");
     }
 
     [Fact]

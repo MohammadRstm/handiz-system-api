@@ -73,7 +73,8 @@ Each business keeps its own list (23 Nov 2026, `Business/Expenses/ExpenseCategor
 - **Aging** puts every open invoice's balance in one of: not yet due, 1–30, 31–60, 61–90 and 90+ days past due.
 - **Unconverted costs** are dated like every other cost: the summary and the costs tab list those dated inside the period (every source, site expenses included), and each month of `monthly` lists its own. The projects totals are all-time, like the rest of that tab.
 
-- **Money follow-ups** (`Business/Finance/MoneyAttention.cs`, as in the prototype), 6 at most, in this order:
+- **Money follow-ups** (`Business/Finance/MoneyAttention.cs`, as in the prototype), 6 at most on a dashboard (`Of`; Proton
+  reads them all with `All`), in this order:
   - `overdue_invoice`: each overdue invoice, oldest due first, with its number, days overdue and balance;
   - `finished_owed`: completed or archived projects still owed on their invoices, when none of it is overdue (auto-archive doesn't wait for payment, so this keeps them in sight);
   - `no_payment`: active client projects with no payment (revenue) agreed;
@@ -201,7 +202,7 @@ Judgements and simulations on one project or a whole domain, kept apart from the
 | `projected_loss` | A running project with an agreed amount, not already at zero: the cost so far ÷ progress (requirements done) puts the profit at completion at 0 or below. A straight-line estimate, made only from 5% along | the projected profit |
 | `profit_close` | A running project with an agreed amount has a margin of 10% or less (standing `close`) | the agreed profit |
 | `blocked_change` | A change the profit floor refused on a running project is still waiting to be forced or dismissed. Hours kept because their logger's department isn't on the project (`work_entry_department`, [projects.md](projects.md#departments)) aren't a money risk and don't count | none |
-| `department_over_budget` | A running Design project with an agreed amount has a department whose labour cost is past its budget (its share of the price, plus its variation orders). One risk per department | how far over |
+| `department_over_budget` | A running Design project with an agreed amount has a department whose labour cost is past its share of the price (plus its variation orders). It isn't the project's cost budget ([projects.md](projects.md)), which no risk rule checks: the kind keeps its name for the API and the client shows it as past its share of the price. One risk per department | how far over |
 | `unconverted_costs` | A running project has costs with no exchange rate on their day, left out of its cost and profit | none |
 | `settlement_at_zero` | A project finished in the last 12 months (`SettlementMonths`) with what the client owed excused or written off, ending at an agreed profit of 0 or below (Q10). A settlement isn't held to the profit floor, so this is where it shows | the profit the settlement took (positive): its `settlement` step in the project's bridge |
 

@@ -24,6 +24,11 @@ public sealed class ProtonBudgetHolds
         return new ProtonBudgetHold(this, amount);
     }
 
+    internal void Raise(decimal amount)
+    {
+        lock (_lock) _held += amount;
+    }
+
     internal void Release(decimal amount)
     {
         lock (_lock) _held -= amount;
@@ -35,13 +40,23 @@ public sealed class ProtonBudgetHold(ProtonBudgetHolds holds, decimal amount) : 
 {
     private int _released;
 
-    public decimal Amount => amount;
+    public decimal Amount { get; private set; } = amount;
+
+    /// <summary>The question turned out to cost more than it held. Called by the one question it belongs to, before it is let go.</summary>
+    public void RaiseTo(decimal more)
+    {
+        if (more > Amount)
+        {
+            holds.Raise(more - Amount);
+            Amount = more;
+        }
+    }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _released, 1) == 0)
         {
-            holds.Release(amount);
+            holds.Release(Amount);
         }
     }
 }

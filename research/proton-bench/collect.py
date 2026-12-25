@@ -11,7 +11,9 @@ sys.stdout.reconfigure(encoding="utf-8")
 label = sys.argv[1]
 database = os.environ.get("BENCH_DB_PREFIX", "handiz_bench_") + label
 QUERY = """select id, conversation_id, outcome, round_trips, input_tokens, cache_read_tokens, cache_write_tokens,
-output_tokens, cost_usd, tools, json_extract(diagnostics, '$.budget.stage') stage from proton_usage order by id"""
+output_tokens, cost_usd, tools, json_extract(diagnostics, '$.budget.stage') stage,
+if(json_extract(diagnostics, '$.analysis.started'), json_unquote(json_extract(diagnostics, '$.analysis.reason')), '') analysis
+from proton_usage order by id"""
 
 
 def usage_by_conversation():
@@ -40,6 +42,7 @@ def main():
                 "id": trace["id"], "run": trace["run"], "turn": i + 1, "question": turn["question"],
                 "reply": (turn.get("response") or {}).get("reply", ""), "seconds": round(turn["seconds"], 1),
                 "outcome": u["outcome"] if u else "error", "stage": u["stage"] if u else None,
+                "analysis": u["analysis"] if u else "",
                 "calls": len(tools), "failed_calls": sum(t["status"].lower() != "ok" for t in tools),
                 "model_calls": int(u["round_trips"]) if u else 0,
                 "input": sum(int(u[c]) for c in ("input_tokens", "cache_read_tokens", "cache_write_tokens")) if u else 0,
@@ -50,7 +53,7 @@ def main():
     json.dump(rows, open(f"runs/{label}.json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     for r in rows:
         print(f"{r['run']:<14} {r['turn']} {r['outcome']:<9} calls {r['calls']:>2} ({r['failed_calls']} failed) model calls {r['model_calls']:>2} "
-              f"{r['seconds']:>5}s out {r['output']:>5} ${r['cost']:.4f}")
+              f"{r['seconds']:>5}s out {r['output']:>5} ${r['cost']:.4f} {r['analysis']}")
     if rows:
         print(f"\n{label}: {len(rows)} answers, {sum(r['outcome'] != 'answered' for r in rows)} not finished, "
               f"median {statistics.median(r['seconds'] for r in rows):.1f}s, slowest {max(r['seconds'] for r in rows)}s, "

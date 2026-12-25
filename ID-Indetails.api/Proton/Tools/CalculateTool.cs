@@ -35,6 +35,9 @@ public sealed class CalculateTool : ProtonTool<CalculateInput>
 
     public override bool Computes => true;
 
+    /// <summary>A figure the app doesn't have is worked out: a rate, a share, a what-if. Plain totals are add_up.</summary>
+    public override bool Analyzes => true;
+
     protected override Task<ProtonToolOutput> RunAsync(CalculateInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var expression = input.Expression.Trim();

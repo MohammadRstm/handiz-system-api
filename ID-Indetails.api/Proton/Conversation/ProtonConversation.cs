@@ -73,6 +73,9 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
     /// </summary>
     public Task<ProtonUpkeep?>? Upkeep { get; set; }
 
+    /// <summary>When the analysis model last answered a question that was analysis; null once a question after it wasn't.</summary>
+    public DateTime? AnalysedAt { get; set; }
+
     public ProtonChatSnapshot Snapshot() => new([.. _messages], [.. _questions.Select(q => q.Start)], [.. _questions.Select(q => q.Length)]);
 
     /// <summary>

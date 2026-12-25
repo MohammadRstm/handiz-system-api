@@ -137,9 +137,11 @@ public sealed record ProtonTopUpResponse(long Id, decimal AmountUsd, string? Not
 public sealed record ProtonUserUsageResponse(long UserId, string Name, int Questions, decimal CostUsd, int Tokens);
 
 /// <summary>Proton's money this month, for super admins: the estimated provider cost against the budget.</summary>
+/// <param name="AnalysisModel">The dearer model that analysis goes on with; null when it is switched off.</param>
 public sealed record ProtonBudgetResponse(
     DateOnly Month,
     string Model,
+    string? AnalysisModel,
     decimal MonthlyBudgetUsd,
     decimal TopUpsUsd,
     decimal BudgetUsd,

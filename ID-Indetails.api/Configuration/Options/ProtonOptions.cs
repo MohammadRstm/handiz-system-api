@@ -108,6 +108,9 @@ public sealed class ProtonOptions
 
     public ProtonPrices Prices { get; init; } = new();
 
+    /// <summary>The stronger model a question goes on with once it turns out to be analysis.</summary>
+    public ProtonAnalysisOptions Analysis { get; init; } = new();
+
     public ProtonInsightOptions Insights { get; init; } = new();
 
     public ProtonActionOptions Actions { get; init; } = new();
@@ -168,6 +171,49 @@ public sealed class ProtonInvestigationOptions
     /// <summary>The whole question, on the streaming endpoint only: a plain reply still has to come before nginx's 60 seconds.</summary>
     [Range(10, 600)]
     public int TimeoutSeconds { get; init; } = 240;
+}
+
+/// <summary>
+/// The analysis model (docs/proton.md, "Which model answers"). <see cref="ProtonOptions.Model"/> starts every question;
+/// one that compares, forecasts, tries a what-if or puts several lookups together goes on with this one. Only a question
+/// asked in the chat and streamed can: a spoken one can't wait for it, and a background run keeps the everyday model.
+/// The defaults and what they rest on are in docs/proton-models.md.
+/// </summary>
+public sealed class ProtonAnalysisOptions
+{
+    /// <summary>Off, <see cref="ProtonOptions.Model"/> answers everything.</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>May be the everyday model itself with a higher <see cref="Effort"/>. Change <see cref="Prices"/> with it.</summary>
+    public string Model { get; init; } = "claude-sonnet-5-6";
+
+    /// <summary>low, medium, high, xhigh or max.</summary>
+    public string Effort { get; init; } = "medium";
+
+    /// <summary>A question that has found this many different things by looking up is analysis, whatever tools it used.</summary>
+    public int AfterLookups { get; init; } = 4;
+
+    /// <summary>
+    /// A question this soon after an analysis in the same chat starts with the analysis model. The default is how long
+    /// the provider keeps the prompt cached; 0 starts every question with the everyday model.
+    /// </summary>
+    public int FollowUpMinutes { get; init; } = 5;
+
+    /// <summary>What the question holds of the budget from then on, in USD, instead of <see cref="ProtonOptions.QuestionHoldUsd"/>.</summary>
+    public decimal QuestionHoldUsd { get; init; } = 1m;
+
+    /// <summary>Once this share of the month's budget is used, the everyday model answers everything until the next month or a top-up.</summary>
+    public int MaxBudgetUsedPct { get; init; } = 80;
+
+    /// <summary>USD per million tokens of <see cref="Model"/>. The defaults are Claude Sonnet 5.6's list prices, one rate card for any length.</summary>
+    public ProtonPrices Prices { get; init; } = new()
+    {
+        InputPerMillion = 2m,
+        OutputPerMillion = 10m,
+        CacheReadPerMillion = 0.10m,
+        CacheWritePerMillion = 2.50m,
+        LongPromptAboveTokens = 0,
+    };
 }
 
 /// <summary>

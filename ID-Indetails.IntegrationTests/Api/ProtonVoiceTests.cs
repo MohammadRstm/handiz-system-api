@@ -224,6 +224,22 @@ public class ProtonVoiceTests(ProtonVoiceApiFactory api) : IClassFixture<ProtonV
     }
 
     [Fact]
+    public async Task A_spoken_question_never_waits_for_the_analysis_model()
+    {
+        var superAdmin = await SuperAdminAsync();
+        var session = await StartAsync(superAdmin);
+        api.Anthropic.Reply(FakeAnthropic.ToolUse("forecast_company_cash", new { months = 2 }), FakeAnthropic.Text("Cash holds up."));
+
+        // even streamed, where a typed question would go on with it
+        var response = await Client.PostJsonAsync("/api/proton/messages/stream",
+            new { conversationId = session.ConversationId, text = "Will we be ok?", voice = new { sessionId = session.SessionId, delegationId = "item_1" } }, superAdmin.AccessToken);
+
+        (await response.Content.ReadAsStringAsync()).ShouldContain("event: done");
+        api.Anthropic.Requests.Select(r => r["model"]!.GetValue<string>()).ShouldBe(["claude-haiku-5-5", "claude-haiku-5-5"]);
+        await NoSessionsAsync();
+    }
+
+    [Fact]
     public async Task Only_the_owner_asks_in_a_running_session_and_an_ended_one_takes_no_questions()
     {
         var superAdmin = await SuperAdminAsync();

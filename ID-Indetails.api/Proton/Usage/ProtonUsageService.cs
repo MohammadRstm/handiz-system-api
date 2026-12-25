@@ -29,21 +29,20 @@ public sealed class ProtonUsageService(
 
     public bool IsSwitchedOn => options.Value.Enabled && !string.IsNullOrWhiteSpace(options.Value.ApiKey);
 
-    public ProtonTokenPrices Prices
-    {
-        get
+    /// <summary>The everyday model's prices: also what looking after a chat and suggesting replies cost.</summary>
+    public ProtonTokenPrices Prices => PricesOf(options.Value.Prices);
+
+    public ProtonTokenPrices AnalysisPrices => PricesOf(options.Value.Analysis.Prices);
+
+    private static ProtonTokenPrices PricesOf(ProtonPrices prices)
+        => new(prices.InputPerMillion, prices.OutputPerMillion, prices.CacheReadPerMillion, prices.CacheWritePerMillion)
         {
-            var prices = options.Value.Prices;
-            return new ProtonTokenPrices(prices.InputPerMillion, prices.OutputPerMillion, prices.CacheReadPerMillion, prices.CacheWritePerMillion)
-            {
-                LongPromptAbove = prices.LongPromptAboveTokens,
-                WebSearch = prices.WebSearchUsd,
-                LongPrompt = prices.LongPromptAboveTokens > 0
-                    ? new ProtonTokenPrices(prices.LongInputPerMillion, prices.LongOutputPerMillion, prices.LongCacheReadPerMillion, prices.LongCacheWritePerMillion)
-                    : null,
-            };
-        }
-    }
+            LongPromptAbove = prices.LongPromptAboveTokens,
+            WebSearch = prices.WebSearchUsd,
+            LongPrompt = prices.LongPromptAboveTokens > 0
+                ? new ProtonTokenPrices(prices.LongInputPerMillion, prices.LongOutputPerMillion, prices.LongCacheReadPerMillion, prices.LongCacheWritePerMillion)
+                : null,
+        };
 
     public async Task<ProtonUsageResponse> MineAsync(long userId, CancellationToken cancellationToken = default)
     {
@@ -115,6 +114,33 @@ public sealed class ProtonUsageService(
     }
 
     /// <summary>
+    /// Raises a question's hold to what the analysis model may cost. False when the budget, less what the other questions
+    /// hold, can't cover it, or so much of the month's budget is used that the rest is kept for the everyday model: the
+    /// question then goes on as it was, and isn't refused.
+    /// </summary>
+    public async Task<bool> TryHoldForAnalysisAsync(ProtonBudgetHold hold, CancellationToken cancellationToken)
+    {
+        var analysis = options.Value.Analysis;
+        await holds.Deciding.WaitAsync(cancellationToken);
+        try
+        {
+            var budget = await BudgetPositionAsync(Month(), cancellationToken);
+            if (!ProtonAnalysisRules.MaySpend(budget, analysis.MaxBudgetUsedPct)
+                || !ProtonUsageRules.CanHold(budget.Remaining, holds.Held - hold.Amount, analysis.QuestionHoldUsd))
+            {
+                return false;
+            }
+
+            hold.RaiseTo(analysis.QuestionHoldUsd);
+            return true;
+        }
+        finally
+        {
+            holds.Deciding.Release();
+        }
+    }
+
+    /// <summary>
     /// What is left of this month's budget, in USD, less what questions being answered hold: what a running voice
     /// session may still spend.
     /// </summary>
@@ -164,6 +190,7 @@ public sealed class ProtonUsageService(
         return new ProtonBudgetResponse(
             month,
             options.Value.Model,
+            options.Value.Analysis is { Enabled: true } analysis ? analysis.Model : null,
             options.Value.MonthlyBudgetUsd,
             topUps.Sum(t => t.AmountUsd),
             position.Limit,

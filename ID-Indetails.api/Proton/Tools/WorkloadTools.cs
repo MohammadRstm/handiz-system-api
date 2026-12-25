@@ -107,6 +107,8 @@ public sealed class AnalyzeTeamWorkloadTool(IWorkloadService workload) : ProtonT
 
     public override bool Heavy => true;
 
+    public override bool Analyzes => true;
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Workload));
 
     protected override async Task<ProtonToolOutput> RunAsync(WorkloadInput input, ProtonToolContext context, CancellationToken cancellationToken)

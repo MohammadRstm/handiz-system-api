@@ -291,6 +291,8 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
         "profit, margin, not_yet_received, standing), the change in agreed profit and whether the profit floor would refuse it as a real " +
         "change. Nothing is saved: it changes nothing in the app.";
 
+    public override bool Analyzes => true;
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Scenario));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectScenarioInput input, ProtonToolContext context, CancellationToken cancellationToken)
@@ -412,6 +414,8 @@ public sealed class DetectProjectFinancialRisksTool(IDomainInsightService insigh
         "\"is any project losing money\", \"what should I worry about financially\".";
 
     public override bool Heavy => true;
+
+    public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Risks));
 
@@ -556,6 +560,8 @@ public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights, IDo
         "has every entry of any month or category. Use it for \"how is our spending going\", \"spending by category\", \"anything unusual in the expenses\".";
 
     public override bool Heavy => true;
+
+    public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Expenses));
 
@@ -729,6 +735,8 @@ public sealed class AnalyzeLaborCostsTool(IDomainInsightService insights) : Prot
 
     public override bool Heavy => true;
 
+    public override bool Analyzes => true;
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Labour));
 
     protected override async Task<ProtonToolOutput> RunAsync(LabourInsightInput input, ProtonToolContext context, CancellationToken cancellationToken)
@@ -839,6 +847,8 @@ public sealed class ForecastCompanyCashTool(ICashForecastService forecasts, IOpt
         "Never your own forecast: pick the case the country's outlook supports.";
 
     public override bool Heavy => true;
+
+    public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Forecast));
 

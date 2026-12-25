@@ -407,6 +407,8 @@ public sealed class CompareMoneyTool(ProtonAnalysisService analysis) : ProtonToo
 
     public override bool Heavy => true;
 
+    public override bool Analyzes => true;
+
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Summary));
 
     protected override async Task<ProtonToolOutput> RunAsync(CompareMoneyInput input, ProtonToolContext context, CancellationToken cancellationToken)

@@ -15,9 +15,12 @@ It calls a paid model. Set a budget before starting, run one round of every arm 
 ## Steps
 1. Start one API per arm on `127.0.0.1` with the demo switched on (`Demo:Enabled`, `Demo:AccessCode`; it gives the script a
    sign-in without passwords), jobs and e-mail off, and the arm's `Proton:Model`, `Proton:Effort` and `Proton:Prices`.
+   **To measure one model, set `Proton:Analysis:Enabled` to `false`**: otherwise analysis goes on with a second one.
    **Prices must match the model**, and `Proton:QuestionHoldUsd` must suit it: an investigation stops looking once it has
    cost that much. Keep `Proton:MonthlyBudgetUsd` low: it is the arm's hard stop.
 2. Copy `plan.example.json` to `plan.json` and put in names and key facts from the seeded data.
+   For a rule that was chosen by looking at some questions (a prompt, a limit, when to change model), write a second set
+   nobody looks at until the rule is fixed, and judge by that one.
 3. `BENCH_ACCESS_CODE=... node bench.mjs <label> <port> plan.json <runs> <questions at once>`
 4. `python collect.py <label>`, with `BENCH_MYSQL_CONTAINER`, `BENCH_MYSQL_USER`, `BENCH_MYSQL_PASSWORD` and, unless the
    databases are called `handiz_bench_<label>`, `BENCH_DB_PREFIX`.

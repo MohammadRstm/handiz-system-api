@@ -880,7 +880,8 @@ public sealed class ProtonToolSession(
 
     internal UserAccess Access => access;
 
-    internal ProtonOrigin Origin => origin;
+    /// <summary>What a card this question prepares is recorded as coming from; its model changes when the question's does.</summary>
+    internal ProtonOrigin Origin { get; set; } = origin;
 
     /// <summary>Heavy tool calls so far: a session serves one question.</summary>
     internal int HeavyCalls { get; set; }
@@ -895,6 +896,8 @@ public sealed class ProtonToolSession(
     internal bool Changes(string name) => tools.Any(t => t.Name == name && t is IProtonActionTool or IProtonDecisionTool { Confirms: true });
 
     internal bool IsHeavy(string name) => tools.Any(t => t.Name == name && t.Heavy);
+
+    internal bool Analyzes(string name) => tools.Any(t => t.Name == name && t.Analyzes);
 
     internal bool Computes(string name) => tools.Any(t => t.Name == name && t.Computes);
 

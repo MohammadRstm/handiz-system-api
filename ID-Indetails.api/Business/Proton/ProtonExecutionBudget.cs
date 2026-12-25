@@ -56,7 +56,6 @@ public sealed class ProtonExecutionBudget
     private readonly ProtonStageLimits _ordinary;
     private readonly ProtonStageLimits? _investigation;
     private readonly TimeSpan _answerReserve;
-    private readonly decimal _maxCost;
     private readonly int _maxCalculations;
     private readonly HashSet<string> _found = new(StringComparer.Ordinal);
 
@@ -67,7 +66,7 @@ public sealed class ProtonExecutionBudget
     private bool _wantedMoreThanSums;
 
     private ProtonExecutionBudget(ProtonStageLimits ordinary, ProtonStageLimits? investigation, TimeSpan answerReserve, decimal maxCost, int maxCalculations, bool forChat)
-        => (_ordinary, _investigation, _answerReserve, _maxCost, _maxCalculations, ForChat) =
+        => (_ordinary, _investigation, _answerReserve, MaxCost, _maxCalculations, ForChat) =
             (ordinary, investigation, answerReserve, maxCost, maxCalculations, forChat);
 
     /// <summary>A question someone asked.</summary>
@@ -110,10 +109,16 @@ public sealed class ProtonExecutionBudget
     /// <summary>A lookup has found something, so there is something to answer from.</summary>
     public bool Learnt => _found.Count > 0;
 
+    /// <summary>Lookups that found something, each different call counted once.</summary>
+    public int Found => _found.Count;
+
     public bool Stalled => _idleRounds >= IdleRoundsAllowed;
 
     /// <summary>What the question has cost so far, in USD.</summary>
     public decimal Cost { get; set; }
+
+    /// <summary>An investigation stops looking once it has cost this much, in USD; 0 for no such limit. Raised with the question's hold on the budget.</summary>
+    public decimal MaxCost { get; set; }
 
     /// <summary>How long the question may take from its start: an investigation's time while it could still become one.</summary>
     public TimeSpan EndsAt => (CanGrow ? _investigation! : Limits).Time;
@@ -129,7 +134,7 @@ public sealed class ProtonExecutionBudget
     public bool OnlySumsLeft => ForChat && Learnt && !Stalled && !TooCostly && !_wantedMoreThanSums
         && Lookups >= Limits.ToolCalls && !CanGrow && Calculations < _maxCalculations;
 
-    private bool TooCostly => _maxCost > 0 && Cost >= _maxCost;
+    private bool TooCostly => MaxCost > 0 && Cost >= MaxCost;
 
     private bool CanGrow => _investigation is not null && Stage == ProtonBudgetStage.Ordinary && Learnt && !Stalled && !TooCostly;
 

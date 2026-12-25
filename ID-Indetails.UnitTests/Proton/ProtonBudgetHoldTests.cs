@@ -29,4 +29,19 @@ public class ProtonBudgetHoldTests
         second.Dispose();
         holds.Held.ShouldBe(0m);
     }
+
+    [Fact]
+    public void A_question_that_goes_on_with_a_dearer_model_holds_more_and_lets_all_of_it_go()
+    {
+        var holds = new ProtonBudgetHolds();
+        var question = holds.Add(0.25m);
+        using var other = holds.Add(0.25m);
+
+        question.RaiseTo(1m);
+        question.RaiseTo(0.50m);
+        (question.Amount, holds.Held).ShouldBe((1m, 1.25m));
+
+        question.Dispose();
+        holds.Held.ShouldBe(0.25m);
+    }
 }

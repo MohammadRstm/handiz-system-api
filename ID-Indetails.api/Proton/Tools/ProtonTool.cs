@@ -24,6 +24,12 @@ public interface IProtonTool
     /// <summary>Loads every project's money or a domain's whole picture: only a few such calls are allowed per question.</summary>
     bool Heavy => false;
 
+    /// <summary>
+    /// Its result has to be weighed, not just told: a comparison, a trend, a forecast, a what-if, a figure worked out from
+    /// others. A question that uses it goes on with the analysis model (Proton:Analysis).
+    /// </summary>
+    bool Analyzes => false;
+
     /// <summary>Its own time limit, for a tool that reads a file; null for the usual one (ToolTimeoutSeconds).</summary>
     int? TimeoutSeconds => null;
 
@@ -53,6 +59,8 @@ public abstract class ProtonTool<TInput> : IProtonTool where TInput : class
     public virtual string? OnlyInDomain => null;
 
     public virtual bool Heavy => false;
+
+    public virtual bool Analyzes => false;
 
     public virtual int? TimeoutSeconds => null;
 

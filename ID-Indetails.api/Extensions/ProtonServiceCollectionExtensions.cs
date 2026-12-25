@@ -39,6 +39,9 @@ public static class ProtonServiceCollectionExtensions
             .Validate(o => o.Investigation is { MaxToolCalls: >= 1 and <= 60, MaxRoundTrips: >= 1 and <= 30, MaxHeavyToolCalls: >= 1 and <= 20,
                     MaxFileReads: >= 1 and <= 10, TimeoutSeconds: >= 10 and <= 600 },
                 "Proton:Investigation limits are out of range.")
+            .Validate(o => o.Analysis is { AfterLookups: >= 1 and <= 60, FollowUpMinutes: >= 0 and <= 60, QuestionHoldUsd: >= 0m and <= 100m, MaxBudgetUsedPct: >= 1 and <= 100 }
+                    && !string.IsNullOrWhiteSpace(o.Analysis.Model) && o.Analysis.Effort is "low" or "medium" or "high" or "xhigh" or "max",
+                "Proton:Analysis is out of range, or its Model or Effort isn't one.")
             .Validate(o => o.Context.MaxChatTokens is >= 5_000 and <= 500_000, "Proton:Context:MaxChatTokens must be between 5,000 and 500,000.")
             .Validate(o => o.HiddenDomains.All(DomainCodes.All.Contains), "Proton:HiddenDomains must hold domain codes.")
             .ValidateOnStart();

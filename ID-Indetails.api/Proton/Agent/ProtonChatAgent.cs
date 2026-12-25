@@ -533,7 +533,7 @@ public sealed class ProtonChatAgent(
                 {
                     // Something was found, so the question isn't lost with one model call: the answer gets a call of
                     // its own, once. When that fails too, or no time is left, the app says what it can itself.
-                    var lookupsOver = !lastTrip && budget.PastLookups(turn.Elapsed);
+                    var lookupsOver = !lastTrip && (turn.CutAtLookupsEnd || budget.PastLookups(turn.Elapsed));
                     turn.CountLost(turn.Elapsed - began, !textOnly);
                     _log.LogWarning(exception, "A Proton model call {What} after {RoundTrips} model calls and {ToolCalls} tool calls.",
                         lookupsOver ? "was stopped, its time for lookups being over," : "failed", turn.RoundTrips, turn.ToolCalls.Count);
@@ -711,7 +711,8 @@ public sealed class ProtonChatAgent(
 
         var silence = TimeSpan.FromSeconds(options.Value.ModelSilenceSeconds);
         var left = Positive(end - turn.Elapsed);
-        return new ProtonSilence(lastTrip || silence < left ? silence : left, silence);
+        var toLookupsEnd = !lastTrip && left <= silence;
+        return new ProtonSilence(toLookupsEnd ? left : silence, silence, toLookupsEnd);
     }
 
     private async Task<List<ContentBlockParam>> RunToolsAsync(
@@ -835,6 +836,8 @@ public sealed class ProtonChatAgent(
         }
 
         turn.CutOff = null;
+        turn.CutAtLookupsEnd = false;
+        var writing = false;
         var patient = client.WithOptions(o => o with { Timeout = TimeSpan.FromSeconds(options.Value.StreamQuestionTimeoutSeconds) });
         var message = new ProtonStreamedMessage();
         var before = kept.Length > 0 ? $"{kept}\n\n" : "";
@@ -847,6 +850,7 @@ public sealed class ProtonChatAgent(
                 {
                     await listener.DeltaAsync(trip, before + text.Text, cancellationToken);
                     before = "";
+                    writing = true;
                     if (silence is not null)
                     {
                         patience.CancelAfter(silence.WhileWriting);
@@ -859,11 +863,17 @@ public sealed class ProtonChatAgent(
                 }
             }
         }
-        catch when (message.UsageSoFar is { } billed)
+        catch
         {
-            // the provider bills a call once it has started, whole or not
-            turn.CountUnfinished(billed);
-            turn.CutOff = message.TextSoFar;
+            // the timer drops fractions of a millisecond, so the clock may still read just short of the end it stood for
+            turn.CutAtLookupsEnd = silence is { ToLookupsEnd: true } && !writing && patience.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+            if (message.UsageSoFar is { } billed)
+            {
+                // the provider bills a call once it has started, whole or not
+                turn.CountUnfinished(billed);
+                turn.CutOff = message.TextSoFar;
+            }
+
             throw;
         }
 
@@ -1191,6 +1201,9 @@ internal sealed class ProtonTurn(string model)
 
     /// <summary>The answer as far as the last model call had written it when it was cut off.</summary>
     public string? CutOff { get; set; }
+
+    /// <summary>The last model call was given up because the time for lookups ended while it had written nothing: it didn't fail.</summary>
+    public bool CutAtLookupsEnd { get; set; }
 
     /// <summary>The model wrote no answer, so the app said what it could (<see cref="ProtonPartialAnswer"/>).</summary>
     public bool WrittenByApp { get; private set; }

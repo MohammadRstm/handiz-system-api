@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
 
@@ -33,7 +35,7 @@ public sealed record CalendarOffRow(long Id, string Name, string? Department, bo
 /// The company calendar, as GET /api/company/calendar and /days/{day} return it (company:view): Design work across every
 /// project a year at a time, or one day in full with the holiday and who was off. Minutes only, never what they cost.
 /// </summary>
-public sealed class GetCompanyCalendarTool(ICompanyCalendarService calendar, IClock clock) : ProtonTool<CompanyCalendarInput>
+public sealed class GetCompanyCalendarTool(ICompanyCalendarService calendar, IClock clock) : ProtonReadTool<CompanyCalendarInput>
 {
     private const int MaxEntriesPerPerson = 20;
 
@@ -46,6 +48,11 @@ public sealed class GetCompanyCalendarTool(ICompanyCalendarService calendar, ICl
 
     // the year and the day share their policy
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<CompanyCalendarController>(nameof(CompanyCalendarController.Year));
+
+    protected override ProtonShown ShownOf(CompanyCalendarInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(input.Day is { } day
+            ? new ProtonResultPlace.Page(new OpenPageInput { Page = ProtonPage.CompanyCalendar, Day = day })
+            : ProtonResultPlace.ForMonth(ProtonPage.CompanyCalendar, input.Year ?? context.Today.Year, input.Month));
 
     protected override async Task<ProtonToolOutput> RunAsync(CompanyCalendarInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -4,6 +4,7 @@ using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Proton;
 using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 
 namespace ID_Indetails.api.Proton.Tools;
 
@@ -27,7 +28,7 @@ public sealed record ProtonChanges(int Days, IReadOnlyList<ProtonChangeRow> Item
 /// </summary>
 // The changes service reads every tool to find the card that puts a change back, so it is resolved when the tool runs,
 // as list_proton_actions does: taking it in the constructor would make the tools depend on themselves.
-public sealed class ListProtonChangesTool(IServiceProvider services) : ProtonTool<ProtonChangesInput>
+public sealed class ListProtonChangesTool(IServiceProvider services) : ProtonReadTool<ProtonChangesInput>
 {
     public override string Name => "list_proton_changes";
 
@@ -39,6 +40,11 @@ public sealed class ListProtonChangesTool(IServiceProvider services) : ProtonToo
         "that tool with exactly undo_input.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.Changes));
+
+    protected override ProtonShown ShownOf(ProtonChangesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(input.Everyone == true
+            ? ProtonResultPlace.OnPage(ProtonPage.ProtonBudget, spot: ProtonSpot.ProtonBudgetChanges)
+            : ProtonResultPlace.OnPage(ProtonPage.ProtonChanges)).NearWhen(input.Days is not null, "the page has its own days");
 
     protected override async Task<ProtonToolOutput> RunAsync(ProtonChangesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

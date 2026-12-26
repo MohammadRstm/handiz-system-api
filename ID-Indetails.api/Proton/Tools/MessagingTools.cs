@@ -3,6 +3,8 @@ using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Notifications;
 using ID_Indetails.api.DTO.Response.Notifications;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Messaging.Abstraction;
 using ID_Indetails.api.Services.Notifications.Abstraction;
@@ -23,7 +25,7 @@ public sealed record RecipientRow(string Kind, long Id, string Name, string Deta
 /// Who the user may message, by name: the people their chat lists as contacts and the team chats and chat groups they are in, read
 /// as the user through the messaging service. Not the employee directory: someone listed there may be out of reach.
 /// </summary>
-public sealed class FindRecipientTool(IMessagingService messaging) : ProtonTool<FindRecipientInput>
+public sealed class FindRecipientTool(IMessagingService messaging) : ProtonReadTool<FindRecipientInput>
 {
     private const int Max = 8;
 
@@ -34,6 +36,9 @@ public sealed class FindRecipientTool(IMessagingService messaging) : ProtonTool<
         "message. Several matches: let the user pick with offer_choices.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<MessagesController>(nameof(MessagesController.Contacts));
+
+    protected override ProtonShown ShownOf(FindRecipientInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Nowhere("a search for who to write to");
 
     protected override async Task<ProtonToolOutput> RunAsync(FindRecipientInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -77,7 +82,7 @@ public sealed record InboxInput;
 public sealed record InboxRow(string Kind, long Id, string Name, int Unread, bool MentionsYou, string? LastActivity);
 
 /// <summary>The user's chats as the header lists them: who, how many unread, a mention, when. No message is read.</summary>
-public sealed class GetMyInboxTool(IMessagingService messaging, IClock clock) : ProtonTool<InboxInput>
+public sealed class GetMyInboxTool(IMessagingService messaging, IClock clock) : ProtonReadTool<InboxInput>
 {
     public override string Name => "get_my_inbox";
 
@@ -86,6 +91,9 @@ public sealed class GetMyInboxTool(IMessagingService messaging, IClock clock) : 
         "You can't read what messages say; open the chat for the user instead.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<MessagesController>(nameof(MessagesController.Conversations));
+
+    protected override ProtonShown ShownOf(InboxInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.Messages));
 
     protected override async Task<ProtonToolOutput> RunAsync(InboxInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -124,7 +132,7 @@ public sealed record NotificationRow(
     string? Subject = null, long? SubjectId = null);
 
 /// <summary>The user's own notifications, newest first: what happened, who did it, and on which project.</summary>
-public sealed class GetMyNotificationsTool(INotificationService notifications, IClock clock) : ProtonTool<NotificationsInput>
+public sealed class GetMyNotificationsTool(INotificationService notifications, IClock clock) : ProtonReadTool<NotificationsInput>
 {
     public override string Name => "get_my_notifications";
 
@@ -142,6 +150,9 @@ public sealed class GetMyNotificationsTool(INotificationService notifications, I
         && !n.Kind.StartsWith("salary_advance", StringComparison.Ordinal) && n.Kind is not (NotificationKinds.PayChangeHeld or NotificationKinds.PayChanged);
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationsController>(nameof(NotificationsController.List));
+
+    protected override ProtonShown ShownOf(NotificationsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.Notifications));
 
     protected override async Task<ProtonToolOutput> RunAsync(NotificationsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

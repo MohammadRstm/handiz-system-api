@@ -1,6 +1,8 @@
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.TimeOff;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Reports.Abstraction;
 using ID_Indetails.api.Services.TimeOff.Abstraction;
 
@@ -25,7 +27,7 @@ public sealed record NotLoggingRow(
 /// only), each with whether someone reminded them today and whether they are off this week. Hours only for those who
 /// may see colleagues' hours; never pay.
 /// </summary>
-public sealed class GetNotLoggingTool(INotLoggingService notLogging, ITimeOffService timeOff) : ProtonTool<NotLoggingInput>
+public sealed class GetNotLoggingTool(INotLoggingService notLogging, ITimeOffService timeOff) : ProtonReadTool<NotLoggingInput>
 {
     public override string Name => "get_not_logging";
 
@@ -36,6 +38,9 @@ public sealed class GetNotLoggingTool(INotLoggingService notLogging, ITimeOffSer
         "proposing a reminder.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.NotLogging));
+
+    protected override ProtonShown ShownOf(NotLoggingInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.NotLogging));
 
     protected override async Task<ProtonToolOutput> RunAsync(NotLoggingInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -8,7 +8,9 @@ using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Social;
 using ID_Indetails.api.DTO.Response.Social;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Files;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Files.Implementation;
@@ -61,7 +63,7 @@ public sealed record SocialHolidayRow(DateOnly Day, string Name);
 public sealed record SocialPostsList(int Count, IReadOnlyList<SocialPostRow> Posts, IReadOnlyList<SocialHolidayRow>? Holidays);
 
 /// <summary>The company's social media posts: a list by status or campaign, or a span of days as the calendar shows it.</summary>
-public sealed class GetSocialPostsTool(ISocialPostService posts, ISocialCalendarService calendar, IClock clock) : ProtonTool<SocialPostsInput>
+public sealed class GetSocialPostsTool(ISocialPostService posts, ISocialCalendarService calendar, IClock clock) : ProtonReadTool<SocialPostsInput>
 {
     private const int Max = 50;
 
@@ -75,6 +77,16 @@ public sealed class GetSocialPostsTool(ISocialPostService posts, ISocialCalendar
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialPostsController>(nameof(SocialPostsController.List));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialPostsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => input switch
+        {
+            { From: not null } or { To: not null } => ProtonShown.Near("the calendar opens on its own days", ProtonResultPlace.OnPage(ProtonPage.SocialCalendar)),
+            { CampaignId: { } campaign } => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.SocialCampaign, campaign, spot: ProtonSpot.CampaignPosts))
+                .NearWhen(input is not { Status: null, Search: null, Platform: null }, ProtonShown.WithoutFilter),
+            _ => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.SocialPosts, spot: ProtonSpot.PostsList))
+                .NearWhen(input is not { Status: null, Search: null, Platform: null }, ProtonShown.WithoutFilter),
+        };
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialPostsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -131,7 +143,7 @@ public sealed record SocialPostDetail(
     string? WrittenBy, string? SentForApprovalBy, string? ApprovedBy, string? Campaign, bool ByProton, string AiLabel);
 
 /// <summary>One social media post in full.</summary>
-public sealed class GetSocialPostTool(ISocialPostService posts, IClock clock) : ProtonTool<SocialPostInput>
+public sealed class GetSocialPostTool(ISocialPostService posts, IClock clock) : ProtonReadTool<SocialPostInput>
 {
     public override string Name => "get_social_post";
 
@@ -143,6 +155,9 @@ public sealed class GetSocialPostTool(ISocialPostService posts, IClock clock) : 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialPostsController>(nameof(SocialPostsController.Get));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialPostInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.SocialPost, input.PostId));
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialPostInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -216,7 +231,7 @@ public sealed record SocialLibraryList(
 /// Higgsfield is making from them.
 /// </summary>
 public sealed class GetSocialLibraryTool(ISocialAssetService library, ISocialGenerationService generations, ISocialPromptService prompts)
-    : ProtonTool<SocialLibraryInput>
+    : ProtonReadTool<SocialLibraryInput>
 {
     private const int Max = 50;
 
@@ -237,6 +252,9 @@ public sealed class GetSocialLibraryTool(ISocialAssetService library, ISocialGen
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAssetsController>(nameof(SocialAssetsController.List));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialLibraryInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.SocialLibrary)).NearWhen(input.Search is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialLibraryInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -290,7 +308,7 @@ public sealed record SocialOverview(
 
 /// <summary>Where the Social media area stands: its accounts, campaigns and what could be posted about next.</summary>
 public sealed class GetSocialOverviewTool(
-    ISocialConnectionService connection, ISocialSettingsService settings, ISocialCampaignService campaigns) : ProtonTool<SocialOverviewInput>
+    ISocialConnectionService connection, ISocialSettingsService settings, ISocialCampaignService campaigns) : ProtonReadTool<SocialOverviewInput>
 {
     private const int Max = 30;
 
@@ -304,6 +322,9 @@ public sealed class GetSocialOverviewTool(
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialController>(nameof(SocialController.Connection));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialOverviewInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near("spread over the accounts, campaigns and calendar pages", ProtonResultPlace.OnPage(ProtonPage.SocialAccounts));
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialOverviewInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -337,7 +358,7 @@ public sealed record SocialCampaignInput
 public sealed record SocialCampaignDetail(long Id, string Name, string? Brief, string? About, bool ByProton, IReadOnlyList<SocialPostRow> Posts);
 
 /// <summary>One campaign with its brief and its posts in the order they go out.</summary>
-public sealed class GetSocialCampaignTool(ISocialCampaignService campaigns, IClock clock) : ProtonTool<SocialCampaignInput>
+public sealed class GetSocialCampaignTool(ISocialCampaignService campaigns, IClock clock) : ProtonReadTool<SocialCampaignInput>
 {
     public override string Name => "get_social_campaign";
 
@@ -348,6 +369,9 @@ public sealed class GetSocialCampaignTool(ISocialCampaignService campaigns, IClo
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialCampaignsController>(nameof(SocialCampaignsController.Get));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialCampaignInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.SocialCampaign, input.CampaignId));
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialCampaignInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -384,7 +408,7 @@ public sealed record SocialMaterial(
     IReadOnlyList<SocialMaterialPicture> Pictures);
 
 /// <summary>A published website project's own words and pictures, to plan posts from.</summary>
-public sealed class GetSocialMaterialTool(IWebsiteProjectService website, ISocialAssetService library) : ProtonTool<SocialMaterialInput>
+public sealed class GetSocialMaterialTool(IWebsiteProjectService website, ISocialAssetService library) : ProtonReadTool<SocialMaterialInput>
 {
     public override string Name => "get_social_material";
 
@@ -396,6 +420,9 @@ public sealed class GetSocialMaterialTool(IWebsiteProjectService website, ISocia
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAssetsController>(nameof(SocialAssetsController.WebsitePictures));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialMaterialInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.WebsiteProject, input.WebsiteProjectId));
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialMaterialInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -432,7 +459,7 @@ public sealed record SocialPicturesSeen(IReadOnlyList<string> Pictures, IReadOnl
 /// </summary>
 public sealed class LookAtSocialPicturesTool(
     ISocialAssetService library, ICompanySettingsService company, ProtonVideoFrames frames, IOptions<ProtonOptions> options)
-    : ProtonTool<LookAtSocialPicturesInput>
+    : ProtonReadTool<LookAtSocialPicturesInput>
 {
     private const int MaxPictures = 4;
 
@@ -458,6 +485,11 @@ public sealed class LookAtSocialPicturesTool(
     public override bool Heavy => true;
 
     public override int? TimeoutSeconds => 90;
+
+    protected override ProtonShown ShownOf(LookAtSocialPicturesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => input.LibraryIds is [var first, ..]
+            ? ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.SocialLibraryItem, first)).NearWhen(input.LibraryIds.Count > 1, "each opens on its own")
+            : ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.SocialLibrary));
 
     protected override async Task<ProtonToolOutput> RunAsync(LookAtSocialPicturesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -580,7 +612,7 @@ public sealed record SocialOverviewReport(
     IReadOnlyList<SocialPlatformOverview> Platforms, SocialPostStanding? Best, SocialPostStanding? Weakest);
 
 /// <summary>How the company's social media did over a span, beside the span before it.</summary>
-public sealed class GetSocialAnalyticsTool(ISocialAnalyticsWorkspaceService workspace, IClock clock) : ProtonTool<SocialAnalyticsInput>
+public sealed class GetSocialAnalyticsTool(ISocialAnalyticsWorkspaceService workspace, IClock clock) : ProtonReadTool<SocialAnalyticsInput>
 {
     public override string Name => "get_social_analytics";
 
@@ -594,6 +626,10 @@ public sealed class GetSocialAnalyticsTool(ISocialAnalyticsWorkspaceService work
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Overview));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialAnalyticsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => SocialAnalyticsPlaces.On(
+            input, output.Data is SocialOverviewReport report ? new DayRange(report.From, report.To) : null, ProtonPageTab.Overview, ProtonSpot.SocialFigures);
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -614,6 +650,19 @@ public sealed class GetSocialAnalyticsTool(ISocialAnalyticsWorkspaceService work
     }
 
     private static SocialFigureMoved Moved(SocialKpiResponse kpi) => new(kpi.Value, kpi.Previous, kpi.Change, kpi.ChangePercent);
+}
+
+/// <summary>Where the analytics lookups show: each on its tab of the Social analytics page.</summary>
+internal static class SocialAnalyticsPlaces
+{
+    /// <summary>A tab of the analytics page on the report's own days, for the platform it was asked for.</summary>
+    public static ProtonShown On(SocialAnalyticsInput input, DayRange? days, ProtonPageTab tab, ProtonSpot? spot = null)
+        => ProtonShown.On(ProtonResultPlace.ForDays(ProtonPage.SocialAnalytics, days, tab: tab, spot: spot, option: input.Platform switch
+        {
+            SocialPlatform.Facebook => ProtonOpenOption.Facebook,
+            SocialPlatform.Instagram => ProtonOpenOption.Instagram,
+            _ => null,
+        }));
 }
 
 internal static class SocialStandings
@@ -640,7 +689,7 @@ public sealed record SocialContentReport(
     IReadOnlyList<SocialPostStanding> Strongest, IReadOnlyList<SocialPostStanding> Weakest, int NotCompared);
 
 /// <summary>What kind of content works: formats and pillars compared, and the posts furthest from their usual.</summary>
-public sealed class GetSocialContentPerformanceTool(ISocialAnalyticsWorkspaceService workspace, IClock clock) : ProtonTool<SocialAnalyticsInput>
+public sealed class GetSocialContentPerformanceTool(ISocialAnalyticsWorkspaceService workspace, IClock clock) : ProtonReadTool<SocialAnalyticsInput>
 {
     private const int Max = 5;
 
@@ -655,6 +704,10 @@ public sealed class GetSocialContentPerformanceTool(ISocialAnalyticsWorkspaceSer
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.ContentPerformance));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialAnalyticsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => SocialAnalyticsPlaces.On(
+            input, output.Data is SocialContentReport report ? new DayRange(report.From, report.To) : null, ProtonPageTab.Content, ProtonSpot.SocialPostResults);
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -705,7 +758,7 @@ public sealed record SocialAccountAudience(
 public sealed record SocialAudienceReport(DateOnly From, DateOnly To, string? LastRead, bool Stale, IReadOnlyList<SocialAccountAudience> Accounts);
 
 /// <summary>Who the company's accounts reach.</summary>
-public sealed class GetSocialAudienceTool(ISocialAudienceService audience, IClock clock) : ProtonTool<SocialAnalyticsInput>
+public sealed class GetSocialAudienceTool(ISocialAudienceService audience, IClock clock) : ProtonReadTool<SocialAnalyticsInput>
 {
     public override string Name => "get_social_audience";
 
@@ -718,6 +771,10 @@ public sealed class GetSocialAudienceTool(ISocialAudienceService audience, ICloc
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Audience));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialAnalyticsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => SocialAnalyticsPlaces.On(
+            input, output.Data is SocialAudienceReport report ? new DayRange(report.From, report.To) : null, ProtonPageTab.Audience, ProtonSpot.SocialDiscovery);
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -766,7 +823,7 @@ public sealed record SocialPublishingReport(
     DateOnly From, DateOnly To, DateOnly SlotsFrom, string? LastRead, bool Stale, IReadOnlyList<SocialAccountPublishing> Accounts);
 
 /// <summary>When the company's posts did well and how steadily it posts.</summary>
-public sealed class GetSocialPublishingTimesTool(ISocialAudienceService audience, IClock clock) : ProtonTool<SocialAnalyticsInput>
+public sealed class GetSocialPublishingTimesTool(ISocialAudienceService audience, IClock clock) : ProtonReadTool<SocialAnalyticsInput>
 {
     public override string Name => "get_social_publishing_times";
 
@@ -780,6 +837,11 @@ public sealed class GetSocialPublishingTimesTool(ISocialAudienceService audience
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Publishing));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialAnalyticsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => SocialAnalyticsPlaces.On(
+            input, output.Data is SocialPublishingReport report ? new DayRange(report.From, report.To) : null, ProtonPageTab.Publishing,
+            ProtonSpot.SocialPublishingFigures);
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -810,7 +872,7 @@ public sealed record SocialCampaignResultLine(
 public sealed record SocialCampaignResultsReport(DateOnly From, DateOnly To, string? LastRead, bool Stale, IReadOnlyList<SocialCampaignResultLine> Campaigns);
 
 /// <summary>Which content campaigns earned their effort.</summary>
-public sealed class GetSocialCampaignResultsTool(ISocialAnalyticsWorkspaceService workspace, IClock clock) : ProtonTool<SocialAnalyticsInput>
+public sealed class GetSocialCampaignResultsTool(ISocialAnalyticsWorkspaceService workspace, IClock clock) : ProtonReadTool<SocialAnalyticsInput>
 {
     public override string Name => "get_social_campaign_results";
 
@@ -824,6 +886,10 @@ public sealed class GetSocialCampaignResultsTool(ISocialAnalyticsWorkspaceServic
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Campaigns));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialAnalyticsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => SocialAnalyticsPlaces.On(
+            input, output.Data is SocialCampaignResultsReport report ? new DayRange(report.From, report.To) : null, ProtonPageTab.Campaigns);
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -851,7 +917,7 @@ public sealed record SocialOutcomesReport(
     int EnquiriesFromUnknownLinks, int ClientsFromUnknownLinks);
 
 /// <summary>What social media led to outside the platforms: visits, enquiries, clients and revenue per tagged link.</summary>
-public sealed class GetSocialOutcomesTool(ISocialOutcomesService outcomes, IClock clock) : ProtonTool<SocialAnalyticsInput>
+public sealed class GetSocialOutcomesTool(ISocialOutcomesService outcomes, IClock clock) : ProtonReadTool<SocialAnalyticsInput>
 {
     public override string Name => "get_social_outcomes";
 
@@ -869,6 +935,10 @@ public sealed class GetSocialOutcomesTool(ISocialOutcomesService outcomes, ICloc
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Outcomes));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialAnalyticsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => SocialAnalyticsPlaces.On(
+            input, output.Data is SocialOutcomesReport report ? new DayRange(report.From, report.To) : null, ProtonPageTab.Campaigns, ProtonSpot.SocialOutcomes);
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -897,7 +967,7 @@ public sealed record SocialFindingLine(
 public sealed record SocialFindingsReport(DateOnly From, DateOnly To, string? LastRead, bool Stale, IReadOnlyList<SocialFindingLine> Findings);
 
 /// <summary>The Overview's findings, the same ones the page shows.</summary>
-public sealed class GetSocialFindingsTool(ISocialFindingsService findings, IClock clock) : ProtonTool<SocialAnalyticsInput>
+public sealed class GetSocialFindingsTool(ISocialFindingsService findings, IClock clock) : ProtonReadTool<SocialAnalyticsInput>
 {
     public override string Name => "get_social_findings";
 
@@ -912,6 +982,10 @@ public sealed class GetSocialFindingsTool(ISocialFindingsService findings, ICloc
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Findings));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialAnalyticsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => SocialAnalyticsPlaces.On(
+            input, output.Data is SocialFindingsReport report ? new DayRange(report.From, report.To) : null, ProtonPageTab.Overview, ProtonSpot.SocialFindings);
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -942,7 +1016,7 @@ public sealed record SocialTaggedLinkLine(string Platform, bool Paid, string Url
 public sealed record SocialTaggedLinksReport(string? Campaign, string Path, IReadOnlyList<SocialTaggedLinkLine> Links);
 
 /// <summary>The links to the website that the app tags, so visits can be traced to a platform and campaign.</summary>
-public sealed class GetSocialTaggedLinksTool(ISocialLinksService links) : ProtonTool<SocialTaggedLinksInput>
+public sealed class GetSocialTaggedLinksTool(ISocialLinksService links) : ProtonReadTool<SocialTaggedLinksInput>
 {
     public override string Name => "get_social_tagged_links";
 
@@ -956,6 +1030,9 @@ public sealed class GetSocialTaggedLinksTool(ISocialLinksService links) : Proton
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialLinksController>(nameof(SocialLinksController.Tagged));
 
     public override string? OnlyInDomain => DomainCodes.Social;
+
+    protected override ProtonShown ShownOf(SocialTaggedLinksInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSurface(ProtonSurface.SocialTaggedLinks));
 
     protected override async Task<ProtonToolOutput> RunAsync(SocialTaggedLinksInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

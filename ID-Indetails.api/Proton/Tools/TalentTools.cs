@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Talent.Abstraction;
 
@@ -20,7 +22,7 @@ public sealed record TalentJobsList(IReadOnlyList<TalentJobRow> Jobs, int Genera
 /// The Talent area's job openings and how many applied to each. Nothing about any one person who applied: their
 /// names, details and CVs stay on the Talent pages, where people make every hiring decision.
 /// </summary>
-public sealed class GetJobOpeningsTool(ITalentJobService jobs) : ProtonTool<TalentJobsInput>
+public sealed class GetJobOpeningsTool(ITalentJobService jobs) : ProtonReadTool<TalentJobsInput>
 {
     public override string Name => "get_job_openings";
 
@@ -32,6 +34,9 @@ public sealed class GetJobOpeningsTool(ITalentJobService jobs) : ProtonTool<Tale
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<TalentController>(nameof(TalentController.Jobs));
 
     public override string? OnlyInDomain => DomainCodes.Talent;
+
+    protected override ProtonShown ShownOf(TalentJobsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.TalentJobs, spot: ProtonSpot.JobsList));
 
     protected override async Task<ProtonToolOutput> RunAsync(TalentJobsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -66,7 +71,7 @@ public sealed record TalentJobDetail(
 /// One job opening in full, as its page in the Talent area shows it: its text, requirements and dates. Never who
 /// applied, and never its pay range, which stays on the page.
 /// </summary>
-public sealed class GetJobOpeningTool(ITalentJobService jobs, IClock clock) : ProtonTool<TalentJobInput>
+public sealed class GetJobOpeningTool(ITalentJobService jobs, IClock clock) : ProtonReadTool<TalentJobInput>
 {
     public override string Name => "get_job_opening";
 
@@ -79,6 +84,9 @@ public sealed class GetJobOpeningTool(ITalentJobService jobs, IClock clock) : Pr
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<TalentController>(nameof(TalentController.Job));
 
     public override string? OnlyInDomain => DomainCodes.Talent;
+
+    protected override ProtonShown ShownOf(TalentJobInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.TalentJob, input.JobId, spot: ProtonSpot.JobCareersPage));
 
     protected override async Task<ProtonToolOutput> RunAsync(TalentJobInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

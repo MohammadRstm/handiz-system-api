@@ -8,6 +8,8 @@ using ID_Indetails.api.DTO.Response.Boqs;
 using ID_Indetails.api.DTO.Response.Common;
 using ID_Indetails.api.DTO.Response.Execution;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Boqs.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
@@ -60,7 +62,7 @@ public sealed record BoqPrice(
 public sealed record BoqList(BoqPrice? Price, IReadOnlyList<BoqRow> Client, IReadOnlyList<BoqRow> Vos, IReadOnlyList<BoqRow> Internal, string Note);
 
 /// <summary>An Execution site's BOQs and variation orders, as GET /api/projects/{id}/boqs returns them.</summary>
-public sealed class ListBoqsTool(IBoqService boqs) : ProtonTool<SiteInput>
+public sealed class ListBoqsTool(IBoqService boqs) : ProtonReadTool<SiteInput>
 {
     public override string Name => "list_boqs";
 
@@ -72,6 +74,9 @@ public sealed class ListBoqsTool(IBoqService boqs) : ProtonTool<SiteInput>
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<BoqsController>(nameof(BoqsController.List));
+
+    protected override ProtonShown ShownOf(SiteInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSite(input.ProjectId, ProtonProjectPart.Boqs));
 
     protected override async Task<ProtonToolOutput> RunAsync(SiteInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -131,7 +136,7 @@ public sealed record BoqDetail(
     IReadOnlyList<BoqDeliveryRow> Sent);
 
 /// <summary>One BOQ or VO with its lines, as GET /api/boqs/{id} returns it.</summary>
-public sealed class GetBoqTool(IBoqService boqs) : ProtonTool<BoqInput>
+public sealed class GetBoqTool(IBoqService boqs) : ProtonReadTool<BoqInput>
 {
     private const int MaxLines = 100;
 
@@ -145,6 +150,9 @@ public sealed class GetBoqTool(IBoqService boqs) : ProtonTool<BoqInput>
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<BoqsController>(nameof(BoqsController.Get));
+
+    protected override ProtonShown ShownOf(BoqInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Boq, input.BoqId));
 
     protected override async Task<ProtonToolOutput> RunAsync(BoqInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -193,7 +201,7 @@ public sealed record SiteLabour(
 /// An Execution site's ground labour, as GET /api/projects/{id}/labour-weeks and /labour-defaults return it: a crew's
 /// workers and day rate per week, a site cost (decision 13).
 /// </summary>
-public sealed class GetLabourTool(ILabourService labour) : ProtonTool<LabourInput>
+public sealed class GetLabourTool(ILabourService labour) : ProtonReadTool<LabourInput>
 {
     private const int MaxWeeks = 20;
 
@@ -208,6 +216,9 @@ public sealed class GetLabourTool(ILabourService labour) : ProtonTool<LabourInpu
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<LabourController>(nameof(LabourController.ListWeeks));
+
+    protected override ProtonShown ShownOf(LabourInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSite(input.ProjectId, ProtonProjectPart.Labour, ProtonSpot.SiteLabourWeeks));
 
     protected override async Task<ProtonToolOutput> RunAsync(LabourInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -268,6 +279,9 @@ public sealed record SiteLogList(int Total, int Shown, IReadOnlyList<SiteLogRow>
 /// <summary>What daily logs have in common: the query, and the rows as the model reads them.</summary>
 internal static class SiteLogText
 {
+    /// <summary>Asked for certain days or words, which the pages that list the logs don't open on.</summary>
+    public static bool Narrowed(SiteLogsInput input) => input is not { WrittenIn: null, From: null, To: null, Search: null };
+
     public static async Task<SiteLogListQuery> QueryAsync(SiteLogsInput input, ProtonToolContext context, bool everyone, CancellationToken cancellationToken)
     {
         var written = input.WrittenIn is null ? null : context.Period(input.WrittenIn, input.From, input.To, ProtonPeriod.ThisWeek, maxDays: 3 * 366);
@@ -300,7 +314,7 @@ internal static class SiteLogText
 }
 
 /// <summary>Everyone's daily logs on the sites, as GET /api/site-logs returns them.</summary>
-public sealed class ListSiteLogsTool(ISiteLogService siteLogs) : ProtonTool<SiteLogsInput>
+public sealed class ListSiteLogsTool(ISiteLogService siteLogs) : ProtonReadTool<SiteLogsInput>
 {
     public override string Name => "list_site_logs";
 
@@ -314,6 +328,14 @@ public sealed class ListSiteLogsTool(ISiteLogService siteLogs) : ProtonTool<Site
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteLogsController>(nameof(SiteLogsController.List));
 
+    protected override ProtonShown ShownOf(SiteLogsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(input switch
+        {
+            { ProjectId: { } site } => ProtonResultPlace.OnSite(site, ProtonProjectPart.Staff, ProtonSpot.SiteDailyLogs),
+            { PersonId: { } person } => ProtonResultPlace.Of(ProtonRefType.Person, person, spot: ProtonSpot.PersonDailyLogs),
+            _ => ProtonResultPlace.OnPage(ProtonPage.SiteLogs, DomainCodes.Execution),
+        }).NearWhen(SiteLogText.Narrowed(input) || input is { ProjectId: not null, PersonId: not null }, ProtonShown.WithoutFilter);
+
     protected override async Task<ProtonToolOutput> RunAsync(SiteLogsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var query = await SiteLogText.QueryAsync(input, context, everyone: true, cancellationToken);
@@ -322,7 +344,7 @@ public sealed class ListSiteLogsTool(ISiteLogService siteLogs) : ProtonTool<Site
 }
 
 /// <summary>The user's own daily logs, as GET /api/me/site-logs returns them.</summary>
-public sealed class ListMySiteLogsTool(ISiteLogService siteLogs) : ProtonTool<SiteLogsInput>
+public sealed class ListMySiteLogsTool(ISiteLogService siteLogs) : ProtonReadTool<SiteLogsInput>
 {
     public override string Name => "list_my_site_logs";
 
@@ -334,6 +356,10 @@ public sealed class ListMySiteLogsTool(ISiteLogService siteLogs) : ProtonTool<Si
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteLogsController>(nameof(SiteLogsController.Mine));
+
+    protected override ProtonShown ShownOf(SiteLogsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.DailyLog, DomainCodes.Execution, spot: ProtonSpot.DailyLogLogs))
+            .NearWhen(SiteLogText.Narrowed(input) || input.ProjectId is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(SiteLogsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -362,7 +388,7 @@ public sealed record SitePhotosSeen(ProtonNamed Site, IReadOnlyList<string> Phot
 /// read_project_file, it sends them to the model provider, so it runs only while the company allows it.
 /// </summary>
 public sealed class LookAtSitePhotosTool(
-    ISiteLogService siteLogs, IFileService files, ICompanySettingsService company, IClock clock) : ProtonTool<LookAtSitePhotosInput>
+    ISiteLogService siteLogs, IFileService files, ICompanySettingsService company, IClock clock) : ProtonReadTool<LookAtSitePhotosInput>
 {
     private const int MaxPhotos = 6;
 
@@ -387,6 +413,9 @@ public sealed class LookAtSitePhotosTool(
     public override int? TimeoutSeconds => 60;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteLogsController>(nameof(SiteLogsController.List));
+
+    protected override ProtonShown ShownOf(LookAtSitePhotosInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSite(input.ProjectId, ProtonProjectPart.Staff, ProtonSpot.SiteDailyLogs));
 
     protected override async Task<ProtonToolOutput> RunAsync(LookAtSitePhotosInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -451,7 +480,7 @@ public sealed record NoSiteInput;
 public sealed record MySiteRow(long Id, string Title, string? Client, ProjectStatus Status, string? Location, DateTime OnItSince);
 
 /// <summary>The sites the user oversees, as GET /api/me/sites returns them.</summary>
-public sealed class ListMySitesTool(ISiteLogService siteLogs) : ProtonTool<NoSiteInput>
+public sealed class ListMySitesTool(ISiteLogService siteLogs) : ProtonReadTool<NoSiteInput>
 {
     public override string Name => "list_my_sites";
 
@@ -460,6 +489,9 @@ public sealed class ListMySitesTool(ISiteLogService siteLogs) : ProtonTool<NoSit
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteLogsController>(nameof(SiteLogsController.MySites));
+
+    protected override ProtonShown ShownOf(NoSiteInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.MySites));
 
     protected override async Task<ProtonToolOutput> RunAsync(NoSiteInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -509,7 +541,7 @@ public sealed record AccountPayeeRow(string? Payee, decimal SpentUsd);
 /// An Execution site's account, as GET /api/projects/{id}/account-figures returns it, with the supervision taken out of
 /// it (GET …/supervision-withdrawals): what the client pays and paid, what was spent, and the cash that should be in it.
 /// </summary>
-public sealed class GetSiteAccountTool(IAccountFiguresService figures, ISupervisionWithdrawalService withdrawals) : ProtonTool<SiteInput>
+public sealed class GetSiteAccountTool(IAccountFiguresService figures, ISupervisionWithdrawalService withdrawals) : ProtonReadTool<SiteInput>
 {
     private const int MaxPayees = 15;
 
@@ -526,6 +558,9 @@ public sealed class GetSiteAccountTool(IAccountFiguresService figures, ISupervis
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<AccountFiguresController>(nameof(AccountFiguresController.Get));
+
+    protected override ProtonShown ShownOf(SiteInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSite(input.ProjectId, ProtonProjectPart.Accounts));
 
     protected override async Task<ProtonToolOutput> RunAsync(SiteInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -582,7 +617,7 @@ public sealed record PocketMoney(
     IReadOnlyList<PocketEntryRow> Recent);
 
 /// <summary>Execution's pocket money, as GET /api/execution/pocket and /entries return it.</summary>
-public sealed class GetPocketMoneyTool(IPocketService pocket) : ProtonTool<PocketInput>
+public sealed class GetPocketMoneyTool(IPocketService pocket) : ProtonReadTool<PocketInput>
 {
     public override string Name => "get_pocket_money";
 
@@ -594,6 +629,11 @@ public sealed class GetPocketMoneyTool(IPocketService pocket) : ProtonTool<Pocke
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<PocketController>(nameof(PocketController.Get));
+
+    protected override ProtonShown ShownOf(PocketInput input, ProtonToolOutput output, ProtonToolContext context)
+        => input is { ProjectId: null, MovedIn: null, From: null, To: null, Kind: null, Search: null }
+            ? ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.Pocket, DomainCodes.Execution))
+            : ProtonShown.Near(ProtonShown.WithoutFilter, ProtonResultPlace.OnPage(ProtonPage.Pocket, DomainCodes.Execution, ProtonPageTab.Transactions));
 
     protected override async Task<ProtonToolOutput> RunAsync(PocketInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -638,7 +678,7 @@ public sealed record SiteCashWeekRow(
 public sealed record SiteMoneyTimeline(string Currency, int Weeks, IReadOnlyList<SiteCashWeekRow> Shown, SiteProjectionResponse Projection);
 
 /// <summary>An Execution site's money over time, as GET /api/projects/{id}/site-money/timeline returns it.</summary>
-public sealed class GetSiteMoneyTimelineTool(ISiteMoneyService siteMoney) : ProtonTool<SiteMoneyTimelineInput>
+public sealed class GetSiteMoneyTimelineTool(ISiteMoneyService siteMoney) : ProtonReadTool<SiteMoneyTimelineInput>
 {
     public override string Name => "get_site_money_timeline";
 
@@ -650,6 +690,9 @@ public sealed class GetSiteMoneyTimelineTool(ISiteMoneyService siteMoney) : Prot
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteMoneyController>(nameof(SiteMoneyController.Timeline));
+
+    protected override ProtonShown ShownOf(SiteMoneyTimelineInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSite(input.ProjectId, ProtonProjectPart.Overview, ProtonSpot.SiteMoney));
 
     protected override async Task<ProtonToolOutput> RunAsync(SiteMoneyTimelineInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -706,7 +749,7 @@ public sealed record SiteRecordsOfPerson(
 }
 
 /// <summary>Someone's records on Execution sites, as GET /api/employees/{id}/site-records returns them, without the amounts.</summary>
-public sealed class GetSiteRecordsTool(ISiteRecordsService siteRecords) : ProtonTool<SiteRecordsInput>
+public sealed class GetSiteRecordsTool(ISiteRecordsService siteRecords) : ProtonReadTool<SiteRecordsInput>
 {
     public override string Name => "get_site_records";
 
@@ -719,6 +762,9 @@ public sealed class GetSiteRecordsTool(ISiteRecordsService siteRecords) : Proton
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteRecordsController>(nameof(SiteRecordsController.Of));
 
+    protected override ProtonShown ShownOf(SiteRecordsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Person, input.PersonId, spot: ProtonSpot.PersonSiteActivity));
+
     protected override async Task<ProtonToolOutput> RunAsync(SiteRecordsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var query = new SiteRecordsQuery { RecentPageSize = ProtonText.Limit(input.Limit, 15, 30) };
@@ -728,7 +774,7 @@ public sealed class GetSiteRecordsTool(ISiteRecordsService siteRecords) : Proton
 }
 
 /// <summary>The user's own records on Execution sites, as GET /api/me/site-records returns them, without the amounts.</summary>
-public sealed class GetMySiteRecordsTool(ISiteRecordsService siteRecords) : ProtonTool<MySiteRecordsInput>
+public sealed class GetMySiteRecordsTool(ISiteRecordsService siteRecords) : ProtonReadTool<MySiteRecordsInput>
 {
     public override string Name => "get_my_site_records";
 
@@ -739,6 +785,9 @@ public sealed class GetMySiteRecordsTool(ISiteRecordsService siteRecords) : Prot
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteRecordsController>(nameof(SiteRecordsController.Mine));
+
+    protected override ProtonShown ShownOf(MySiteRecordsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.MyProfile));
 
     protected override async Task<ProtonToolOutput> RunAsync(MySiteRecordsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

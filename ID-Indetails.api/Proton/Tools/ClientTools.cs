@@ -6,6 +6,7 @@ using ID_Indetails.api.DTO.Response.Clients;
 using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Clients.Abstraction;
 
@@ -66,7 +67,7 @@ public sealed record ClientRow(
 /// <param name="Order">How the rows are ordered, in words, so the first one isn't taken for the biggest when it is the smallest.</param>
 public sealed record ClientList(int Total, int Shown, string Order, IReadOnlyList<ClientRow> Clients);
 
-public sealed class ListClientsTool(IClientService clients) : ProtonTool<ListClientsInput>
+public sealed class ListClientsTool(IClientService clients) : ProtonReadTool<ListClientsInput>
 {
     public override string Name => "list_clients";
 
@@ -75,6 +76,10 @@ public sealed class ListClientsTool(IClientService clients) : ProtonTool<ListCli
         "money is all time, against the agreed revenue, with what was received beside it.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ClientsController>(nameof(ClientsController.List));
+
+    protected override ProtonShown ShownOf(ListClientsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.PerBusiness(input.Domain, output, context, d => ProtonResultPlace.OnPage(ProtonPage.Clients, d, spot: ProtonSpot.ClientsList))
+            .NearWhen(input.Search is not null || input.Filter is not null || input.IncludeArchived, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(ListClientsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -177,7 +182,7 @@ public sealed record ClientCard(
     string AboutTheFigures);
 
 /// <summary>One client, as GET /api/clients/{id} returns it.</summary>
-public sealed class GetClientTool(IClientService clients) : ProtonTool<ClientIdInput>
+public sealed class GetClientTool(IClientService clients) : ProtonReadTool<ClientIdInput>
 {
     public override string Name => "get_client";
 
@@ -187,6 +192,9 @@ public sealed class GetClientTool(IClientService clients) : ProtonTool<ClientIdI
         "list_projects with client_id.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ClientsController>(nameof(ClientsController.Get));
+
+    protected override ProtonShown ShownOf(ClientIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Client, input.ClientId, spot: ProtonSpot.ClientFigures));
 
     protected override async Task<ProtonToolOutput> RunAsync(ClientIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

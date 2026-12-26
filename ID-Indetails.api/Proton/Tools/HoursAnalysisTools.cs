@@ -5,6 +5,7 @@ using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Reports;
 using ID_Indetails.api.DTO.Response.Reports;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Analysis;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Reports.Abstraction;
@@ -97,7 +98,7 @@ public sealed record HoursAnalysis(
 /// Design's logged hours cut any way they are recorded, for any period: one read for questions no fixed report answers.
 /// Hours only, never money. It adds up the same entries as the work report.
 /// </summary>
-public sealed class AnalyzeHoursTool(IWorkAnalysisService work) : ProtonTool<AnalyzeHoursInput>
+public sealed class AnalyzeHoursTool(IWorkAnalysisService work) : ProtonReadTool<AnalyzeHoursInput>
 {
     private const int MaxDays = 3 * 366;
     private const int MaxParts = 8;
@@ -115,6 +116,17 @@ public sealed class AnalyzeHoursTool(IWorkAnalysisService work) : ProtonTool<Ana
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Work));
+
+    protected override ProtonShown ShownOf(AnalyzeHoursInput input, ProtonToolOutput output, ProtonToolContext context)
+    {
+        var report = ProtonResultPlace.ForDays(
+            ProtonPage.Reports, output.Period, tab: ProtonPageTab.Overview, spot: ProtonSpot.ReportsBreakdown, projectId: input.ProjectId, personId: input.PersonId);
+        var asReported = input is { SplitBy: null or HoursGrouping.None, Interval: null, ClientId: null, DepartmentId: null, AllTime: false }
+            && input.GroupBy != HoursGrouping.Department;
+        return asReported
+            ? ProtonShown.On(report)
+            : ProtonShown.Sources("this split is worked out here; the report has the hours by project, client and employee", report);
+    }
 
     protected override async Task<ProtonToolOutput> RunAsync(AnalyzeHoursInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -294,7 +306,7 @@ public sealed record UnusualHours(
 public sealed record ShortBlankRow(ProtonNamed Person, int Count, IReadOnlyList<DateOnly> Days);
 
 /// <summary>What stated rules call unusual in the logged hours: long days, work on days off, days with nothing logged, weeks far from their average.</summary>
-public sealed class FindUnusualHoursTool(IWorkAnalysisService work) : ProtonTool<FindUnusualHoursInput>
+public sealed class FindUnusualHoursTool(IWorkAnalysisService work) : ProtonReadTool<FindUnusualHoursInput>
 {
     private const int MaxDays = 92;
     private const int MaxItems = 25;
@@ -318,6 +330,12 @@ public sealed class FindUnusualHoursTool(IWorkAnalysisService work) : ProtonTool
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Work));
+
+    protected override ProtonShown ShownOf(FindUnusualHoursInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Sources(
+            "found here by rules; the report lists the entries behind it",
+            ProtonResultPlace.ForDays(ProtonPage.Reports, output.Period, tab: ProtonPageTab.Entries),
+            ProtonResultPlace.ForDays(ProtonPage.Reports, output.Period, tab: ProtonPageTab.Overview, spot: ProtonSpot.ReportsHoursPerWeek));
 
     protected override async Task<ProtonToolOutput> RunAsync(FindUnusualHoursInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -410,7 +428,7 @@ public sealed record TeamCapacity(
     IReadOnlyList<CapacityMonthRow> Months, IReadOnlyList<CapacityDepartmentRow> Departments, IReadOnlyList<CapacityPersonRow> People, DayRange Usual, string Note);
 
 /// <summary>The hours Design's people have to log in months to come, against what they usually log. It never says who is free for what: no plan of that is recorded.</summary>
-public sealed class ForecastTeamCapacityTool(IWorkAnalysisService work) : ProtonTool<TeamCapacityInput>
+public sealed class ForecastTeamCapacityTool(IWorkAnalysisService work) : ProtonReadTool<TeamCapacityInput>
 {
     private const int MaxMonths = 6;
 
@@ -430,6 +448,9 @@ public sealed class ForecastTeamCapacityTool(IWorkAnalysisService work) : Proton
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Workload));
+
+    protected override ProtonShown ShownOf(TeamCapacityInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Nowhere("a forecast worked out here");
 
     protected override async Task<ProtonToolOutput> RunAsync(TeamCapacityInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -48,7 +48,7 @@ public sealed record FindResult(IReadOnlyList<FoundRecord> Matches, IReadOnlyLis
 public sealed class FindTool(
     IProjectService projects, IClientService clients, IEmployeeService employees, IWebsiteProjectService websiteProjects,
     IEnumerable<IProtonRecordReader> readers)
-    : ProtonTool<FindInput>
+    : ProtonReadTool<FindInput>
 {
     private const int PerType = 8;
 
@@ -106,6 +106,9 @@ public sealed class FindTool(
 
     // anyone who uses Proton, service staff included (they see no projects): each kind is searched through its own list
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationsController>(nameof(NotificationsController.List));
+
+    protected override ProtonShown ShownOf(FindInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Nowhere("a search: open the record it found");
 
     protected override async Task<ProtonToolOutput> RunAsync(FindInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

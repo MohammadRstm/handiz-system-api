@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Request.Execution;
 using ID_Indetails.api.DTO.Request.WorkEntries;
 using ID_Indetails.api.DTO.Response.Meetings;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Execution.Abstraction;
@@ -81,7 +82,7 @@ public sealed class GetProjectWorkTool(
     IPortalDiscussionService discussion,
     ProtonPortalTab portal,
     IMeetingService meetings,
-    IClock clock) : ProtonTool<ProjectWorkInput>
+    IClock clock) : ProtonReadTool<ProjectWorkInput>
 {
     private static readonly ProtonEndpoint WorkEntries = ProtonEndpoint.Of<WorkEntriesController>(nameof(WorkEntriesController.List));
     private static readonly ProtonEndpoint SiteLogs = ProtonEndpoint.Of<SiteLogsController>(nameof(SiteLogsController.List));
@@ -106,6 +107,9 @@ public sealed class GetProjectWorkTool(
     public override bool Heavy => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.Get));
+
+    protected override ProtonShown ShownOf(ProjectWorkInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near("its page has this over several tabs", ProtonResultPlace.Of(ProtonRefType.Project, input.ProjectId));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectWorkInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

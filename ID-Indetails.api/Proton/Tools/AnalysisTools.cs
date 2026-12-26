@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Request.Reports;
 using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Analysis;
 using ID_Indetails.api.Proton.Ui;
 
@@ -183,7 +184,7 @@ public sealed record WorkComparison(
     int StoppedInPeriod);
 
 /// <summary>Hours of two periods side by side, from the work report's own totals (GET /api/reports/work). Design only.</summary>
-public sealed class CompareWorkTool(ProtonAnalysisService analysis) : ProtonTool<CompareWorkInput>
+public sealed class CompareWorkTool(ProtonAnalysisService analysis) : ProtonReadTool<CompareWorkInput>
 {
     private const int Movers = 5;
 
@@ -198,6 +199,12 @@ public sealed class CompareWorkTool(ProtonAnalysisService analysis) : ProtonTool
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Work));
+
+    protected override ProtonShown ShownOf(CompareWorkInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Sources(
+            "the change is worked out here; the report has one period at a time",
+            ProtonResultPlace.ForDays(
+                ProtonPage.Reports, output.Period, tab: ProtonPageTab.Overview, spot: ProtonSpot.ReportsBreakdown, projectId: input.ProjectId, personId: input.PersonId));
 
     protected override async Task<ProtonToolOutput> RunAsync(CompareWorkInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -393,7 +400,7 @@ public sealed record MoneyProjectRow(
 /// A domain's money in two periods, from the Financials summary's own calculation (GET /api/finance/{domain}/summary):
 /// received, cost by source, profit, and per project. Never per person.
 /// </summary>
-public sealed class CompareMoneyTool(ProtonAnalysisService analysis) : ProtonTool<CompareMoneyInput>
+public sealed class CompareMoneyTool(ProtonAnalysisService analysis) : ProtonReadTool<CompareMoneyInput>
 {
     private static readonly string[] Sources = ["labour", "expenses", "site expenses", "ground labour"];
 
@@ -410,6 +417,11 @@ public sealed class CompareMoneyTool(ProtonAnalysisService analysis) : ProtonToo
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Summary));
+
+    protected override ProtonShown ShownOf(CompareMoneyInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Sources(
+            "the change is worked out here; the page has one period at a time",
+            ProtonShown.EachBusiness(input.Domain, context, d => ProtonResultPlace.ForDays(ProtonPage.Financials, output.Period, d, spot: ProtonSpot.FinancialsFigures)));
 
     protected override async Task<ProtonToolOutput> RunAsync(CompareMoneyInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

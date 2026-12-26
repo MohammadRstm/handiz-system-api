@@ -5,6 +5,7 @@ using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Reports;
 using ID_Indetails.api.DTO.Response.Reports;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Reports.Abstraction;
 
@@ -58,7 +59,7 @@ public sealed record EmployeeUtilization(
 /// hours went; and each department. It reads everyone's hours ledger, so it is heavy. Hours only: never pay, rates or
 /// cost, never a shortfall, made-up hours or paid overtime (Salaries' alone).
 /// </summary>
-public sealed class AnalyzeEmployeeUtilizationTool(IUtilizationService utilization) : ProtonTool<UtilizationInput>
+public sealed class AnalyzeEmployeeUtilizationTool(IUtilizationService utilization) : ProtonReadTool<UtilizationInput>
 {
     public const int MaxProjectsPerPerson = 5;
 
@@ -78,6 +79,13 @@ public sealed class AnalyzeEmployeeUtilizationTool(IUtilizationService utilizati
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Utilization));
+
+    protected override ProtonShown ShownOf(UtilizationInput input, ProtonToolOutput output, ProtonToolContext context)
+    {
+        var month = output.Period?.From ?? context.Today;
+        return ProtonShown.On(ProtonResultPlace.ForMonth(
+            ProtonPage.Reports, month.Year, month.Month, ProtonPageTab.Utilization, ProtonSpot.ReportsUtilizationPeople));
+    }
 
     protected override async Task<ProtonToolOutput> RunAsync(UtilizationInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

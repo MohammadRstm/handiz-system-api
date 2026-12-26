@@ -5,6 +5,8 @@ using ID_Indetails.api.DTO.Request.Employees;
 using ID_Indetails.api.DTO.Request.TimeOff;
 using ID_Indetails.api.DTO.Response.TimeOff;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
 using ID_Indetails.api.Services.Messaging.Abstraction;
@@ -53,7 +55,7 @@ public sealed record TimeOffMeetingRow(long Id, string? Topic, string Starts, st
 /// The time-off requests to decide on or look back at, as GET /api/time-off returns them (time_off:decide, the super
 /// admins): who asked, the days, why, whether it is paid, the working days it takes and those taken this year.
 /// </summary>
-public sealed class ListTimeOffTool(ITimeOffService timeOff, IClock clock) : ProtonTool<ListTimeOffInput>
+public sealed class ListTimeOffTool(ITimeOffService timeOff, IClock clock) : ProtonReadTool<ListTimeOffInput>
 {
     public const int PageSize = 50;
 
@@ -66,6 +68,9 @@ public sealed class ListTimeOffTool(ITimeOffService timeOff, IClock clock) : Pro
         "and the meetings they are in during it. There is no yearly allowance. Use the id with propose_time_off_decision.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<TimeOffController>(nameof(TimeOffController.List));
+
+    protected override ProtonShown ShownOf(ListTimeOffInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.TimeOff)).NearWhen(input.View is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(ListTimeOffInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -99,7 +104,7 @@ public sealed record MyTimeOffRow(
     string? EndNote);
 
 /// <summary>The caller's own time-off requests, as GET /api/me/time-off returns them (Design employees).</summary>
-public sealed class ListMyTimeOffTool(ITimeOffService timeOff) : ProtonTool<ListMyTimeOffInput>
+public sealed class ListMyTimeOffTool(ITimeOffService timeOff) : ProtonReadTool<ListMyTimeOffInput>
 {
     public override string Name => "list_my_time_off";
 
@@ -108,6 +113,9 @@ public sealed class ListMyTimeOffTool(ITimeOffService timeOff) : ProtonTool<List
         "withdrawn, expired, cancelled, rejected or ended), whether it is paid once approved, and the working days it takes.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<MeTimeOffController>(nameof(MeTimeOffController.Mine));
+
+    protected override ProtonShown ShownOf(ListMyTimeOffInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.MyTimeOff));
 
     protected override async Task<ProtonToolOutput> RunAsync(ListMyTimeOffInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -137,7 +145,7 @@ public sealed record AwayRow(long UserId, string Name, DateOnly FirstDay, DateOn
 /// whether it is paid, nor why. People are named as the caller's own contacts (or the people list, for those who see it)
 /// name them; anyone else is only counted.
 /// </summary>
-public sealed class WhoIsAwayTool(ITimeOffService timeOff, IMessagingService messaging, IEmployeeService employees) : ProtonTool<WhoIsAwayInput>
+public sealed class WhoIsAwayTool(ITimeOffService timeOff, IMessagingService messaging, IEmployeeService employees) : ProtonReadTool<WhoIsAwayInput>
 {
     private const int MaxLookups = 30;
 
@@ -150,6 +158,14 @@ public sealed class WhoIsAwayTool(ITimeOffService timeOff, IMessagingService mes
         "when: never whether it is paid, nor why. Use it for \"who is off today?\", \"is anyone away next week?\".";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<TimeOffController>(nameof(TimeOffController.Away));
+
+    protected override ProtonShown ShownOf(WhoIsAwayInput input, ProtonToolOutput output, ProtonToolContext context)
+    {
+        var first = input.From ?? context.Today;
+        return (input.To ?? first) == first
+            ? ProtonShown.On(new ProtonResultPlace.Page(new OpenPageInput { Page = ProtonPage.CompanyCalendar, Day = first }))
+            : ProtonShown.Near("the calendar has the whole month", ProtonResultPlace.ForMonth(ProtonPage.CompanyCalendar, first.Year, first.Month));
+    }
 
     protected override async Task<ProtonToolOutput> RunAsync(WhoIsAwayInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

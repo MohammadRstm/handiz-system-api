@@ -8,6 +8,8 @@ using ID_Indetails.api.DTO.Request.Clients;
 using ID_Indetails.api.DTO.Request.Finance;
 using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Boa.Abstraction;
 using ID_Indetails.api.Services.Clients.Abstraction;
@@ -46,7 +48,7 @@ public sealed record BlockedChangeRead(
 /// One change the profit floor refused, as GET /api/blocked-changes/{id} returns it. A held pay change is left out: pay
 /// never reaches Proton. There is no list endpoint: the refused changes are found from their notifications.
 /// </summary>
-public sealed class GetBlockedChangeTool(IBlockedChangeService changes) : ProtonTool<BlockedChangeIdInput>
+public sealed class GetBlockedChangeTool(IBlockedChangeService changes) : ProtonReadTool<BlockedChangeIdInput>
 {
     public override string Name => "get_blocked_change";
 
@@ -56,6 +58,9 @@ public sealed class GetBlockedChangeTool(IBlockedChangeService changes) : Proton
         "project's profit today. Its id is on the change blocked notification. A held pay change can't be read here.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<BlockedChangesController>(nameof(BlockedChangesController.Get));
+
+    protected override ProtonShown ShownOf(BlockedChangeIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.BlockedChange, input.ChangeId));
 
     protected override async Task<ProtonToolOutput> RunAsync(BlockedChangeIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -92,7 +97,7 @@ public sealed record PaymentChangeRow(
 public sealed record PaymentHistory(long ProjectId, string Title, string Domain, IReadOnlyList<PaymentChangeRow> Changes, string Note);
 
 /// <summary>Every change of a project's agreed payment, as GET /api/projects/{id}/payment-changes returns it, newest first.</summary>
-public sealed class GetPaymentHistoryTool(IProjectService projects) : ProtonTool<ProjectIdInput>
+public sealed class GetPaymentHistoryTool(IProjectService projects) : ProtonReadTool<ProjectIdInput>
 {
     public const int MaxRows = 50;
 
@@ -104,6 +109,10 @@ public sealed class GetPaymentHistoryTool(IProjectService projects) : ProtonTool
         "\"has the price changed\", \"what was agreed at first\", \"who raised the fee\".";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.PaymentChanges));
+
+    protected override ProtonShown ShownOf(ProjectIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSurface(
+            ProtonSurface.PaymentHistory, input.ProjectId, domain: output.ProjectDomain(input.ProjectId, context)));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -149,7 +158,7 @@ public sealed record BillingOverview(
     string Note);
 
 /// <summary>Financials' billing and collections tab, as GET /api/finance/{domain}/billing returns it, in USD.</summary>
-public sealed class GetBillingOverviewTool(IDomainFinanceService finance) : ProtonTool<BillingOverviewInput>
+public sealed class GetBillingOverviewTool(IDomainFinanceService finance) : ProtonReadTool<BillingOverviewInput>
 {
     public const int MaxClients = 15;
 
@@ -166,6 +175,10 @@ public sealed class GetBillingOverviewTool(IDomainFinanceService finance) : Prot
     public override bool Heavy => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Billing));
+
+    protected override ProtonShown ShownOf(BillingOverviewInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(
+            ProtonPage.Financials, input.Domain.Code(), ProtonPageTab.Billing, ProtonSpot.FinancialsBillingFigures));
 
     protected override async Task<ProtonToolOutput> RunAsync(BillingOverviewInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -218,7 +231,7 @@ public sealed record DomainCosts(
 /// Financials' costs tab, as GET /api/finance/{domain}/costs returns it, without its labour by person: a person's labour
 /// cost is their pay.
 /// </summary>
-public sealed class GetDomainCostsTool(IDomainFinanceService finance) : ProtonTool<DomainFinanceInput>
+public sealed class GetDomainCostsTool(IDomainFinanceService finance) : ProtonReadTool<DomainFinanceInput>
 {
     public override string Name => "get_domain_costs";
 
@@ -227,6 +240,10 @@ public sealed class GetDomainCostsTool(IDomainFinanceService finance) : ProtonTo
         "category, and the 12 biggest expenses with their project (list_domain_expenses has them all). Labour is one total: what each person cost isn't available.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Costs));
+
+    protected override ProtonShown ShownOf(DomainFinanceInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.ForDays(
+            ProtonPage.Financials, output.Period, input.Domain.Code(), ProtonPageTab.Costs, ProtonSpot.FinancialsCostCharts));
 
     protected override async Task<ProtonToolOutput> RunAsync(DomainFinanceInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -272,7 +289,7 @@ public sealed record ClientsOverview(
     IReadOnlyList<ClientGrowthRow> Growth);
 
 /// <summary>The client list's header figures and growth by month, as GET /api/clients/overview returns them.</summary>
-public sealed class GetClientsOverviewTool(IClientService clients) : ProtonTool<ClientsOverviewInput>
+public sealed class GetClientsOverviewTool(IClientService clients) : ProtonReadTool<ClientsOverviewInput>
 {
     public override string Name => "get_clients_overview";
 
@@ -281,6 +298,10 @@ public sealed class GetClientsOverviewTool(IClientService clients) : ProtonTool<
         "were added this month, the newest, and the clients on the books month by month with who was added in each.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ClientsController>(nameof(ClientsController.Overview));
+
+    protected override ProtonShown ShownOf(ClientsOverviewInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.PerBusiness(
+            input.Domain, output, context, d => ProtonResultPlace.OnPage(ProtonPage.Clients, d, spot: ProtonSpot.ClientsFigures));
 
     protected override async Task<ProtonToolOutput> RunAsync(ClientsOverviewInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -319,7 +340,7 @@ public sealed record CompanyCash(
     string Note);
 
 /// <summary>A year of the company's cash book, as GET /api/company/cash/{year} returns it: its opening and adjustments.</summary>
-public sealed class GetCompanyCashTool(ICompanyCashService cash) : ProtonTool<CompanyCashInput>
+public sealed class GetCompanyCashTool(ICompanyCashService cash) : ProtonReadTool<CompanyCashInput>
 {
     public override string Name => "get_company_cash";
 
@@ -329,6 +350,10 @@ public sealed class GetCompanyCashTool(ICompanyCashService cash) : ProtonTool<Co
         "recorded it. Money in and out month by month is in the annual report, not here.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<CompanyCashController>(nameof(CompanyCashController.Year));
+
+    protected override ProtonShown ShownOf(CompanyCashInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.InSettings(ProtonSettingsSection.Finance))
+            .NearWhen(input.Year is { } year && year != context.Today.Year, "it opens on this year");
 
     protected override async Task<ProtonToolOutput> RunAsync(CompanyCashInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -387,7 +412,7 @@ public sealed record CompanyByMonth(IReadOnlyList<CompanyMonthRow> Months, strin
 /// The company's money month by month, both domains together, as GET /api/company/overview/monthly returns it, without
 /// the fixed salaries, paid leave, the overtime premium, advance write-offs and the net profit that would give them away.
 /// </summary>
-public sealed class GetCompanyByMonthTool(ICompanyOverviewService overview) : ProtonTool<CompanyByMonthInput>
+public sealed class GetCompanyByMonthTool(ICompanyOverviewService overview) : ProtonReadTool<CompanyByMonthInput>
 {
     public override string Name => "get_company_by_month";
 
@@ -400,6 +425,10 @@ public sealed class GetCompanyByMonthTool(ICompanyOverviewService overview) : Pr
     public override bool Heavy => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<CompanyOverviewController>(nameof(CompanyOverviewController.Monthly));
+
+    protected override ProtonShown ShownOf(CompanyByMonthInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near(
+            "the chart has one calendar year, and opens on this one", ProtonResultPlace.OnPage(ProtonPage.CompanyExpenses, spot: ProtonSpot.ExpensesCharts));
 
     protected override async Task<ProtonToolOutput> RunAsync(CompanyByMonthInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -442,7 +471,7 @@ public sealed record ProjectBoa(
     string Note);
 
 /// <summary>A Design project's BOA, as GET /api/projects/{id}/boa returns it, read only: it is the CEO's own record, typed on its tab.</summary>
-public sealed class GetProjectBoaTool(IProjectService projects, IBoaService boa) : ProtonTool<ProjectIdInput>
+public sealed class GetProjectBoaTool(IProjectService projects, IBoaService boa) : ProtonReadTool<ProjectIdInput>
 {
     public const int MaxRows = 40;
 
@@ -456,6 +485,9 @@ public sealed class GetProjectBoaTool(IProjectService projects, IBoaService boa)
         "on the project's BOA tab.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<BoaController>(nameof(BoaController.List));
+
+    protected override ProtonShown ShownOf(ProjectIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnTab(input.ProjectId, ProtonProjectSection.Boa));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -493,7 +525,7 @@ public sealed record ExpenseCategoryRow(long Id, string Code, string Name, bool?
 /// A business's expense categories in their order, as GET /api/expense-categories returns them: anyone who sees the
 /// business reads them (the expense forms list them), and its service answers 404 for a business the user can't see.
 /// </summary>
-public sealed class ListExpenseCategoriesTool(IExpenseCategoryService categories) : ProtonTool<ExpenseCategoriesInput>
+public sealed class ListExpenseCategoriesTool(IExpenseCategoryService categories) : ProtonReadTool<ExpenseCategoriesInput>
 {
     public override string Name => "list_expense_categories";
 
@@ -503,6 +535,9 @@ public sealed class ListExpenseCategoriesTool(IExpenseCategoryService categories
         "and before changing the list (propose_expense_category).";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<ExpenseCategoriesController>(nameof(ExpenseCategoriesController.List));
+
+    protected override ProtonShown ShownOf(ExpenseCategoriesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.InSettings(ProtonSettingsSection.Finance, input.Domain.Code()));
 
     protected override async Task<ProtonToolOutput> RunAsync(ExpenseCategoriesInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => ProtonToolOutput.Of((await categories.ListAsync(input.Domain.Code(), cancellationToken))
@@ -525,7 +560,7 @@ public sealed record CurrencyRates(string Currency, decimal RatePerUsd, DateOnly
 public sealed record ExchangeRates(IReadOnlyList<CurrencyRates> Currencies, string Note);
 
 /// <summary>The company's exchange rates, as GET /api/exchange-rates returns them: the one in force and the ones before it.</summary>
-public sealed class ListExchangeRatesTool(IBillingSettingsService settings) : ProtonTool<ExchangeRatesInput>
+public sealed class ListExchangeRatesTool(IBillingSettingsService settings) : ProtonReadTool<ExchangeRatesInput>
 {
     public const int MaxRates = 20;
 
@@ -537,6 +572,9 @@ public sealed class ListExchangeRatesTool(IBillingSettingsService settings) : Pr
         "are converted at. propose_exchange_rate adds one.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<BillingSettingsController>(nameof(BillingSettingsController.ListExchangeRates));
+
+    protected override ProtonShown ShownOf(ExchangeRatesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.InSettings(ProtonSettingsSection.Finance));
 
     protected override async Task<ProtonToolOutput> RunAsync(ExchangeRatesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

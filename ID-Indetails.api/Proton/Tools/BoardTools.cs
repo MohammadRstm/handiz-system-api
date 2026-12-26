@@ -2,6 +2,8 @@ using System.ComponentModel;
 using ID_Indetails.api.Business.Auth;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.BoardLayouts.Abstraction;
 
 namespace ID_Indetails.api.Proton.Tools;
@@ -107,7 +109,7 @@ public sealed record BoardInput
 public sealed record BoardLayoutRow(string Board, IReadOnlyList<BoardCard> Cards, bool Rearranged, string? SavedAt);
 
 /// <summary>The person's own card order for a dashboard, as GET /api/me/board-layouts/{key} returns it, with the cards in it.</summary>
-public sealed class GetMyBoardLayoutTool(IBoardLayoutService layouts) : ProtonTool<BoardInput>
+public sealed class GetMyBoardLayoutTool(IBoardLayoutService layouts) : ProtonReadTool<BoardInput>
 {
     public override string Name => "get_my_board_layout";
 
@@ -116,6 +118,14 @@ public sealed class GetMyBoardLayoutTool(IBoardLayoutService layouts) : ProtonTo
         "with each card's key and name, and whether they rearranged it. Read it before proposing a new order.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<BoardLayoutsController>(nameof(BoardLayoutsController.Get));
+
+    protected override ProtonShown ShownOf(BoardInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(input.Board switch
+        {
+            ProtonBoard.DesignOverview => ProtonResultPlace.OnPage(ProtonPage.Dashboard, DomainCodes.Design),
+            ProtonBoard.ExecutionOverview => ProtonResultPlace.OnPage(ProtonPage.Dashboard, DomainCodes.Execution),
+            _ => ProtonResultPlace.OnPage(ProtonPage.CompanyOverview),
+        });
 
     protected override async Task<ProtonToolOutput> RunAsync(BoardInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -90,18 +90,18 @@ public abstract class ProtonBudgetSteps(ProtonBudgetApiFactory api)
         return superAdmin;
     }
 
-    protected async Task<ProtonReplyResponse> AskAsync(AuthResponse who, string text, Guid? conversationId = null, bool stream = false)
+    protected async Task<ProtonReplyResponse> AskAsync(AuthResponse who, string text, Guid? conversationId = null, bool stream = false, bool voiceNote = false)
     {
         if (!stream)
         {
-            var response = await Steps.Client.PostJsonAsync("/api/proton/messages", new { conversationId, text }, who.AccessToken);
+            var response = await Steps.Client.PostJsonAsync("/api/proton/messages", new { conversationId, text, voiceNote }, who.AccessToken);
             response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync());
             return await response.ReadAsync<ProtonReplyResponse>();
         }
 
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/proton/messages/stream")
         {
-            Content = new StringContent(JsonSerializer.Serialize(new { conversationId, text }), Encoding.UTF8, "application/json"),
+            Content = new StringContent(JsonSerializer.Serialize(new { conversationId, text, voiceNote }), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new("Bearer", who.AccessToken);
         using var streamed = await Steps.Client.SendAsync(request);

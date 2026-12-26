@@ -11,13 +11,17 @@ public sealed class AskProtonRequestValidator : AbstractValidator<AskProtonReque
 {
     public const int MaxTextLength = 2_000;
 
+    /// <summary>Five minutes of quick speech, written out.</summary>
+    public const int MaxVoiceNoteLength = 6_000;
+
     /// <summary>The areas a page context can name: the two businesses, the Website, Social media, Leads and Talent areas, and the company area.</summary>
     public static readonly IReadOnlyList<string> Areas = [DomainCodes.Design, DomainCodes.Execution, DomainCodes.Website, DomainCodes.Social, DomainCodes.Leads, DomainCodes.Talent, "company"];
 
     public AskProtonRequestValidator()
     {
         RuleFor(x => x.Text).NotEmpty().When(x => Buttons(x) == 0).WithMessage("Ask a question.")
-            .MaximumLength(MaxTextLength).WithMessage($"A question can be at most {MaxTextLength} characters.");
+            .Must((x, text) => text is null || text.Length <= MaxLengthOf(x)).WithMessage(x => $"A question can be at most {MaxLengthOf(x)} characters.");
+        RuleFor(x => x.VoiceNote).Must((x, note) => !note || (x.Voice is null && Buttons(x) == 0)).WithMessage("A voice note is a question of its own.");
         RuleFor(x => x).Must(x => Buttons(x) <= 1).WithMessage("Pick one option at a time.");
         RuleFor(x => x.Page!).SetValidator(new ProtonPageContextValidator()).When(x => x.Page is not null);
         When(x => x.Choice is not null, () =>
@@ -35,6 +39,8 @@ public sealed class AskProtonRequestValidator : AbstractValidator<AskProtonReque
             RuleFor(x => x.Voice!.DelegationId).Must(ProtonVoiceIds.IsValid).WithMessage("Unknown spoken question.");
         });
     }
+
+    private static int MaxLengthOf(AskProtonRequest request) => request.VoiceNote ? MaxVoiceNoteLength : MaxTextLength;
 
     /// <summary>How many of the last reply's buttons the request answers with.</summary>
     private static int Buttons(AskProtonRequest request)

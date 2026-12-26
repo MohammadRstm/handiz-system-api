@@ -29,6 +29,12 @@ public sealed record AskProtonRequest
     /// like a typed one, except that speech can't start the gated kinds of change, and it is asked only once.
     /// </summary>
     public ProtonVoiceTurnRequest? Voice { get; init; }
+
+    /// <summary>
+    /// <see cref="Text"/> is a voice note written out (<c>POST /api/proton/voice-notes</c>). It is answered in the chat
+    /// like a typed question; an amount, a name or an address in it is checked with the person, as it may be misheard.
+    /// </summary>
+    public bool VoiceNote { get; init; }
 }
 
 /// <summary>Which voice session a spoken question came from, and the provider's id for that request.</summary>

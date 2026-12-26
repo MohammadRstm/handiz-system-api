@@ -211,7 +211,7 @@ public sealed class ProtonUsageService(
                     c.ConversationId, c.UserId, names.GetValueOrDefault(c.UserId, "Unknown"), c.Questions, c.ToolCalls, Math.Round(c.CostUsd, 4)))
                 .ToList(),
             new ProtonVoiceUsageResponse(
-                options.Value.Voice.Model, voice.Sessions, Math.Round(voice.Seconds / 60m, 1), Math.Round(voice.CostUsd, 4), voice.Estimated));
+                options.Value.Voice.Model, voice.Sessions, Math.Round(voice.Seconds / 60m, 1), Math.Round(voice.CostUsd, 4), voice.Estimated, voice.Notes));
     }
 
     /// <summary>Adds to this month's budget. Top-ups are kept, never edited, so the month's budget can be explained.</summary>

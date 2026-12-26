@@ -93,6 +93,7 @@ public static class ProtonServiceCollectionExtensions
         services.AddSingleton<ProtonVoiceWatch>();
         services.AddHostedService(sp => sp.GetRequiredService<ProtonVoiceWatch>());
         services.AddScoped<ProtonVoiceService>();
+        services.AddScoped<ProtonVoiceNoteService>();
 
         // Read-only tools, shared by every Proton interface.
         services.AddScoped<IProtonTool, FindTool>();

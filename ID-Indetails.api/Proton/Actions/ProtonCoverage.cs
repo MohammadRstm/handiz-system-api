@@ -593,6 +593,7 @@ public static class ProtonCoverage
         Own("Proton.UndoChange"),
         Own("Proton.StartVoice"),
         Own("Proton.EndVoice"),
+        Own("Proton.WriteOutVoiceNote"),
         Action("Proton.TopUp", "propose_proton_top_up", T2, ProtonFamily.Money),
     ];
 }

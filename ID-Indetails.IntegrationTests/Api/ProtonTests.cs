@@ -28,6 +28,18 @@ public class ProtonTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactory>
     }
 
     [Fact]
+    public async Task With_voice_off_a_voice_note_goes_nowhere()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        api.Transcriber.Heard.Clear();
+
+        await (await FileTests.UploadAsync(Client, FileTests.WebmVoice, "note.webm", superAdmin.AccessToken, "/api/proton/voice-notes"))
+            .ShouldFailWithAsync(503, ErrorCodes.ProtonVoiceUnavailable);
+
+        api.Transcriber.Heard.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Everyone_with_proton_use_may_ask_and_only_super_admins_see_money()
     {
         var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();

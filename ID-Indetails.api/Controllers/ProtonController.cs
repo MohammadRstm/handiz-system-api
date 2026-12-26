@@ -1,4 +1,5 @@
 using ID_Indetails.api.Authorization;
+using ID_Indetails.api.Business.Files;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.DTO.Request.Proton;
 using ID_Indetails.api.DTO.Response.Proton;
@@ -39,10 +40,14 @@ public sealed class ProtonController(
     ProtonMemoryFileService memoryFile,
     ProtonCompanyFactsService companyFacts,
     ProtonVoiceService voice,
+    ProtonVoiceNoteService voiceNotes,
     ProtonHistoryService history,
     ProtonReplySuggester suggester,
     ICurrentUser currentUser) : ControllerBase
 {
+    /// <summary>Room for the multipart envelope around a voice note.</summary>
+    private const long VoiceNoteEnvelopeBytes = 1024 * 1024;
+
     /// <summary>
     /// A reply Proton suggests to the latest client message in a project's discussion, for the person to take with Tab
     /// and send themselves. None, with why, when suggestions are off, there is nothing to reply to, or the day's are used.
@@ -88,6 +93,18 @@ public sealed class ProtonController(
         voice.End(currentUser.Id, sessionId);
         return NoContent();
     }
+
+    /// <summary>
+    /// Writes out a voice note (WebM, Ogg or MP4 audio, up to 10 MB) in words, which the app then asks on the streaming
+    /// endpoint with <c>voiceNote</c>. The recording isn't kept.
+    /// </summary>
+    [HttpPost("voice-notes")]
+    [HasPermission(PermissionCodes.ProtonUse)]
+    [EnableRateLimiting(RateLimitPolicies.Proton)]
+    [RequestSizeLimit(FileRules.MaxAudioBytes + VoiceNoteEnvelopeBytes)]
+    [Consumes("multipart/form-data")]
+    public Task<ProtonVoiceNoteResponse> WriteOutVoiceNote(IFormFile file, CancellationToken cancellationToken)
+        => voiceNotes.WriteOutAsync(currentUser.Id, file, cancellationToken);
 
     /// <summary>
     /// Carries out a change Proton proposed, once. Only the proposer, in its conversation, before it expires — and only

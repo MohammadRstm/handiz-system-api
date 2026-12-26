@@ -28,6 +28,9 @@ public sealed class ProtonReach
 
     public required IReadOnlySet<ProtonSpot> Spots { get; init; }
 
+    /// <summary>Their pages that can show one person's part, for those who may see it.</summary>
+    public required IReadOnlySet<ProtonPage> ByPerson { get; init; }
+
     public required IReadOnlySet<ProtonSettingsSection> Settings { get; init; }
 
     public required IReadOnlySet<ProtonCompanyTab> CompanyTabs { get; init; }
@@ -51,6 +54,7 @@ public sealed class ProtonReach
         Sections = Enum.GetValues<ProtonProjectSection>().ToDictionary(s => s, _ => (IReadOnlyList<string>)DomainCodes.Businesses),
         Parts = Enum.GetValues<ProtonProjectPart>().ToHashSet(),
         Spots = ProtonSpots.All.Keys.ToHashSet(),
+        ByPerson = ProtonTargets.Pages.Where(p => p.Value.TakesPerson is not null).Select(p => p.Key).ToHashSet(),
         Settings = Enum.GetValues<ProtonSettingsSection>().ToHashSet(),
         CompanyTabs = Enum.GetValues<ProtonCompanyTab>().ToHashSet(),
     };
@@ -99,6 +103,7 @@ public sealed class ProtonReach
                         && (s.Value.Section is not { } section
                             || (sections.TryGetValue(section, out var businesses) && (s.Value.OnlyIn is not { } only || businesses.Contains(only))))))
                 .Select(s => s.Key).ToHashSet(),
+            ByPerson = ByPersonOf(pages, context),
             Settings = SettingsOf(context),
             CompanyTabs = CompanyTabsOf(surfaces, context),
         };
@@ -155,10 +160,14 @@ public sealed class ProtonReach
             Sections = sections,
             Parts = (await OpenAsync(PartsOf(sections), async part => await ProtonPlaces.PartAsync(part, context) is null)).ToHashSet(),
             Spots = (await OpenAsync(ProtonSpots.All.Keys, spot => ProtonPlaces.SpotOpensAsync(spot, context))).ToHashSet(),
+            ByPerson = ByPersonOf(pages, context),
             Settings = SettingsOf(context),
             CompanyTabs = CompanyTabsOf(surfaces, context),
         };
     }
+
+    private static HashSet<ProtonPage> ByPersonOf(IReadOnlyDictionary<ProtonPage, IReadOnlyList<ProtonPageTab>> pages, ProtonToolContext context)
+        => pages.Keys.Where(p => ProtonTargets.Pages[p].TakesPerson is { } needs && context.Access.Has(needs)).ToHashSet();
 
     private static HashSet<ProtonSettingsSection> SettingsOf(ProtonToolContext context)
         => Enum.GetValues<ProtonSettingsSection>()

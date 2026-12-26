@@ -13,6 +13,7 @@ using ID_Indetails.api.Services.Meetings.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
 using ID_Indetails.api.Services.Requirements.Abstraction;
 using ID_Indetails.api.Services.WorkEntries.Abstraction;
+using ID_Indetails.api.Validators.Reports;
 
 namespace ID_Indetails.api.Proton.Ui.Targets;
 
@@ -31,7 +32,7 @@ public static class DesignTargets
         new Dictionary<ProtonPage, ProtonPageSpec>
         {
             [ProtonPage.Dashboard] = new("the dashboard", "the business's Overview page (the app titles it Overview): its figures and what needs a look; not the company's overview",
-                ProtonEndpoint.Of<DashboardController>(nameof(DashboardController.Get))),
+                ProtonEndpoint.Of<DashboardController>(nameof(DashboardController.Get))) { Days = new ProtonPageDays(MaxDays: OverviewQueryValidator.MaxDays) },
             [ProtonPage.Projects] = new("projects", "the list of projects (sites in Execution); client_id for one client's",
                 ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.List))),
             [ProtonPage.People] = new("people", "Design's list of employees, not a report; one person is open_record person",
@@ -59,6 +60,10 @@ public static class DesignTargets
                     [ProtonPageTab.Money] = PermissionCodes.FinancialView,
                     [ProtonPageTab.Entries] = PermissionCodes.WorkEntryViewAll,
                 },
+                // the page's own pickers: the days, one project's work, and one person's for those who see everyone's
+                Days = new ProtonPageDays(MaxDays: WorkReportQueryValidator.MaxDays) { ByMonth = new HashSet<ProtonPageTab> { ProtonPageTab.Utilization } },
+                TakesProject = true,
+                TakesPerson = PermissionCodes.WorkEntryViewAll,
             },
             [ProtonPage.NotLogging] = new("who isn't logging", "Design employees who logged nothing this week",
                 ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.NotLogging)), OnlyIn: DomainCodes.Design),

@@ -1,3 +1,4 @@
+using ID_Indetails.api.Business.Social;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Social;
@@ -44,9 +45,15 @@ public static class SocialTargets
                     // what the ads spent (social_ads:manage too, as the page)
                     [ProtonPageTab.Paid] = ProtonEndpoint.Of<SocialAnalyticsController>(nameof(SocialAnalyticsController.Paid)),
                 },
+                Days = new ProtonPageDays(MaxDays: SocialAnalyticsRules.MaxRangeDays),
+                Options = new HashSet<ProtonOpenOption> { ProtonOpenOption.Facebook, ProtonOpenOption.Instagram },
             },
             [ProtonPage.SocialAds] = new("the social media ads", "what the boosts spent and brought; one is open_record social_ad",
-                ProtonEndpoint.Of<SocialAdsController>(nameof(SocialAdsController.Get)), DomainCodes.Social, Company: true),
+                ProtonEndpoint.Of<SocialAdsController>(nameof(SocialAdsController.Get)), DomainCodes.Social, Company: true)
+            {
+                // the page's own picker covers a year at most
+                Days = new ProtonPageDays(MaxDays: SocialAnalyticsRules.MaxRangeDays),
+            },
             [ProtonPage.SocialLeads] = new("the social media leads", "who filled in the ad forms, not Lead Search's leads",
                 ProtonEndpoint.Of<SocialLeadsController>(nameof(SocialLeadsController.List)), DomainCodes.Social, Company: true),
             [ProtonPage.SocialEnquiries] = new("the website's enquiries", "who wrote through the website's contact form",

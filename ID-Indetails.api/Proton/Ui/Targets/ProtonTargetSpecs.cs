@@ -44,6 +44,12 @@ public sealed record ProtonPageSpec(
     /// <summary>It can show one project's part only (project_id).</summary>
     public bool TakesProject { get; init; }
 
+    /// <summary>The permission its own filter by person needs, when it can show one person's part only (person_id); null when it can't.</summary>
+    public string? TakesPerson { get; init; }
+
+    /// <summary>The days its figures can open on; null when it has no period, or takes a year, month or day of its own.</summary>
+    public ProtonPageDays? Days { get; init; }
+
     /// <summary>The switches it opens with.</summary>
     public IReadOnlySet<ProtonOpenOption> Options { get; init; } = new HashSet<ProtonOpenOption>();
 

@@ -1,3 +1,4 @@
+using ID_Indetails.api.Business.Website;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.Exceptions.Base;
@@ -26,7 +27,10 @@ public static class WebsiteTargets
             [ProtonPage.WebsiteProjects] = new("the website's projects", "the projects shown on the website, not Design's projects",
                 WebsiteRead, DomainCodes.Website, Company: true),
             [ProtonPage.WebsiteAnalytics] = new("the website's analytics", "the website's visits",
-                ProtonEndpoint.Of<WebsiteAnalyticsController>(nameof(WebsiteAnalyticsController.Report)), DomainCodes.Website, Company: true),
+                ProtonEndpoint.Of<WebsiteAnalyticsController>(nameof(WebsiteAnalyticsController.Report)), DomainCodes.Website, Company: true)
+            {
+                Days = new ProtonPageDays(WebsiteAnalyticsRules.FirstDay, WebsiteAnalyticsRules.MaxDays),
+            },
             [ProtonPage.WebsiteServices] = new("the website's services", "the services the website lists",
                 WebsiteRead, DomainCodes.Website, Company: true),
             [ProtonPage.WebsiteLocations] = new("the website's locations", "the places the website lists",

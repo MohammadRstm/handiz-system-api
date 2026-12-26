@@ -43,6 +43,15 @@ public sealed record OpenRecordInput
 
     [Description(SpotWords.Row)]
     public long? RowId { get; init; }
+
+    [Description(SpotWords.Figure)]
+    public ProtonSpotFigure? Figure { get; init; }
+
+    [Description("A Design project's contributors and timeline tabs only: the first day they show, with to.")]
+    public DateOnly? From { get; init; }
+
+    [Description("With from: the last day; leave out for today.")]
+    public DateOnly? To { get; init; }
 }
 
 /// <summary>
@@ -68,6 +77,13 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
     {
         ProtonProjectPart.Overview, ProtonProjectPart.Payments, ProtonProjectPart.Accounts, ProtonProjectPart.Boqs,
         ProtonProjectPart.Supervision, ProtonProjectPart.Expenses, ProtonProjectPart.Labour, ProtonProjectPart.Staff,
+    };
+
+    /// <summary>The project tabs that open on days, as their own pickers take them.</summary>
+    internal static readonly IReadOnlyDictionary<ProtonProjectSection, ProtonPageDays> SectionDays = new Dictionary<ProtonProjectSection, ProtonPageDays>
+    {
+        [ProtonProjectSection.Contributors] = new(),
+        [ProtonProjectSection.Timeline] = new(),
     };
 
     /// <summary>What each tab of a project holds, for the tool's description; the financials tab's words are built with the businesses it opens in.</summary>
@@ -120,6 +136,9 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
             .Keep("part", Names(reach.Parts))
             .Keep("spot", Names(reach.Spots.Where(s => ProtonSpots.All[s].Record is not null)))
             .Drop("row_id", !reach.Spots.Any(s => ProtonSpots.All[s] is { Record: not null, Rows: not null }))
+            .Keep("figure", Names(reach.Spots.Where(s => ProtonSpots.All[s].Record is not null).SelectMany(s => ProtonSpots.All[s].Figures).Distinct()))
+            .Drop("from", !reach.Sections.Keys.Any(SectionDays.ContainsKey))
+            .Drop("to", !reach.Sections.Keys.Any(SectionDays.ContainsKey))
             .Describe("part", PartsFor(reach));
     }
 
@@ -165,6 +184,13 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
             throw new ProtonToolInputException($"{ProtonSpots.Name(input.Spot!.Value)} is in the {ProtonTargets.Name(spotPart)} part: open that part, or leave the spot out.");
         }
 
+        var figure = ProtonSpots.Figure(spot, input.Figure);
+        var asksDays = input.From is not null || input.To is not null;
+        if (asksDays && (input.Type != ProtonRefType.Project || (input.Section ?? spot?.Section) is not { } dated || !SectionDays.ContainsKey(dated)))
+        {
+            throw new ProtonToolInputException("Only a project's contributors and timeline tabs open on days: open one of them, or leave from and to out.");
+        }
+
         // a kind their access leaves out is said to be so; one record they can't see stays "not found", as everywhere
         if (await ProtonPlaces.RecordAsync(input.Type, context) is { } closed)
         {
@@ -189,7 +215,7 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
                 note = "Only a project opens on a tab, so it opens as it is. Say what you opened.";
             }
 
-            var shown = SpotRows.On(opened.Command, input.Spot, spot, row?.Row, record);
+            var shown = SpotRows.On(opened.Command, input.Spot, spot, row?.Row, figure, record);
             return new ProtonToolOutput(new UiOutcome(Describe(shown), note), refs) { UiCommand = shown };
         }
 
@@ -225,7 +251,14 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
         var command = ProtonUiCommand.Open(record, section, part);
         if (spotOpens)
         {
-            command = SpotRows.On(command, input.Spot, spot, row?.Row, record);
+            command = SpotRows.On(command, input.Spot, spot, row?.Row, figure, record);
+        }
+
+        // the days go with the tab they were asked for: a closed one opens the project's first, which shows its own
+        if (asksDays && section is { } shows && SectionDays[shows].Resolve(null, null, input.From, input.To, context.Today) is { } days)
+        {
+            command = command with { From = days.From, To = days.To };
+            note = SpotRows.Note(spot, days);
         }
 
         return new ProtonToolOutput(new UiOutcome(Describe(command), note), refs) { UiCommand = command };
@@ -321,9 +354,18 @@ public sealed record OpenPageInput
 
     public long? ProjectId { get; init; }
 
+    /// <summary>Described with the pages that take it, for those who may see one person's part.</summary>
+    public long? PersonId { get; init; }
+
     public int? Year { get; init; }
 
     public int? Month { get; init; }
+
+    [Description("The first day of the page's figures, for a period that isn't a whole month or year. Only pages whose entry says they take a period.")]
+    public DateOnly? From { get; init; }
+
+    [Description("With from: the last day; leave out for today.")]
+    public DateOnly? To { get; init; }
 
     [Description("company_calendar only: the day to open, instead of a year or month.")]
     public DateOnly? Day { get; init; }
@@ -331,7 +373,7 @@ public sealed record OpenPageInput
     [Description("help only: the topic to list.")]
     public ProtonHelpTopic? Topic { get; init; }
 
-    [Description("A switch the page takes (financials: overdue, only the overdue invoices on its billing tab).")]
+    /// <summary>Described with the open pages that take one (<see cref="OpenPageTool"/>).</summary>
     public ProtonOpenOption? Option { get; init; }
 
     [Description("notifications only: open what this notification is about, as clicking it would (its id from get_my_notifications).")]
@@ -342,6 +384,9 @@ public sealed record OpenPageInput
 
     [Description(SpotWords.Row)]
     public long? RowId { get; init; }
+
+    [Description(SpotWords.Figure)]
+    public ProtonSpotFigure? Figure { get; init; }
 }
 
 /// <summary>Opens one of a fixed set of pages, if the user may open it: each page needs what its own endpoint needs.</summary>
@@ -356,8 +401,15 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
     /// <summary>The first year the company's reports and calendar go back to (MonthlyReportService.MinYear).</summary>
     private const int FirstYear = 2000;
 
-    /// <summary>The pages that open on a year and month.</summary>
+    /// <summary>The company's own reports and calendars, and the user's calendar, which open on a year and month; the pages of figures take days (<see cref="ProtonPageSpec.Days"/>).</summary>
     private static readonly IReadOnlyList<ProtonPage> OnPeriod = [ProtonPage.CompanyReports, ProtonPage.Salaries, ProtonPage.CompanyCalendar, ProtonPage.Calendar];
+
+    /// <summary>What each page's switches do.</summary>
+    private static readonly IReadOnlyDictionary<ProtonPage, string> Switches = new Dictionary<ProtonPage, string>
+    {
+        [ProtonPage.Financials] = "overdue (only the overdue invoices on its billing tab)",
+        [ProtonPage.SocialAnalytics] = "facebook or instagram (that platform's figures only)",
+    };
 
     /// <summary>The tabs whose name doesn't say enough.</summary>
     private static readonly IReadOnlyList<(ProtonPage Page, ProtonPageTab Tab, string Words)> TabWords =
@@ -378,12 +430,15 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
         => "Open a page of the app for the user: a list, an overview or a report. One record (a post, a campaign, a project, an " +
            "invoice) is open_record; a form or window is open_surface. These are the only pages this user can open, and it can't " +
            "open an address. It never reads what a page shows. A page can open on one part of it (spot, listed with the page; " +
-           "show_spot says what each is). The pages, by area:" + ProtonTargets.PageGlossary(reach);
+           "show_spot says what each is). A page whose entry says it takes a period opens on the days you talked about: year and month, a " +
+           "year, or from and to; without one it opens on its own. The pages, by area:" + ProtonTargets.PageGlossary(reach);
 
     protected override void Narrow(JsonObject schema, ProtonReach reach)
     {
         bool Has(ProtonPage page) => reach.Pages.ContainsKey(page);
         var onPeriod = OnPeriod.Where(Has).ToList();
+        var onDays = reach.Pages.Keys.Any(p => ProtonTargets.Pages[p].Days is not null);
+        var periods = onDays ? [.. onPeriod.Select(ProtonTargets.Name), "the pages that take a period"] : onPeriod.Select(ProtonTargets.Name).ToList();
         var takingProject = reach.Pages.Keys.Where(p => ProtonTargets.Pages[p].TakesProject).ToList();
         var tabs = TabWords.Where(t => Has(t.Page) && reach.Pages[t.Page].Contains(t.Tab)).Select(t => $" {ProtonTargets.Name(t.Tab)} of {ProtonTargets.Name(t.Page)}: {t.Words}.");
         schema.Keep("page", Names(reach.Pages.Keys))
@@ -391,17 +446,23 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
             .Keep("option", Names(reach.Pages.Keys.SelectMany(p => ProtonTargets.Pages[p].Options)))
             .Keep("spot", Names(reach.Spots.Where(s => ProtonSpots.All[s].Page is not null)))
             .Drop("row_id", !reach.Spots.Any(s => ProtonSpots.All[s] is { Page: not null, Rows: not null }))
+            .Keep("figure", Names(reach.Spots.Where(s => ProtonSpots.All[s].Page is not null).SelectMany(s => ProtonSpots.All[s].Figures).Distinct()))
             .Drop("domain", reach.Businesses.Count < 2)
             .Drop("client_id", !Has(ProtonPage.Projects) || !reach.Records.Contains(ProtonRefType.Client))
             .Drop("lead_id", !Has(ProtonPage.LeadSearchLeads))
             .Drop("job_id", !Has(ProtonPage.TalentJobs))
             .Drop("project_id", takingProject.Count == 0)
-            .Drop("year", onPeriod.Count == 0)
-            .Drop("month", onPeriod.Count == 0)
+            .Drop("person_id", reach.ByPerson.Count == 0)
+            .Drop("year", periods.Count == 0)
+            .Drop("month", periods.Count == 0)
+            .Drop("from", !onDays)
+            .Drop("to", !onDays)
             .Drop("day", !Has(ProtonPage.CompanyCalendar))
             .Describe("tab", $"One of the tabs the page's entry lists; no other page has one.{string.Concat(tabs)}")
             .Describe("project_id", $"{Listed(takingProject)} only: show this project's part (id from find).")
-            .Describe("year", $"{Listed(onPeriod)} only: the year to open on.")
+            .Describe("person_id", $"{Listed(reach.ByPerson)} only: show this person's part (id from find).")
+            .Describe("option", $"A switch the page takes: {string.Join("; ", Switches.Where(s => reach.Pages.ContainsKey(s.Key)).Select(s => $"{ProtonTargets.Name(s.Key)} {s.Value}"))}.")
+            .Describe("year", $"{string.Join(", ", periods)} only: the year to open on.")
             .Describe("month", "With year: the month to open on, 1 to 12.");
     }
 
@@ -425,6 +486,8 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
         {
             throw new ProtonToolInputException($"{ProtonSpots.Name(input.Spot!.Value)} is on the {ProtonTargets.Name(spotTab)} tab: open that tab, or leave the spot out.");
         }
+
+        var figure = ProtonSpots.Figure(spot, input.Figure);
 
         // a tab only on a page that has it; another page's tab is left out, as before
         ProtonPageTab? tab = null;
@@ -452,7 +515,7 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
             ? spec.Options.Contains(wanted) ? wanted : throw new ProtonToolInputException($"{label} doesn't open with {wanted.ToString().ToLowerInvariant()}.")
             : (ProtonOpenOption?)null;
 
-        var (year, month, day) = PeriodOf(input, tab, context);
+        var period = PeriodOf(input, spec, tab, context);
 
         long? recordId = null;
         if (input.LeadId is { } askedLead)
@@ -515,10 +578,36 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
                 throw new ProtonToolInputException($"{label} doesn't show one project's part.");
             }
 
+            EveryoneOn(tab, spec);
             project = await records.FindAsync(ProtonRefType.Project, projectId, context, cancellationToken)
                 ?? throw new Exceptions.Base.NotFoundException("Not found.");
+            if (spec.Days is not null && spec.OnlyIn is { } only && project.Domain != only)
+            {
+                throw new ProtonToolInputException($"{label} covers {only} projects only.");
+            }
+
             label = $"{label} on {project.Name}";
             refs.Add(project);
+        }
+
+        ProtonRef? person = null;
+        if (input.PersonId is { } personId)
+        {
+            if (spec.TakesPerson is not { } needs)
+            {
+                throw new ProtonToolInputException($"{label} doesn't show one person's part.");
+            }
+
+            EveryoneOn(tab, spec);
+            if (!context.Access.Has(needs))
+            {
+                throw ProtonPlaces.Closed($"one person's part of {spec.Label}").Refusal();
+            }
+
+            person = await records.FindAsync(ProtonRefType.Person, personId, context, cancellationToken)
+                ?? throw new Exceptions.Base.NotFoundException("Not found.");
+            label = project is null ? $"{label} on {person.Name}" : $"{label}, for {person.Name}";
+            refs.Add(person);
         }
 
         // in the business it opens in: the one asked for, or the client's
@@ -554,9 +643,64 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
 
         var command = new ProtonUiCommand(
             ProtonUiCommandType.OpenPage, label, recordId, Domain: domain, Page: input.Page, ClientId: client?.Id,
-            Tab: tab, ItemId: notificationId, Year: year, Month: month, Day: day, HelpTopic: input.Topic,
-            ParentId: project?.Id, Option: option, Spot: input.Spot, Row: row);
-        return new ProtonToolOutput(new UiOutcome(label, SpotRows.Note(spot)), refs) { UiCommand = command };
+            Tab: tab, ItemId: notificationId, Year: period.Year, Month: period.Month, Day: period.Day, HelpTopic: input.Topic,
+            ParentId: project?.Id, Option: option, Spot: input.Spot, Row: row, Figure: figure,
+            From: period.Days?.From, To: period.Days?.To, PersonId: person?.Id);
+        return new ProtonToolOutput(new UiOutcome(label, SpotRows.Note(spot, period.Days)), refs) { UiCommand = command };
+    }
+
+    /// <summary>A tab of its own month (the Reports page's utilization) shows everyone: the page's project and person filters aren't on it.</summary>
+    private static void EveryoneOn(ProtonPageTab? tab, ProtonPageSpec spec)
+    {
+        if (tab is { } shown && spec.Days?.ByMonth.Contains(shown) == true)
+        {
+            throw new ProtonToolInputException($"The {ProtonTargets.Name(shown)} tab shows everyone: open it without a project or a person.");
+        }
+    }
+
+    /// <summary>What a page opens on: days for its figures, or a year, month or day of the company's reports and the calendars.</summary>
+    private readonly record struct Period(int? Year = null, int? Month = null, DateOnly? Day = null, (DateOnly From, DateOnly To)? Days = null);
+
+    /// <summary>
+    /// The period a page opens on, checked as the page itself limits it: the days of a page of figures (its
+    /// <see cref="ProtonPageDays"/>), or what the company's reports and the calendars take (<see cref="CalendarPeriodOf"/>).
+    /// </summary>
+    private static Period PeriodOf(OpenPageInput input, ProtonPageSpec spec, ProtonPageTab? tab, ProtonToolContext context)
+    {
+        if (input is { Year: null, Month: null, Day: null, From: null, To: null })
+        {
+            return default;
+        }
+
+        if (spec.Days is not { } days)
+        {
+            return input.From is null && input.To is null
+                ? CalendarPeriodOf(input, tab, context)
+                : throw new ProtonToolInputException($"{spec.Label} doesn't open on from and to.");
+        }
+
+        if (input.Day is not null)
+        {
+            throw new ProtonToolInputException("For one day, give it as both from and to.");
+        }
+
+        if (tab is { } standing && days.Standing.Contains(standing))
+        {
+            throw new ProtonToolInputException($"The {ProtonTargets.Name(standing)} tab shows how things stand today, not a period: open it without one, and say so.");
+        }
+
+        if (tab is { } monthly && days.ByMonth.Contains(monthly))
+        {
+            if (input is not { Year: { } year, Month: { } month, From: null, To: null })
+            {
+                throw new ProtonToolInputException($"The {ProtonTargets.Name(monthly)} tab shows one month: give its year and month.");
+            }
+
+            days.Resolve(year, month, null, null, context.Today);
+            return new Period(year, month);
+        }
+
+        return new Period(Days: days.Resolve(input.Year, input.Month, input.From, input.To, context.Today));
     }
 
     /// <summary>
@@ -564,17 +708,12 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
     /// day; the person's own Calendar on a month. The reports and salaries go no further than this month; the calendars
     /// to the end of next year, as the pages do.
     /// </summary>
-    private static (int? Year, int? Month, DateOnly? Day) PeriodOf(OpenPageInput input, ProtonPageTab? tab, ProtonToolContext context)
+    private static Period CalendarPeriodOf(OpenPageInput input, ProtonPageTab? tab, ProtonToolContext context)
     {
-        if (input.Year is null && input.Month is null && input.Day is null)
-        {
-            return default;
-        }
-
         var reports = input.Page is ProtonPage.CompanyReports or ProtonPage.Salaries;
         if (!reports && input.Page != ProtonPage.CompanyCalendar && input.Page != ProtonPage.Calendar)
         {
-            throw new ProtonToolInputException("Only company_reports, salaries, company_calendar and calendar open on a period.");
+            throw new ProtonToolInputException("This page doesn't open on a period: only the pages whose entry says so do.");
         }
 
         if (input.Page == ProtonPage.Calendar && (input.Day is not null || input.Month is null))
@@ -594,7 +733,7 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
                 ? throw new ProtonToolInputException("The calendar opens on a day, or on a year and month, not both; the reports on a year or a month.")
                 : day.Year < FirstYear || day.Year > today.Year + 1
                     ? throw new ProtonToolInputException("That day is outside the calendar.")
-                    : (null, null, day);
+                    : new Period(Day: day);
         }
 
         if (input.Year is not { } year)
@@ -611,7 +750,7 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
 
         return reports && tab == ProtonPageTab.Annual && input.Month is not null
             ? throw new ProtonToolInputException("An annual report has no month.")
-            : (year, input.Month, null);
+            : new Period(year, input.Month);
     }
 
     /// <summary>

@@ -419,6 +419,20 @@ public sealed class ProtonChatAgent(
                 : "");
         }
 
+        if (page.Tab is { } tab)
+        {
+            note += $", on its {Words(tab)} tab";
+        }
+        else if (page.CompanyTab is { } companyTab and not ProtonCompanyTab.Overview)
+        {
+            note += $", on its {Words(companyTab)} tab";
+        }
+
+        if (page is { From: { } from, To: { } to })
+        {
+            note += $", its figures showing {from:yyyy-MM-dd} to {to:yyyy-MM-dd}";
+        }
+
         if (page.Surface is { } surface)
         {
             note += $", with {ProtonSurfaces.All[surface].Label} open";

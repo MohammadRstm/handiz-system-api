@@ -47,9 +47,11 @@ public static class CompanyTargets
                 },
                 // the billing tab can show the overdue invoices only
                 Options = new HashSet<ProtonOpenOption> { ProtonOpenOption.Overdue },
+                // the billing and insights tabs show how things stand today, whatever the page's period
+                Days = new ProtonPageDays { Standing = new HashSet<ProtonPageTab> { ProtonPageTab.Billing, ProtonPageTab.Insights } },
             },
             [ProtonPage.CompanyOverview] = new("the company overview", "the company's profit above the businesses; a business's own is dashboard; its other tabs are company_overview_tab",
-                ProtonEndpoint.Of<CompanyOverviewController>(nameof(CompanyOverviewController.Get)), Company: true),
+                ProtonEndpoint.Of<CompanyOverviewController>(nameof(CompanyOverviewController.Get)), Company: true) { Days = new ProtonPageDays() },
             [ProtonPage.CompanyExpenses] = new("company expenses", "recurring company costs (rent, subscriptions), not a project's expenses",
                 ProtonEndpoint.Of<OverheadController>(nameof(OverheadController.Get)), Company: true),
             // the figures on these never reach Proton: it only opens them

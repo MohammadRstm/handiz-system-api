@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ID_Indetails.api.Business.Auth;
@@ -61,6 +62,7 @@ public class ProtonReachTests
         shortcut.Sections.ShouldAllBe(s => s.Value.SequenceEqual(full.Sections[s.Key]));
         shortcut.Parts.ShouldBe(full.Parts, ignoreOrder: true);
         shortcut.Spots.ShouldBe(full.Spots, ignoreOrder: true);
+        shortcut.ByPerson.ShouldBe(full.ByPerson, ignoreOrder: true);
         shortcut.Settings.ShouldBe(full.Settings, ignoreOrder: true);
         shortcut.CompanyTabs.ShouldBe(full.CompanyTabs, ignoreOrder: true);
         // nothing is closed to them by their access: what is left out is an employee's own, or not shown to anyone
@@ -90,6 +92,32 @@ public class ProtonReachTests
             {
                 (await Should.ThrowAsync<ProtonToolInputException>(asked, $"{person}: {page}")).Message.ShouldNotContain("access doesn't include");
             }
+        }
+    }
+
+    /// <summary>
+    /// A period opens on every page offered with one, and the fields for it, for a figure and for one person are only
+    /// described to those with a page that takes them (26 December 2026).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Everyone))]
+    public async Task A_page_opens_on_a_period_exactly_when_it_was_offered(string person, bool withoutExecution)
+    {
+        var context = Context(person, withoutExecution);
+        var reach = await context.ReachAsync();
+        var tool = (IProtonPlacesTool)ProtonTestTools.All.Single(t => t.Name == OpenPageTool.ToolName);
+        var fields = tool.SchemaFor(reach)["properties"]!.AsObject().Select(p => p.Key).ToList();
+        var onDays = reach.Pages.Keys.Where(p => ProtonTargets.Pages[p].Days is not null).ToList();
+        fields.Contains("from").ShouldBe(onDays.Count > 0, person);
+        fields.Contains("to").ShouldBe(onDays.Count > 0, person);
+        fields.Contains("person_id").ShouldBe(reach.ByPerson.Count > 0, person);
+        fields.Contains("figure").ShouldBe(reach.Spots.Any(s => ProtonSpots.All[s] is { Page: not null, Figures.Count: > 0 }), person);
+
+        var day = context.Today.AddDays(-40).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        foreach (var page in onDays)
+        {
+            var command = (await OpenAsync(OpenPageTool.ToolName, new { page = ProtonTargets.Name(page), from = day, to = day }, context)).UiCommand!;
+            (command.Page, command.From, command.To).ShouldBe((page, context.Today.AddDays(-40), context.Today.AddDays(-40)), $"{person}: {page}");
         }
     }
 

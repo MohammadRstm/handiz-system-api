@@ -585,10 +585,13 @@ didn't search the area's records. Since then:
   card.
 
 **Contract** (`Proton/Ui/ProtonUiCommand.cs`):
-- `{type, label, id?, domain?, section?, page?, clientId?, tab?, surface?, settingsSection?, companyTab?, theme?, sounds?, fill?, part?, itemId?, year?, month?, day?, helpTopic?, kind?, parentId?, option?, spot?, row?}`
+- `{type, label, id?, domain?, section?, page?, clientId?, tab?, surface?, settingsSection?, companyTab?, theme?, sounds?, fill?, part?, itemId?, year?, month?, day?, helpTopic?, kind?, parentId?, option?, spot?, row?, figure?, from?, to?, personId?}`
   - `type` is `open_project`, `open_client`, `open_person`, `open_page`, `open_surface`, `open_record`, `show_spot`, `set_preference` or `refresh`.
   - `spot` (`ProtonSpot`) is the part of the page to scroll to; `row` (`{kind, id, opens}`) one record in it, with
-    the command that opens that record when the page hasn't loaded its row.
+    the command that opens that record when the page hasn't loaded its row. `figure` (`ProtonSpotFigure`) is one figure
+    of a spot that is a strip of them.
+  - `from` and `to` (days, both counted) are the period a page of figures opens on, and `personId` whose part of the
+    Reports page it shows (`parentId`: which project's). Days leave the API only as a pair, checked against the page.
   - `open_record` carries `kind` (a `ProtonRefType`), `id`, `domain` (a business, or a service area: `website`,
     `social`, `talent`, `leads`) and `parentId` (the project a record is on). `option` (`ProtonOpenOption`:
     `overtime`, `round_off`, `overdue`) is one of a page's or window's own choices.
@@ -599,6 +602,7 @@ didn't search the area's records. Since then:
     those who may see them, and Proton never reads their figures.
   - The Website area (`domain` `website`) is not a business: its pages carry no domain, and its surfaces open only for
     those who see it. The page context's `area` can be `website`, and on a project's files or portal tab its `part`.
+    Its `tab`, `companyTab`, `from` and `to` are what the page itself shows (26 Dec 2026, below).
   - Every field is an enum or a positive id, except `label` (the record's own name) and `domain`. A unit test pins that.
 - Delivery:
   - `uiCommands` on the reply, in order: one place (a surface wins over a plain page, since it brings its own), or
@@ -774,12 +778,48 @@ Proton now opens a page **on a named part** of it and the app scrolls there.
   the first test checks them.
 - **Coverage.** About 170 spots: the clients and projects pages, every project tab and site part with more than one
   thing on it, Financials' tabs, the company overview's cards, Social media's posts and campaigns, and in the other
-  areas the parts below a page's top. Left out: pages with one thing on them (they open at the top), Settings
+  areas the parts below a page's top. Since 26 December 2026 the strips of figures at the top of a page count too
+  (below). Left out: pages with one thing on them (they open at the top), Settings
   sections (`open_surface settings_section` opens one already), the company overview's other tabs (they are
   `open_surface company_overview_tab`), and rows of things with no `ProtonRefType` (site logs, pocket entries, short
   days). Tests: `ProtonSpotsTests` (the table, the checks, the glossary, each spot's opening command),
   `ProtonNavigationTests` (open with a spot, a wrong spot, no permission, `show_spot` and its rows, the document's
   `x-proton-spots`) and spot cases in `ProtonNavigationEvalTests`.
+
+### On the right days, and one figure of a strip (26 December 2026)
+
+A page Proton opened to show a finding opened on its own period, so the figures on the screen could differ from the
+ones in the answer. A page of figures now opens on the days the answer is about, and Proton can point at one figure.
+This is the first stage of Proton showing what it explains; Proton doesn't yet choose a page to show by itself.
+
+- **Days.** A page of figures declares them where it is declared (`ProtonPageSpec.Days`, a `ProtonPageDays`): the
+  dashboard, financials, reports, the company overview, social analytics, social ads and the website's analytics, and
+  a Design project's contributors and timeline tabs. `open_page` takes `year` and `month`, a `year`, or `from` and
+  `to` (`open_record` only `from` and `to`), and `ProtonPageDays.Resolve` turns them into the days sent: a period still
+  running ends today, one that hasn't started is refused, and so is one longer or earlier than the page's own endpoint
+  allows (the limits are the validators' own constants). A tab that shows how things stand (Financials' `billing` and
+  `insights`) refuses a period, and Reports' `utilization` takes one month. The tool descriptions say which pages take
+  a period, from the same declarations.
+- **Filters.** `reports` also opens on one project (`project_id`) or, for holders of `work_entry:view_all`, one person
+  (`person_id`), each read first as the user; `social_analytics` on one platform (`option`).
+- **Figures.** The strips of figures at the top of a page or tab are spots of their own (`financials_figures`,
+  `dashboard_activity`, `social_figures`, …), and a strip lists the figures it can point at (`ProtonSpotFigure`:
+  `revenue`, `margin`, `hours`, …). `open_page`, `open_record` and `show_spot` take a `figure` with such a spot; one
+  the strip doesn't have is refused with the strip's list.
+- **What is on the screen.** The page context also carries the page's own `tab` (`companyTab` on the company overview)
+  and the days its figures cover (`from`, `to`), so "this period" and "why is it so low?" mean what the person is
+  looking at. It is what they are looking at, never access: every read is checked as before. Names and days only, no
+  figure and nothing typed.
+- **Client.** Each such page reads `from` and `to` from its link (`useLinkedChoice`), so a link opens it on those days
+  for anyone, and the link's days last until the person picks a period themselves. A link never changes a saved choice.
+  Pages report what they show with `useOnScreen`. A figure is marked with `data-proton-figure` inside its strip; a
+  strip behind a tab of its own (the figures on the money and on the work) is shown by pressing that tab, marked
+  `data-proton-shows`. When the page doesn't show the figure for this business, the whole strip lights up.
+- **On the pages.** Financials has two more periods, "This month" and "Custom", and Reports has "Custom", because
+  Proton can open them on such days and the picker has to say what is shown.
+- **Tests.** `ProtonPageDaysTests` (every way of naming a period, and each refusal), `ProtonReachTests` (a page opens
+  on a period exactly when its description offers one), `ProtonSpotsTests` (the strips and their figures) and
+  `ProtonNavigationTests` (days, filters, figures, who may, and the tab and days on the screen).
 
 ## How Proton talks (Stage 5)
 

@@ -21,6 +21,8 @@ public sealed class WorkReportQueryValidator : AbstractValidator<WorkReportQuery
 
 public sealed class OverviewQueryValidator : AbstractValidator<OverviewQuery>
 {
+    public const int MaxDays = 3 * 366;
+
     public OverviewQueryValidator()
     {
         RuleFor(x => x.Period).IsInEnum().WithMessage("Period must be quarter, month, last30 or custom.");
@@ -30,7 +32,7 @@ public sealed class OverviewQueryValidator : AbstractValidator<OverviewQuery>
             RuleFor(x => x.To).NotNull().WithMessage("Choose the last day of the period.");
             RuleFor(x => x.To).Must((q, to) => q.From is null || to is null || to >= q.From)
                 .WithMessage("The period must end on or after the day it starts.");
-            RuleFor(x => x.To).Must((q, to) => q.From is null || to is null || to.Value.DayNumber - q.From.Value.DayNumber < 3 * 366)
+            RuleFor(x => x.To).Must((q, to) => q.From is null || to is null || to.Value.DayNumber - q.From.Value.DayNumber < MaxDays)
                 .WithMessage("A period covers at most three years.");
         });
         RuleFor(x => x.From).Null().When(x => x.Period != OverviewPeriod.Custom).WithMessage("Only a custom period takes dates.");

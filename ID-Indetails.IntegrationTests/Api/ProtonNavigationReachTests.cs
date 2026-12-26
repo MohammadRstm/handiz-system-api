@@ -123,12 +123,12 @@ public class ProtonNavigationReachTests(ProtonApiFactory api) : IClassFixture<Pr
         var day = new DateOnly(lastYear, 11, 4);
         (await CallAsync(superAdmin, "open_page", new { page = "company_calendar", day = day.ToString("yyyy-MM-dd") })).Opened!.Day.ShouldBe(day);
 
-        // a report for a year still to come, an annual report's month, a day with a month, or a period on another page
+        // a report for a year still to come, an annual report's month, a day with a month, or a period on a page without one
         Status((await CallAsync(superAdmin, "open_page", new { page = "company_reports", year = lastYear + 2 })).Result).ShouldBe("invalid");
         Status((await CallAsync(superAdmin, "open_page", new { page = "company_reports", tab = "annual", year = lastYear, month = 2 })).Result).ShouldBe("invalid");
         Status((await CallAsync(superAdmin, "open_page", new { page = "company_calendar", day = day.ToString("yyyy-MM-dd"), month = 2 })).Result).ShouldBe("invalid");
         Status((await CallAsync(superAdmin, "open_page", new { page = "company_calendar", month = 13, year = lastYear })).Result).ShouldBe("invalid");
-        Status((await CallAsync(superAdmin, "open_page", new { page = "financials", year = lastYear })).Result).ShouldBe("invalid");
+        Status((await CallAsync(superAdmin, "open_page", new { page = "projects", year = lastYear })).Result).ShouldBe("invalid");
     }
 
     /// <summary>

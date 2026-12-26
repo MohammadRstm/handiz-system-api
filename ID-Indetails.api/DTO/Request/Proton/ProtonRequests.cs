@@ -71,6 +71,17 @@ public sealed record ProtonPageContext
     /// <summary>The part of the files or client portal tab: a section, the client's access or the discussion.</summary>
     public ProtonProjectPart? Part { get; init; }
 
+    /// <summary>The page's own tab, on a page with tabs.</summary>
+    public ProtonPageTab? Tab { get; init; }
+
+    /// <summary>The company overview's tab.</summary>
+    public ProtonCompanyTab? CompanyTab { get; init; }
+
+    /// <summary>The first day the figures on the screen cover, with <see cref="To"/>: what "this period" means to the person.</summary>
+    public DateOnly? From { get; init; }
+
+    public DateOnly? To { get; init; }
+
     /// <summary>The form, dialog or drawer open on the page, if it is one Proton knows.</summary>
     public ProtonSurface? Surface { get; init; }
 }

@@ -18,6 +18,9 @@ internal static class SpotWords
     public const string Row =
         "With a spot that is a list (its entry says row_id): the one record to point at in it, by its id from find or a list tool. " +
         "If it isn't loaded on the page, the app opens the record instead.";
+
+    public const string Figure =
+        "With a spot that is a strip of figures (its entry lists them): the one figure to light up, such as profit. Leave out for the whole strip.";
 }
 
 /// <summary>What the open tools share about spots: a row read for this user, the command carrying the spot, and what is said back.</summary>
@@ -50,14 +53,15 @@ internal static class SpotRows
         return (opened.Record, new ProtonRow(kind, opened.Record.Id, opened.Command));
     }
 
-    /// <summary>A record's command with its spot and row, named for the part it shows ("the requirements of Villa Mounir").</summary>
-    public static ProtonUiCommand On(ProtonUiCommand command, ProtonSpot? name, ProtonSpotSpec? spot, ProtonRow? row, ProtonRef record)
-        => spot is null ? command : command with { Spot = name, Row = row, Label = $"{spot.Label} of {record.Name}" };
+    /// <summary>A record's command with its spot, row and figure, named for the part it shows ("the requirements of Villa Mounir").</summary>
+    public static ProtonUiCommand On(ProtonUiCommand command, ProtonSpot? name, ProtonSpotSpec? spot, ProtonRow? row, ProtonSpotFigure? figure, ProtonRef record)
+        => spot is null ? command : command with { Spot = name, Row = row, Figure = figure, Label = $"{spot.Label} of {record.Name}" };
 
-    /// <summary>What the model is told once a place opens, with the part it scrolls to.</summary>
-    public static string Note(ProtonSpotSpec? spot) => spot is null
-        ? "The app opens it when your answer is shown. Say what you opened in a few words."
-        : $"The app opens it and scrolls to {spot.Label} when your answer is shown. Say what you opened in a few words.";
+    /// <summary>What the model is told once a place opens, with the part it scrolls to and the days it opens on.</summary>
+    public static string Note(ProtonSpotSpec? spot, (DateOnly From, DateOnly To)? days = null)
+        => (spot is null ? "The app opens it" : $"The app opens it and scrolls to {spot.Label}") +
+           (days is { } on ? $", on {on.From:yyyy-MM-dd} to {on.To:yyyy-MM-dd}," : "") +
+           " when your answer is shown. Say what you opened in a few words.";
 }
 
 public sealed record ShowSpotInput
@@ -67,6 +71,9 @@ public sealed record ShowSpotInput
 
     [Description(SpotWords.Row)]
     public long? RowId { get; init; }
+
+    [Description(SpotWords.Figure)]
+    public ProtonSpotFigure? Figure { get; init; }
 }
 
 /// <summary>
@@ -84,13 +91,15 @@ public sealed class ShowSpotTool(ProtonRecords records) : ProtonPlacesTool<ShowS
         => "Scroll to a part of the page the user is on and light it up for a moment, without leaving the page (\"show me the chart\", " +
            "\"where's the list?\" while they are on that page). To show a part of another page, open that page with open_page or " +
            "open_record and its spot instead: do that without being asked whenever you open a page to show something on it. The " +
-           "spots this user sees, by page, with the words people use for them (and the tab, business or row_id they take):" +
+           "spots this user sees, by page, with the words people use for them (and the tab, business, row_id or figure they take):" +
            ProtonSpots.Glossary(reach);
 
     public override bool OffersAny(ProtonReach reach) => reach.Spots.Count > 0;
 
     protected override void Narrow(JsonObject schema, ProtonReach reach)
-        => schema.Keep("spot", Names(reach.Spots)).Drop("row_id", !reach.Spots.Any(s => ProtonSpots.All[s].Rows is not null));
+        => schema.Keep("spot", Names(reach.Spots))
+            .Drop("row_id", !reach.Spots.Any(s => ProtonSpots.All[s].Rows is not null))
+            .Keep("figure", Names(reach.Spots.SelectMany(s => ProtonSpots.All[s].Figures).Distinct()));
 
     // anyone who uses Proton, service staff included: the part's own page and permission are checked below
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationsController>(nameof(NotificationsController.List));
@@ -98,6 +107,7 @@ public sealed class ShowSpotTool(ProtonRecords records) : ProtonPlacesTool<ShowS
     protected override async Task<ProtonToolOutput> RunAsync(ShowSpotInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
         var spec = ProtonSpots.All[input.Spot];
+        var figure = ProtonSpots.Figure(spec, input.Figure);
         Here(input.Spot, spec, context);
 
         // the part's page as its own tool checks it
@@ -115,7 +125,7 @@ public sealed class ShowSpotTool(ProtonRecords records) : ProtonPlacesTool<ShowS
         ProtonSpots.Check(spec, context.Access, domain);
 
         var row = await SpotRows.RowAsync(records, spec, input.RowId, onRecord, context, cancellationToken);
-        var command = new ProtonUiCommand(ProtonUiCommandType.ShowSpot, spec.Label, Spot: input.Spot, Row: row?.Row);
+        var command = new ProtonUiCommand(ProtonUiCommandType.ShowSpot, spec.Label, Spot: input.Spot, Row: row?.Row, Figure: figure);
         return new ProtonToolOutput(
             new UiOutcome(spec.Label, "The app scrolls to it and lights it up when your answer is shown; the page stays. Say so in a few words."),
             row is { } shown ? [shown.Record] : []) { UiCommand = command };
@@ -137,6 +147,17 @@ public sealed class ShowSpotTool(ProtonRecords records) : ProtonPlacesTool<ShowS
         if (spec.Page is { } page && (at.Page != page || (at.EntityType is { } shownKind && ProtonSpots.OfRecord(shownKind).Count > 0)))
         {
             throw new ProtonToolInputException($"The user isn't on the {ProtonTargets.Name(page)} page: open it with open_page and spot {name}.");
+        }
+
+        if (spec.Tab is { } tab && at.Tab is { } shownTab && shownTab != tab)
+        {
+            throw new ProtonToolInputException($"{name} is on the {ProtonTargets.Name(tab)} tab, and the user is on another: open it with open_page, tab {ProtonTargets.Name(tab)} and spot {name}.");
+        }
+
+        // the company overview's own cards are on its first tab; its other tabs open through open_surface
+        if (spec.Page == ProtonPage.CompanyOverview && at.CompanyTab is not (null or ProtonCompanyTab.Overview))
+        {
+            throw new ProtonToolInputException($"{name} is on the company overview's first tab, and the user is on another: open it with open_page and spot {name}.");
         }
 
         if (spec.Record is { } kind && at.EntityType != kind)

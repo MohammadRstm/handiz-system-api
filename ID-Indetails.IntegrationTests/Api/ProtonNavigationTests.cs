@@ -693,6 +693,131 @@ public class ProtonNavigationTests(ProtonApiFactory api) : IClassFixture<ProtonA
     }
 
     /// <summary>
+    /// A page opened beside an answer shows the same days as the answer (26 December 2026): a month, a year or any days
+    /// for the pages of figures, one figure of its strip lit, and what the page can't show refused, never opened on
+    /// another period in silence.
+    /// </summary>
+    [Fact]
+    public async Task A_page_of_figures_opens_on_the_days_and_the_figure_asked_for()
+    {
+        var (superAdmin, designAdmin) = await PeopleAsync();
+        var lastYear = DateTime.UtcNow.Year - 1;
+        DateOnly from = new(lastYear, 11, 1), to = new(lastYear, 11, 30);
+
+        var (month, said) = await CallAsync(superAdmin, "open_page",
+            new { page = "financials", domain = "design", year = lastYear, month = 11, spot = "financials_figures", figure = "margin" });
+        (month!.From, month.To, month.Year, month.Month).ShouldBe((from, to, null, null));
+        (month.Spot, month.Figure).ShouldBe((ProtonSpot.FinancialsFigures, ProtonSpotFigure.Margin));
+        said.ToJsonString().ShouldContain($"on {lastYear}-11-01 to {lastYear}-11-30");
+
+        // a page outside the businesses, and a tab of the social figures on one platform
+        var (overview, _) = await CallAsync(superAdmin, "open_page", new { page = "company_overview", from = $"{lastYear}-11-03", to = $"{lastYear}-11-09" });
+        (overview!.From, overview.To).ShouldBe((new DateOnly(lastYear, 11, 3), new DateOnly(lastYear, 11, 9)));
+        var (social, _) = await CallAsync(superAdmin, "open_page", new { page = "social_analytics", tab = "content", year = lastYear, month = 11, option = "instagram" });
+        (social!.Tab, social.Option, social.From, social.To).ShouldBe((ProtonPageTab.Content, ProtonOpenOption.Instagram, from, to));
+
+        // where the figures stand today, a page with no period, too many days, days to come
+        Message((await CallAsync(superAdmin, "open_page", new { page = "financials", domain = "design", tab = "billing", year = lastYear, month = 11 })).Result)
+            .ShouldContain("how things stand today");
+        Message((await CallAsync(superAdmin, "open_page", new { page = "clients", year = lastYear, month = 11 })).Result).ShouldContain("doesn't open on a period");
+        Message((await CallAsync(superAdmin, "open_page", new { page = "clients", from = $"{lastYear}-11-03" })).Result).ShouldContain("doesn't open on from and to");
+        Message((await CallAsync(superAdmin, "open_page", new { page = "social_ads", from = $"{lastYear - 2}-01-01", to = $"{lastYear}-11-03" })).Result).ShouldContain("at most 366 days");
+        Message((await CallAsync(superAdmin, "open_page", new { page = "dashboard", domain = "design", from = $"{lastYear + 3}-01-01" })).Result).ShouldContain("hasn't started");
+        // a figure the strip doesn't have
+        Message((await CallAsync(superAdmin, "open_page", new { page = "financials", domain = "design", spot = "financials_figures", figure = "visitors" })).Result)
+            .ShouldContain("have no visitors");
+        // the money's strip stays closed to those without it, whatever figure is asked for
+        Message((await CallAsync(designAdmin, "open_page", new { page = "dashboard", spot = "dashboard_figures", figure = "profit" })).Result).ShouldContain("isn't shown to this user");
+    }
+
+    /// <summary>
+    /// The Design reports open on one project and one person, as their own pickers do: a project of the other business,
+    /// or a person for someone who doesn't see everyone's work, is refused; the utilization is one month of everyone.
+    /// </summary>
+    [Fact]
+    public async Task The_reports_open_on_a_project_a_person_and_a_month()
+    {
+        var (superAdmin, designAdmin) = await PeopleAsync();
+        var project = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var site = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Execution);
+        var (_, _, employee) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Employee, DomainCodes.Design);
+        var lastYear = DateTime.UtcNow.Year - 1;
+
+        var (one, _) = await CallAsync(designAdmin, "open_page", new { page = "reports", tab = "people", project_id = project.Id, person_id = employee.User.Id, year = lastYear });
+        (one!.ParentId, one.PersonId, one.Tab).ShouldBe((project.Id, employee.User.Id, ProtonPageTab.People));
+        (one.From, one.To).ShouldBe((new DateOnly(lastYear, 1, 1), new DateOnly(lastYear, 12, 31)));
+        one.Label.ShouldContain(project.Title);
+
+        var (utilization, _) = await CallAsync(designAdmin, "open_page", new { page = "reports", tab = "utilization", year = lastYear, month = 11 });
+        (utilization!.Year, utilization.Month, utilization.From).ShouldBe((lastYear, 11, null));
+        Message((await CallAsync(designAdmin, "open_page", new { page = "reports", tab = "utilization", year = lastYear })).Result).ShouldContain("one month");
+        Message((await CallAsync(designAdmin, "open_page", new { page = "reports", tab = "utilization", person_id = employee.User.Id })).Result).ShouldContain("shows everyone");
+
+        Status((await CallAsync(designAdmin, "open_page", new { page = "reports", project_id = site.Id })).Result).ShouldBe("not_found");
+        Message((await CallAsync(superAdmin, "open_page", new { page = "reports", project_id = site.Id })).Result).ShouldContain("design projects only");
+        Message((await CallAsync(superAdmin, "open_page", new { page = "clients", person_id = employee.User.Id })).Result).ShouldContain("one person's part");
+
+        // without everyone's work the page has no employee picker, so there is nothing to open on a person
+        await (await Client.PutJsonAsync($"/api/users/{designAdmin.User.Id}/permissions",
+            new { changes = new[] { new { code = PermissionCodes.WorkEntryViewAll, action = "revoke", reason = "Own work only" } } }, superAdmin.AccessToken))
+            .Content.ReadAsStringAsync();
+        Status((await CallAsync(designAdmin, "open_page", new { page = "reports", person_id = employee.User.Id })).Result).ShouldBe("forbidden");
+    }
+
+    /// <summary>A Design project's contributors and timeline open on days; no other tab, and no other kind of record, does.</summary>
+    [Fact]
+    public async Task A_projects_contributors_and_timeline_open_on_days()
+    {
+        var (superAdmin, designAdmin) = await PeopleAsync();
+        var project = await Projects.CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+        var lastYear = DateTime.UtcNow.Year - 1;
+        string first = $"{lastYear}-11-03", last = $"{lastYear}-11-09";
+
+        var (contributors, said) = await CallAsync(designAdmin, "open_record", new { type = "project", id = project.Id, section = "contributors", from = first, to = last });
+        (contributors!.Section, contributors.From, contributors.To)
+            .ShouldBe((ProtonProjectSection.Contributors, new DateOnly(lastYear, 11, 3), new DateOnly(lastYear, 11, 9)));
+        said.ToJsonString().ShouldContain($"on {first} to {last}");
+
+        Message((await CallAsync(designAdmin, "open_record", new { type = "project", id = project.Id, section = "requirements", from = first })).Result)
+            .ShouldContain("contributors and timeline");
+        Status((await CallAsync(designAdmin, "open_record", new { type = "project", id = project.Id, from = first })).Result).ShouldBe("invalid");
+        Status((await CallAsync(designAdmin, "open_record", new { type = "client", id = project.Client!.Id, from = first })).Result).ShouldBe("invalid");
+        Message((await CallAsync(designAdmin, "open_record", new { type = "project", id = project.Id, section = "timeline", from = last, to = first })).Result)
+            .ShouldContain("ends before it starts");
+    }
+
+    /// <summary>
+    /// What is on the screen reaches the model: the tab and the days its figures cover, so "this period" means the
+    /// person's. A part on another tab of the same page isn't scrolled to in vain: its own tool opens it.
+    /// </summary>
+    [Fact]
+    public async Task The_tab_and_the_days_on_screen_are_known()
+    {
+        var (superAdmin, _) = await PeopleAsync();
+        api.Anthropic.Reply(FakeAnthropic.Text("Costs rose."), FakeAnthropic.Text("It's the cash ahead."));
+        await AskAsync(superAdmin, new { text = "Why is this period so low?", page = new { area = "design", page = "financials", tab = "costs", from = "2026-11-01", to = "2026-11-30" } });
+        var costs = api.Anthropic.Requests[0]["messages"]!.AsArray().Last()!.ToJsonString();
+        costs.ShouldContain("on its costs tab");
+        costs.ShouldContain("its figures showing 2026-11-01 to 2026-11-30");
+        await AskAsync(superAdmin, new { text = "What is this?", page = new { area = "company", page = "company_overview", companyTab = "forecast" } });
+        api.Anthropic.Requests[1]["messages"]!.AsArray().Last()!.ToJsonString().ShouldContain("on its forecast tab");
+
+        // half a period, or one that ends before it starts, is no period
+        await (await PostAsync(superAdmin, new { text = "Hi", page = new { area = "design", page = "financials", from = "2026-11-01" } })).ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
+        await (await PostAsync(superAdmin, new { text = "Hi", page = new { area = "design", page = "financials", from = "2026-11-02", to = "2026-11-01" } }))
+            .ShouldFailWithAsync(400, ErrorCodes.ValidationFailed);
+
+        var onCosts = new { area = "design", page = "financials", tab = "costs" };
+        var (figure, _) = await CallAsync(superAdmin, "show_spot", new { spot = "financials_figures", figure = "profit" }, onCosts);
+        (figure!.Spot, figure.Figure).ShouldBe((ProtonSpot.FinancialsFigures, ProtonSpotFigure.Profit));
+        Message((await CallAsync(superAdmin, "show_spot", new { spot = "financials_invoices" }, onCosts)).Result).ShouldContain("tab billing");
+        Message((await CallAsync(superAdmin, "show_spot", new { spot = "company_keeps" }, new { area = "company", page = "company_overview", companyTab = "forecast" })).Result)
+            .ShouldContain("first tab");
+        (await CallAsync(superAdmin, "show_spot", new { spot = "company_keeps" }, new { area = "company", page = "company_overview", companyTab = "overview" })).Opened!.Spot
+            .ShouldBe(ProtonSpot.CompanyKeeps);
+    }
+
+    /// <summary>
     /// show_spot scrolls on the page the user is on and moves them nowhere: a part of another page, tab or record kind
     /// is refused with the tool that opens it, and a list's row must be one of that record's.
     /// </summary>
@@ -751,6 +876,8 @@ public class ProtonNavigationTests(ProtonApiFactory api) : IClassFixture<ProtonA
         table.ShouldAllBe(s => s.Value!["open"]!["spot"]!.GetValue<string>() == s.Key);
         table["clients_list"]!["rows"]!.GetValue<string>().ShouldBe("client");
         table["clients_figures"]!.AsObject().ContainsKey("rows").ShouldBeFalse();
+        table["client_activity"]!["figures"]!.AsArray().Select(f => f!.GetValue<string>()).ShouldBe(["projects", "hours"]);
+        table["clients_list"]!.AsObject().ContainsKey("figures").ShouldBeFalse();
 
         // the command is the one open_page sends for the spot, word for word
         var (superAdmin, _) = await PeopleAsync();

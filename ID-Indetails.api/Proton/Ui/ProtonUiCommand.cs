@@ -32,6 +32,10 @@ public enum ProtonOpenOption
     RoundOff,
     /// <summary>financials on its billing tab: only the overdue invoices.</summary>
     Overdue,
+    /// <summary>social_analytics: Facebook's figures only.</summary>
+    Facebook,
+    /// <summary>social_analytics: Instagram's figures only.</summary>
+    Instagram,
 }
 
 /// <summary>
@@ -447,7 +451,7 @@ public enum ProtonPageTab
 /// <param name="Sounds">For set_preference: message sounds on or off.</param>
 /// <param name="Part">With the files or portal tab: which part of it.</param>
 /// <param name="ItemId">With file_comments or portal_discussion: the project file whose comments open.</param>
-/// <param name="Year">The company reports and calendar: the year they open on (with <paramref name="Month"/>, that month).</param>
+/// <param name="Year">The company reports and calendar, and the Design Reports page's utilization: the year they open on (with <paramref name="Month"/>, that month).</param>
 /// <param name="Day">The company calendar: the day it opens on; the new social media post: the day it starts on.</param>
 /// <param name="HelpTopic">Help: the topic it lists.</param>
 /// <param name="Kind">open_record: the kind of record <paramref name="Id"/> is.</param>
@@ -455,6 +459,10 @@ public enum ProtonPageTab
 /// <param name="Option">A switch the page or window opens with (the overtime window, the round-off, overdue invoices only).</param>
 /// <param name="Spot">The part of the page to scroll to once it is shown (show_spot: on the page the person is on).</param>
 /// <param name="Row">With a spot that is a list: the one row to point at in it.</param>
+/// <param name="Figure">With a spot that is a strip of figures: the one figure to point at in it.</param>
+/// <param name="From">The first day the page's figures open on, with <paramref name="To"/>: only pages and project tabs that take days.</param>
+/// <param name="To">The last day, never after today.</param>
+/// <param name="PersonId">Design Reports only: show that person's work.</param>
 public sealed record ProtonUiCommand(
     ProtonUiCommandType Type,
     string Label,
@@ -480,7 +488,11 @@ public sealed record ProtonUiCommand(
     long? ParentId = null,
     ProtonOpenOption? Option = null,
     ProtonSpot? Spot = null,
-    ProtonRow? Row = null)
+    ProtonRow? Row = null,
+    ProtonSpotFigure? Figure = null,
+    DateOnly? From = null,
+    DateOnly? To = null,
+    long? PersonId = null)
 {
     /// <summary>
     /// How a record opens when its reader names nothing else: the first kinds by their own commands, every other kind

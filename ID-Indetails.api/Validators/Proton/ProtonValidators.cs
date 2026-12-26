@@ -57,6 +57,12 @@ public sealed class ProtonPageContextValidator : AbstractValidator<ProtonPageCon
         RuleFor(x => x.Section).IsInEnum();
         RuleFor(x => x.Part).IsInEnum();
         RuleFor(x => x.Surface).IsInEnum();
+        RuleFor(x => x.Tab).IsInEnum();
+        RuleFor(x => x.CompanyTab).IsInEnum();
+        RuleFor(x => x.To).NotNull().When(x => x.From is not null).WithMessage("A period needs its last day.");
+        RuleFor(x => x.From).NotNull().When(x => x.To is not null).WithMessage("A period needs its first day.");
+        RuleFor(x => x.To).GreaterThanOrEqualTo(x => x.From).When(x => x.From is not null && x.To is not null)
+            .WithMessage("The period must end on or after its start.");
         RuleFor(x => x.EntityType).IsInEnum().NotNull().When(x => x.EntityId is not null).WithMessage("A record needs its kind.");
         RuleFor(x => x.EntityId).NotNull().GreaterThan(0).When(x => x.EntityType is not null).WithMessage("A record needs its id.");
     }

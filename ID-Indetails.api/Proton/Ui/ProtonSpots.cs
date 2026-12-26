@@ -213,6 +213,87 @@ public enum ProtonSpot
     JobsList,
     JobApplicants,
     JobCareersPage,
+
+    // the strips of figures at the top of a page or tab (26 December 2026); financials_figures, clients_figures and
+    // projects_totals above are strips too
+    DashboardFigures,
+    DashboardActivity,
+    FinancialsBillingFigures,
+    ClientFigures,
+    ClientActivity,
+    ReportsFigures,
+    ReportsUtilizationFigures,
+    ReportsMoneyFigures,
+    ProjectFigures,
+    PeopleFigures,
+    PersonFigures,
+    ProfileFigures,
+    WorkloadFigures,
+    HandedOutFigures,
+    MyWorkFigures,
+    ExpensesFigures,
+    SocialFigures,
+    SocialPublishingFigures,
+    SocialAdFigures,
+    AdsFigures,
+    WebsiteFigures,
+    SearchesFigures,
+}
+
+/// <summary>
+/// One figure of a strip of figures, by what it means rather than its label (26 December 2026): the same name on every
+/// page that shows it, so "the profit" is <c>profit</c> on the dashboard, on Financials and on a client. Which strips
+/// have which is on each strip's row (<see cref="ProtonSpotSpec.Figures"/>).
+/// </summary>
+public enum ProtonSpotFigure
+{
+    // money
+    Revenue,
+    ExpectedRevenue,
+    Cost,
+    Labour,
+    Expenses,
+    InternalCost,
+    Profit,
+    Margin,
+    Outstanding,
+    ProjectValue,
+    Invoiced,
+    Collected,
+    Uninvoiced,
+    Overdue,
+    // work
+    ActiveProjects,
+    Projects,
+    Clients,
+    People,
+    Hours,
+    ExpectedHours,
+    Overtime,
+    Utilization,
+    Entries,
+    LoggingThisWeek,
+    // the workload's four levels
+    Overloaded,
+    Busy,
+    Steady,
+    HasRoom,
+    // social media and its ads
+    Followers,
+    Reach,
+    Views,
+    Interactions,
+    InteractionRate,
+    Posts,
+    Spend,
+    Messages,
+    Leads,
+    // the website
+    Visitors,
+    Sessions,
+    PageViews,
+    ContactRequests,
+    EngagementRate,
 }
 
 /// <summary>
@@ -244,6 +325,9 @@ public sealed record ProtonSpotSpec(string Label, string Words, string? Permissi
 
     /// <summary>It is a list of these records: one of its rows can be pointed at (row_id), or opened when it isn't loaded.</summary>
     public ProtonRefType? Rows { get; init; }
+
+    /// <summary>It is a strip of figures: the ones that can be pointed at by name (figure); empty for any other part.</summary>
+    public IReadOnlyList<ProtonSpotFigure> Figures { get; init; } = [];
 }
 
 /// <summary>
@@ -261,12 +345,18 @@ public static class ProtonSpots
     public static readonly IReadOnlyDictionary<ProtonSpot, ProtonSpotSpec> All = new Dictionary<ProtonSpot, ProtonSpotSpec>
     {
         // the clients page: the counts, two charts, then the list
-        [ProtonSpot.ClientsFigures] = new("the client figures", "the counts at the top: clients, revenue, outstanding") { Page = ProtonPage.Clients },
+        [ProtonSpot.ClientsFigures] = new("the client figures", "the counts at the top: clients, revenue, outstanding")
+        {
+            Page = ProtonPage.Clients, Figures = [ProtonSpotFigure.Clients, ProtonSpotFigure.Revenue, ProtonSpotFigure.Profit, ProtonSpotFigure.Outstanding],
+        },
         [ProtonSpot.ClientsCharts] = new("the client charts", "client growth and revenue by client") { Page = ProtonPage.Clients },
         [ProtonSpot.ClientsList] = new("the list of clients", "the clients table, all clients") { Page = ProtonPage.Clients, Rows = ProtonRefType.Client },
 
         // the projects page: the money totals, then the list
-        [ProtonSpot.ProjectsTotals] = new("the projects' money totals", "revenue, cost and profit of all projects", Money) { Page = ProtonPage.Projects },
+        [ProtonSpot.ProjectsTotals] = new("the projects' money totals", "revenue, cost and profit of all projects", Money)
+        {
+            Page = ProtonPage.Projects, Figures = [ProtonSpotFigure.Revenue, ProtonSpotFigure.Cost, ProtonSpotFigure.Profit, ProtonSpotFigure.InternalCost],
+        },
         [ProtonSpot.ProjectsList] = new("the list of projects", "the projects table, all projects") { Page = ProtonPage.Projects, Rows = ProtonRefType.Project },
 
         // a project's tabs
@@ -301,7 +391,11 @@ public static class ProtonSpots
         [ProtonSpot.SiteDailyLogs] = Site("the site's daily logs", "staff logs, photos, voice notes", ProtonProjectPart.Staff),
 
         // the Financials page: its figures above every tab, then each tab's parts
-        [ProtonSpot.FinancialsFigures] = new("the money figures", "revenue, cost, profit, margin at the top") { Page = ProtonPage.Financials },
+        [ProtonSpot.FinancialsFigures] = new("the money figures", "revenue, cost, profit, margin at the top")
+        {
+            Page = ProtonPage.Financials,
+            Figures = [ProtonSpotFigure.Revenue, ProtonSpotFigure.Labour, ProtonSpotFigure.Expenses, ProtonSpotFigure.Profit, ProtonSpotFigure.Margin],
+        },
         [ProtonSpot.FinancialsTrend] = Tab(ProtonPage.Financials, ProtonPageTab.Overview, "revenue against cost", "monthly revenue and cost, net profit"),
         [ProtonSpot.FinancialsProjectProfit] = Tab(ProtonPage.Financials, ProtonPageTab.Overview, "profit by project", "profit by client project, internal investment"),
         [ProtonSpot.FinancialsCostComposition] = Tab(ProtonPage.Financials, ProtonPageTab.Overview, "what the cost is made of", "cost composition"),
@@ -462,6 +556,72 @@ public static class ProtonSpots
         [ProtonSpot.JobsList] = new("the job openings", "open, draft and closed jobs") { Page = ProtonPage.TalentJobs, Rows = ProtonRefType.TalentJob },
         [ProtonSpot.JobApplicants] = new("the people who applied", "this job's applicants") { Record = ProtonRefType.TalentJob, Rows = ProtonRefType.TalentApplication },
         [ProtonSpot.JobCareersPage] = new("what the careers page shows", "the job's description, requirements, pay") { Record = ProtonRefType.TalentJob },
+
+        // the strips of figures at the top: the money and the activity of the dashboard and of a client are two tabs of one card
+        [ProtonSpot.DashboardFigures] = new("the money figures", "the business's revenue, cost, profit at the top", Money)
+        {
+            Page = ProtonPage.Dashboard,
+            Figures = [ProtonSpotFigure.Revenue, ProtonSpotFigure.ExpectedRevenue, ProtonSpotFigure.Cost, ProtonSpotFigure.Profit, ProtonSpotFigure.Margin, ProtonSpotFigure.Outstanding],
+        },
+        [ProtonSpot.DashboardActivity] = new("the activity figures", "active projects, clients, hours logged at the top")
+        {
+            Page = ProtonPage.Dashboard,
+            Figures = [ProtonSpotFigure.ActiveProjects, ProtonSpotFigure.Clients, ProtonSpotFigure.Hours, ProtonSpotFigure.Entries, ProtonSpotFigure.LoggingThisWeek],
+        },
+        [ProtonSpot.FinancialsBillingFigures] = Tab(ProtonPage.Financials, ProtonPageTab.Billing, "the billing figures", "invoiced, collected, outstanding, overdue") with
+        {
+            Figures = [ProtonSpotFigure.ProjectValue, ProtonSpotFigure.Invoiced, ProtonSpotFigure.Collected, ProtonSpotFigure.Outstanding, ProtonSpotFigure.Uninvoiced, ProtonSpotFigure.Overdue],
+        },
+        [ProtonSpot.ClientFigures] = new("the client's money figures", "revenue, cost, profit, margin at the top", Money)
+        {
+            Record = ProtonRefType.Client, Figures = [ProtonSpotFigure.Revenue, ProtonSpotFigure.Cost, ProtonSpotFigure.Profit, ProtonSpotFigure.Margin],
+        },
+        [ProtonSpot.ClientActivity] = new("the client's activity figures", "projects and hours at the top")
+        {
+            Record = ProtonRefType.Client, Figures = [ProtonSpotFigure.Projects, ProtonSpotFigure.Hours],
+        },
+        [ProtonSpot.ReportsFigures] = new("the report's figures", "hours, entries, projects, people at the top")
+        {
+            Page = ProtonPage.Reports, Figures = [ProtonSpotFigure.Hours, ProtonSpotFigure.Entries, ProtonSpotFigure.Projects, ProtonSpotFigure.People],
+        },
+        [ProtonSpot.ReportsUtilizationFigures] = Tab(ProtonPage.Reports, ProtonPageTab.Utilization, "the utilization figures", "logged, expected, overtime, utilization") with
+        {
+            Figures = [ProtonSpotFigure.Hours, ProtonSpotFigure.ExpectedHours, ProtonSpotFigure.Overtime, ProtonSpotFigure.Utilization],
+        },
+        [ProtonSpot.ReportsMoneyFigures] = Tab(ProtonPage.Reports, ProtonPageTab.Money, "the report's money figures", "labour cost, expenses, total, client profit") with
+        {
+            Figures = [ProtonSpotFigure.Labour, ProtonSpotFigure.Expenses, ProtonSpotFigure.Cost, ProtonSpotFigure.Profit],
+        },
+        [ProtonSpot.ProjectFigures] = Project("the project's work figures", "total hours, entries, contributors, pace", ProtonProjectSection.Analytics, Design) with
+        {
+            Figures = [ProtonSpotFigure.Hours, ProtonSpotFigure.Entries, ProtonSpotFigure.People],
+        },
+        [ProtonSpot.PeopleFigures] = new("the team's figures", "employees, online, hours this week") { Page = ProtonPage.People },
+        [ProtonSpot.PersonFigures] = Person("their figures", "total hours, overtime, average week", Design, AllWork),
+        [ProtonSpot.ProfileFigures] = new("your figures", "your total hours, overtime, average week") { Page = ProtonPage.MyProfile, OnlyIn = Design },
+        [ProtonSpot.WorkloadFigures] = new("the workload figures", "how many are overloaded, busy, steady, free")
+        {
+            Page = ProtonPage.Workload, Figures = [ProtonSpotFigure.Overloaded, ProtonSpotFigure.Busy, ProtonSpotFigure.Steady, ProtonSpotFigure.HasRoom],
+        },
+        [ProtonSpot.HandedOutFigures] = new("the counts at the top", "handed-out work: late, due soon, open, done") { Page = ProtonPage.HandedOut },
+        [ProtonSpot.MyWorkFigures] = new("your work's figures", "your hours this week, month, quarter") { Page = ProtonPage.MyWork },
+        [ProtonSpot.ExpensesFigures] = new("the expenses' figures", "company expenses a month and a year") { Page = ProtonPage.CompanyExpenses },
+        [ProtonSpot.SocialFigures] = Tab(ProtonPage.SocialAnalytics, ProtonPageTab.Overview, "the accounts' figures", "followers, reach, views, interactions, posts") with
+        {
+            Figures = [ProtonSpotFigure.Followers, ProtonSpotFigure.Reach, ProtonSpotFigure.Views, ProtonSpotFigure.Interactions, ProtonSpotFigure.InteractionRate, ProtonSpotFigure.Posts],
+        },
+        [ProtonSpot.SocialPublishingFigures] = Tab(ProtonPage.SocialAnalytics, ProtonPageTab.Publishing, "the publishing figures", "posts out, posts a week, longest gap"),
+        [ProtonSpot.SocialAdFigures] = Tab(ProtonPage.SocialAnalytics, ProtonPageTab.Paid, "the ads' figures", "spend, impressions, clicks"),
+        [ProtonSpot.AdsFigures] = new("the ads' figures", "spend, messages, leads, reach at the top")
+        {
+            Page = ProtonPage.SocialAds, Figures = [ProtonSpotFigure.Spend, ProtonSpotFigure.Messages, ProtonSpotFigure.Leads, ProtonSpotFigure.Reach],
+        },
+        [ProtonSpot.WebsiteFigures] = new("the website's figures", "visitors, sessions, page views, contact requests")
+        {
+            Page = ProtonPage.WebsiteAnalytics,
+            Figures = [ProtonSpotFigure.Visitors, ProtonSpotFigure.Sessions, ProtonSpotFigure.PageViews, ProtonSpotFigure.ContactRequests, ProtonSpotFigure.EngagementRate],
+        },
+        [ProtonSpot.SearchesFigures] = new("the searches' cost", "Lead Search spend and cap this month") { Page = ProtonPage.LeadSearchSearches },
     };
 
     /// <summary>A part of a project's tab; <paramref name="onlyIn"/> when only one business's projects have it.</summary>
@@ -546,6 +706,28 @@ public static class ProtonSpots
         }
     }
 
+    /// <summary>
+    /// The figure asked for, on a strip that has it; null when none was. Refused with the strip's own list, so the model
+    /// picks one that is there, or shows the whole strip.
+    /// </summary>
+    public static ProtonSpotFigure? Figure(ProtonSpotSpec? spec, ProtonSpotFigure? asked)
+    {
+        if (asked is not { } figure)
+        {
+            return null;
+        }
+
+        if (spec is not { Figures.Count: > 0 })
+        {
+            throw new ProtonToolInputException("figure goes with a spot that is a strip of figures (its entry lists them).");
+        }
+
+        return spec.Figures.Contains(figure)
+            ? figure
+            : throw new ProtonToolInputException(
+                $"{Capital(spec.Label)} have no {ProtonTargets.Name(figure)}: only {string.Join(", ", spec.Figures.Select(ProtonTargets.Name))}.");
+    }
+
     /// <summary>The spots someone sees with their gloss, by page, for show_spot's description: the one place the words are given.</summary>
     public static string Glossary(Targets.ProtonReach reach)
     {
@@ -590,6 +772,11 @@ public static class ProtonSpots
         if (spec.Rows is not null)
         {
             where.Add("row_id");
+        }
+
+        if (spec.Figures.Count > 0)
+        {
+            where.Add($"figure {string.Join('/', spec.Figures.Select(ProtonTargets.Name))}");
         }
 
         return where;

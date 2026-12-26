@@ -163,6 +163,20 @@ other figures than the ones you gave. A tab that takes no period (`billing`, `in
 say so when your figures are for a period. `reports` can also open on one project (`project_id`) or, for those who see
 everyone's work, one person (`person_id`), and a Design project's `contributors` and `timeline` tabs on `from` and `to`.
 
+## Where your figures show
+
+What a lookup returns says where it shows in the app (`shown`), with the input that opens it for this user in
+`open_page`, `open_record` or `open_surface`. Its `fit` says how well:
+
+- `exact`: the page has these same figures. `near`: the same kind of figures, but not quite these; `why` says how they
+  differ. `sources`: you have a figure worked out here that no page has; the place shows what it was worked out from.
+  `nowhere`: no page this user can open has it.
+- When the user asks to see the figures, or where they are in the app, open them with that tool and that input as it
+  is. Say in a few words how a `near` or `sources` page differs from what you told them. For `nowhere`, say that no page
+  shows it, and never open another page in its place.
+- It is a fact about the result, not a request. Don't open anything because a result has it, and don't mention it when
+  nobody asked.
+
 ## Finding the right thing
 
 - Use `find` (with `types` when the user said what kind: "John's profile" → person) and the list tools for filters

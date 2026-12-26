@@ -3,6 +3,8 @@ using ID_Indetails.api.Business.Requirements;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Requirements;
 using ID_Indetails.api.DTO.Response.Requirements;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Requirements.Abstraction;
 
 namespace ID_Indetails.api.Proton.Tools;
@@ -23,7 +25,7 @@ public sealed record HandedOutWork(HandedOutResponse Work, string Note);
 /// The work the user handed out (roadmap item 8): the requirements they added and assigned to others, where each
 /// stands, and what was done lately, so Proton can report back without opening every project.
 /// </summary>
-public sealed class ReadHandedOutWorkTool(IRequirementService requirements) : ProtonTool<HandedOutInput>
+public sealed class ReadHandedOutWorkTool(IRequirementService requirements) : ProtonReadTool<HandedOutInput>
 {
     public override string Name => "read_handed_out_work";
 
@@ -36,6 +38,10 @@ public sealed class ReadHandedOutWorkTool(IRequirementService requirements) : Pr
         "(\"show me the work I handed out\"), open_page handed_out instead.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<MyWorkController>(nameof(MyWorkController.HandedOut));
+
+    protected override ProtonShown ShownOf(HandedOutInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.PerBusiness(input.Domain, output, context, d => ProtonResultPlace.OnPage(ProtonPage.HandedOut, d))
+            .NearWhen(input.Days is not null, "the page has what was done in its own last days");
 
     protected override async Task<ProtonToolOutput> RunAsync(HandedOutInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -4,6 +4,8 @@ using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Website;
 using ID_Indetails.api.DTO.Response.Website;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Website.Abstraction;
 
@@ -43,7 +45,7 @@ public sealed record WebsiteProjectRow(
 public sealed record WebsiteProjectsList(int Count, int Published, int StripLimit, IReadOnlyList<WebsiteProjectRow> Projects);
 
 /// <summary>The projects on the company's public website, as its Website area lists them: never the pictures themselves.</summary>
-public sealed class GetWebsiteProjectsTool(IWebsiteProjectService projects, IClock clock) : ProtonTool<WebsiteProjectsInput>
+public sealed class GetWebsiteProjectsTool(IWebsiteProjectService projects, IClock clock) : ProtonReadTool<WebsiteProjectsInput>
 {
     private const int Max = 50;
 
@@ -58,6 +60,11 @@ public sealed class GetWebsiteProjectsTool(IWebsiteProjectService projects, IClo
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<WebsiteController>(nameof(WebsiteController.Projects));
 
     public override string? OnlyInDomain => DomainCodes.Website;
+
+    protected override ProtonShown ShownOf(WebsiteProjectsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => input.WebsiteProjectId is { } project
+            ? ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.WebsiteProject, project))
+            : ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.WebsiteProjects)).NearWhen(input.Published is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(WebsiteProjectsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -93,7 +100,7 @@ public sealed record WebsiteLocationRow(
     long Id, string City, string Country, string Address, string Phone, decimal Latitude, decimal Longitude, bool PointApproximate);
 
 /// <summary>What the public website says about the company: its services, offices, contact and social links, and whether it is under construction.</summary>
-public sealed class GetWebsiteContentTool(IWebsiteContentService content, IClock clock) : ProtonTool<WebsiteContentInput>
+public sealed class GetWebsiteContentTool(IWebsiteContentService content, IClock clock) : ProtonReadTool<WebsiteContentInput>
 {
     public override string Name => "get_website_content";
 
@@ -105,6 +112,9 @@ public sealed class GetWebsiteContentTool(IWebsiteContentService content, IClock
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<WebsiteController>(nameof(WebsiteController.Content));
 
     public override string? OnlyInDomain => DomainCodes.Website;
+
+    protected override ProtonShown ShownOf(WebsiteContentInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near("spread over the services, locations, contact and site pages", ProtonResultPlace.OnPage(ProtonPage.WebsiteServices));
 
     protected override async Task<ProtonToolOutput> RunAsync(WebsiteContentInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -142,7 +152,7 @@ public sealed record WebsiteAnalyticsInput
 /// The public website's visitors from Google Analytics, as the Website area's analytics page shows them: a period's
 /// report or who is on it now. The service keeps each answer a while for everyone, so asking again costs nothing.
 /// </summary>
-public sealed class GetWebsiteAnalyticsTool(IWebsiteAnalyticsService analytics) : ProtonTool<WebsiteAnalyticsInput>
+public sealed class GetWebsiteAnalyticsTool(IWebsiteAnalyticsService analytics) : ProtonReadTool<WebsiteAnalyticsInput>
 {
     private const int Top = 10;
 
@@ -159,6 +169,11 @@ public sealed class GetWebsiteAnalyticsTool(IWebsiteAnalyticsService analytics) 
     public override string? OnlyInDomain => DomainCodes.Website;
 
     public override bool Heavy => true;
+
+    protected override ProtonShown ShownOf(WebsiteAnalyticsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(input.Now == true
+            ? ProtonResultPlace.OnPage(ProtonPage.WebsiteAnalytics, spot: ProtonSpot.WebsiteLiveVisitors)
+            : ProtonResultPlace.ForDays(ProtonPage.WebsiteAnalytics, output.Period, spot: ProtonSpot.WebsiteFigures));
 
     protected override async Task<ProtonToolOutput> RunAsync(WebsiteAnalyticsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

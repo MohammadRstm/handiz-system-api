@@ -5,6 +5,8 @@ using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.LeadSearch;
 using ID_Indetails.api.DTO.Response.LeadSearch;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.LeadSearch.Abstraction;
 
@@ -60,7 +62,7 @@ public sealed record LeadDetail(
 /// The leads Lead Search found, as its Leads page lists them. The quotes are never read: they are the web pages' own words,
 /// shown only on the lead's page.
 /// </summary>
-public sealed class GetLeadsTool(ILeadService leads, IClock clock) : ProtonTool<LeadsInput>
+public sealed class GetLeadsTool(ILeadService leads, IClock clock) : ProtonReadTool<LeadsInput>
 {
     private const int Max = 50;
 
@@ -75,6 +77,12 @@ public sealed class GetLeadsTool(ILeadService leads, IClock clock) : ProtonTool<
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<LeadsController>(nameof(LeadsController.List));
 
     public override string? OnlyInDomain => DomainCodes.Leads;
+
+    protected override ProtonShown ShownOf(LeadsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => input.LeadId is { } lead
+            ? ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.LeadSearchLead, lead))
+            : ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.LeadSearchLeads)).NearWhen(
+                input is not { Market: null, Language: null, Label: null, Status: null, DeadlineBefore: null, IncludeHidden: null or false }, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(LeadsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -165,7 +173,7 @@ public sealed record LeadSearchRow(
 public sealed record LeadSearchesList(int Count, decimal SpentThisMonthUsd, decimal MonthCapUsd, decimal LeftThisMonthUsd, bool CanRun, IReadOnlyList<LeadSearchRow> Searches);
 
 /// <summary>Lead Search's searches and deeper looks: how they ended and what they cost, as its Searches page shows them.</summary>
-public sealed class GetLeadSearchesTool(ILeadSearchRunService runs, IClock clock) : ProtonTool<LeadSearchesInput>
+public sealed class GetLeadSearchesTool(ILeadSearchRunService runs, IClock clock) : ProtonReadTool<LeadSearchesInput>
 {
     private const int Max = 20;
 
@@ -180,6 +188,14 @@ public sealed class GetLeadSearchesTool(ILeadSearchRunService runs, IClock clock
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<LeadSearchesController>(nameof(LeadSearchesController.List));
 
     public override string? OnlyInDomain => DomainCodes.Leads;
+
+    protected override ProtonShown ShownOf(LeadSearchesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(input switch
+        {
+            { Estimate: true } => ProtonResultPlace.OnSurface(ProtonSurface.StartLeadSearch),
+            { SearchId: { } search } => ProtonResultPlace.Of(ProtonRefType.LeadSearchRun, search),
+            _ => ProtonResultPlace.OnPage(ProtonPage.LeadSearchSearches, spot: ProtonSpot.SearchesList),
+        });
 
     protected override async Task<ProtonToolOutput> RunAsync(LeadSearchesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -236,7 +252,7 @@ public sealed record LeadSearchSetup(
     string? UpdatedBy, bool CanEdit, int Objectives, int Matching, IReadOnlyList<LeadObjectiveRow> Shown);
 
 /// <summary>Lead Search's setup as its page shows it: the profile every search is given and the objectives. No provider key is part of it.</summary>
-public sealed class GetLeadSearchSetupTool(ILeadSearchSetupService setup, IClock clock) : ProtonTool<LeadSearchSetupInput>
+public sealed class GetLeadSearchSetupTool(ILeadSearchSetupService setup, IClock clock) : ProtonReadTool<LeadSearchSetupInput>
 {
     public override string Name => "get_lead_search_setup";
 
@@ -252,6 +268,9 @@ public sealed class GetLeadSearchSetupTool(ILeadSearchSetupService setup, IClock
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<LeadSearchSetupController>(nameof(LeadSearchSetupController.GetSettings));
 
     public override string? OnlyInDomain => DomainCodes.Leads;
+
+    protected override ProtonShown ShownOf(LeadSearchSetupInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.LeadSearchSetup));
 
     protected override async Task<ProtonToolOutput> RunAsync(LeadSearchSetupInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

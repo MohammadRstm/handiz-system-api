@@ -1,6 +1,9 @@
 using System.ComponentModel;
+using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Response.Company;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Settings.Abstraction;
 
@@ -11,13 +14,16 @@ public sealed record NoSettingsInput;
 public sealed record CompanySettingsRow(string Name, string? Address, string? Website, string WeekStartsOn, bool Use24HourTime, string DefaultCurrency, string TimeZone);
 
 /// <summary>The company's name, letterhead and conventions, as GET /api/company/settings returns them (without the logo).</summary>
-public sealed class GetCompanySettingsTool(ICompanySettingsService settings) : ProtonTool<NoSettingsInput>
+public sealed class GetCompanySettingsTool(ICompanySettingsService settings) : ProtonReadTool<NoSettingsInput>
 {
     public override string Name => "get_company_settings";
 
     public override string Description => "The company's name, address, website, week start, time format, default currency and time zone.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<CompanyController>(nameof(CompanyController.GetSettings));
+
+    protected override ProtonShown ShownOf(NoSettingsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.CompanySettings));
 
     protected override async Task<ProtonToolOutput> RunAsync(NoSettingsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -33,7 +39,7 @@ public sealed record DomainSettingsInputQuery
 }
 
 /// <summary>A domain's work-logging rules and notifications, as GET /api/domain-settings/{domain} returns them.</summary>
-public sealed class GetDomainSettingsTool(IDomainSettingsService settings) : ProtonTool<DomainSettingsInputQuery>
+public sealed class GetDomainSettingsTool(IDomainSettingsService settings) : ProtonReadTool<DomainSettingsInputQuery>
 {
     public override string Name => "get_domain_settings";
 
@@ -41,6 +47,14 @@ public sealed class GetDomainSettingsTool(IDomainSettingsService settings) : Pro
         "A domain's work-logging rules (edit window, overlaps, future entries, descriptions, timer, logging on hold) and its notifications.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<DomainSettingsController>(nameof(DomainSettingsController.Get));
+
+    protected override ProtonShown ShownOf(DomainSettingsInputQuery input, ProtonToolOutput output, ProtonToolContext context)
+        => input.Domain.Trim().ToLowerInvariant() is var domain && DomainCodes.Businesses.Contains(domain)
+            ? ProtonShown.Near(
+                "spread over the settings' time, projects and notifications sections",
+                ProtonResultPlace.InSettings(ProtonSettingsSection.Time, domain),
+                ProtonResultPlace.InSettings(ProtonSettingsSection.Notifications, domain))
+            : ProtonShown.Nowhere("only Design's and Execution's settings show these rules");
 
     protected override async Task<ProtonToolOutput> RunAsync(DomainSettingsInputQuery input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -64,7 +78,7 @@ public sealed record ListHolidaysInput
 /// The company holidays with a day in a year, as GET /api/holidays returns them: every signed-in staff member reads them
 /// (rule-based), and they carry no pay.
 /// </summary>
-public sealed class ListHolidaysTool(IHolidayService holidays) : ProtonTool<ListHolidaysInput>
+public sealed class ListHolidaysTool(IHolidayService holidays) : ProtonReadTool<ListHolidaysInput>
 {
     public override string Name => "list_holidays";
 
@@ -76,6 +90,12 @@ public sealed class ListHolidaysTool(IHolidayService holidays) : ProtonTool<List
         "holiday?\", \"how many holidays this year?\".";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<HolidaysController>(nameof(HolidaysController.List));
+
+    protected override ProtonShown ShownOf(ListHolidaysInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near(
+            "the calendar marks each on its day",
+            ProtonResultPlace.ForMonth(ProtonPage.CompanyCalendar, input.Year ?? context.Today.Year),
+            ProtonResultPlace.OnPage(ProtonPage.Calendar));
 
     protected override async Task<ProtonToolOutput> RunAsync(ListHolidaysInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

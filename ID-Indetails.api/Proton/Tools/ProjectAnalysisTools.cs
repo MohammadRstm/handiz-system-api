@@ -10,6 +10,7 @@ using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.Reports;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Analysis;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Reports.Abstraction;
@@ -99,7 +100,7 @@ public sealed record MoneyAnalysis(
 /// A domain's money received, cost and cash profit by project, client, status or type, over any period and followed over
 /// time. The same figures as the Financials summary, worked out for each interval from one load.
 /// </summary>
-public sealed class AnalyzeMoneyTool(ProtonAnalysisService analysis) : ProtonTool<AnalyzeMoneyInput>
+public sealed class AnalyzeMoneyTool(ProtonAnalysisService analysis) : ProtonReadTool<AnalyzeMoneyInput>
 {
     private const int MaxDays = 5 * 366;
 
@@ -117,6 +118,11 @@ public sealed class AnalyzeMoneyTool(ProtonAnalysisService analysis) : ProtonToo
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Summary));
+
+    protected override ProtonShown ShownOf(AnalyzeMoneyInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Sources(
+            "grouped here; the page has the period's totals",
+            ProtonResultPlace.ForDays(ProtonPage.Financials, output.Period, context.DomainOf(input.Domain), spot: ProtonSpot.FinancialsFigures));
 
     protected override async Task<ProtonToolOutput> RunAsync(AnalyzeMoneyInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -349,7 +355,7 @@ public sealed record ProjectsCompared(
 /// Projects side by side, over their whole life, with running ones where they are heading so they can be set against
 /// finished ones. The money, the hours and the projections are the app's own; this only sets them side by side.
 /// </summary>
-public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAnalysisService work) : ProtonTool<CompareProjectsInput>
+public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAnalysisService work) : ProtonReadTool<CompareProjectsInput>
 {
     private const int MaxIds = 15;
     private const int MaxDepartments = 6;
@@ -369,6 +375,12 @@ public sealed class CompareProjectsTool(ProtonAnalysisService analysis, IWorkAna
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonAnalysisService.ProjectList;
+
+    protected override ProtonShown ShownOf(CompareProjectsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Sources(
+            "compared here; the page lists the projects one by one",
+            ProtonResultPlace.OnPage(ProtonPage.Financials, context.DomainOf(input.Domain), ProtonPageTab.Projects, ProtonSpot.FinancialsProjectsTable),
+            ProtonResultPlace.OnPage(ProtonPage.Projects, context.DomainOf(input.Domain), spot: ProtonSpot.ProjectsList));
 
     protected override async Task<ProtonToolOutput> RunAsync(CompareProjectsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -736,7 +748,7 @@ public sealed record BusinessScenario(
     IReadOnlyList<ScenarioProjectRow> MostAffected, string Note);
 
 /// <summary>What a change of prices or costs, or losing a client, would do to all of a business's projects together. Nothing is saved.</summary>
-public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis) : ProtonTool<BusinessScenarioInput>
+public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis) : ProtonReadTool<BusinessScenarioInput>
 {
     private const int MaxAffected = 10;
 
@@ -753,6 +765,9 @@ public sealed class SimulateBusinessScenarioTool(ProtonAnalysisService analysis)
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Projects));
+
+    protected override ProtonShown ShownOf(BusinessScenarioInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Nowhere("a what-if worked out here");
 
     protected override async Task<ProtonToolOutput> RunAsync(BusinessScenarioInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -13,6 +13,7 @@ using ID_Indetails.api.DTO.Response.Insights;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Insights.Abstraction;
 using ID_Indetails.api.Services.MoneySummaries.Abstraction;
@@ -82,6 +83,9 @@ public sealed record ProjectFinancialSummary(
 /// <summary>The words every Financial Intelligence tool uses for the same thing.</summary>
 internal static class ProtonInsights
 {
+    /// <summary>The months the insights tab's charts open on (the app's Insights tab: 3, 6 or 12, first 12).</summary>
+    public const int ChartMonths = 12;
+
     public static string StandingRule { get; } =
         $"standing is against the profit floor: at_zero when the agreed profit is 0 or below, close at a margin of " +
         $"{(ProfitFloorRules.WarnMargin * 100).ToString("0", CultureInfo.InvariantCulture)}% or less, fine above it; empty where the floor doesn't apply";
@@ -140,7 +144,7 @@ internal static class ProtonInsights
 /// One project's profitability: agreed revenue, cost by source, agreed profit and its standing against the profit
 /// floor, cash and pocket money, where the profit comes from (the bridge) and Design's departments, never their people.
 /// </summary>
-public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insights) : ProtonTool<ProjectIdInput>
+public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insights) : ProtonReadTool<ProjectIdInput>
 {
     public override string Name => "get_project_financial_summary";
 
@@ -154,6 +158,9 @@ public sealed class GetProjectFinancialSummaryTool(IFinanceInsightService insigh
         "labour, never its people. It says nothing about the cost budget (get_project_budget). Use it for \"how profitable is it\", \"where does its profit come from\", \"how close is it to the floor\".";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Project));
+
+    protected override ProtonShown ShownOf(ProjectIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnTab(input.ProjectId, ProtonProjectSection.Insights));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -280,7 +287,7 @@ public sealed record ProjectScenario(
 /// One project's figures today and with the changes asked for, as GET /api/finance/insights/projects/{id}/scenario
 /// returns them. A simulation: nothing is saved, so it needs no card.
 /// </summary>
-public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService insights) : ProtonTool<ProjectScenarioInput>
+public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService insights) : ProtonReadTool<ProjectScenarioInput>
 {
     public override string Name => "simulate_project_financial_scenario";
 
@@ -294,6 +301,11 @@ public sealed class SimulateProjectFinancialScenarioTool(IFinanceInsightService 
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Scenario));
+
+    protected override ProtonShown ShownOf(ProjectScenarioInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Sources(
+            "a what-if worked out here; the tab has its own simulator",
+            ProtonResultPlace.OnTab(input.ProjectId, ProtonProjectSection.Insights, ProtonSpot.ProjectWhatIf));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectScenarioInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -398,7 +410,7 @@ public sealed record ProjectRiskRegister(
 /// A domain's client projects with a financial risk, most pressing first, each risk with its fact and the rule that
 /// fired. It loads every project's money, so it is heavy. Internal projects are cost centres and never listed.
 /// </summary>
-public sealed class DetectProjectFinancialRisksTool(IDomainInsightService insights) : ProtonTool<ProjectRisksInput>
+public sealed class DetectProjectFinancialRisksTool(IDomainInsightService insights) : ProtonReadTool<ProjectRisksInput>
 {
     public const int DefaultLimit = 8;
     public const int MaxLimit = 20;
@@ -418,6 +430,10 @@ public sealed class DetectProjectFinancialRisksTool(IDomainInsightService insigh
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Risks));
+
+    protected override ProtonShown ShownOf(ProjectRisksInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(
+            ProtonPage.Financials, context.DomainOf(input.Domain), ProtonPageTab.Insights, ProtonSpot.FinancialsRisks));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectRisksInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -543,7 +559,7 @@ public sealed record ExpenseTrends(
 /// A domain's spending by category month by month, with each category's average of the months before, and what the
 /// owner's rules call unusual in it. It reads every project's expenses, so it is heavy. Expenses carry no person.
 /// </summary>
-public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights, IDomainFinanceService finance) : ProtonTool<ExpenseTrendsInput>
+public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights, IDomainFinanceService finance) : ProtonReadTool<ExpenseTrendsInput>
 {
     public const int MaxAnomalies = 15;
     private const int MaxEntries = 5;
@@ -564,6 +580,10 @@ public sealed class AnalyzeExpenseTrendsTool(IDomainInsightService insights, IDo
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Expenses));
+
+    protected override ProtonShown ShownOf(ExpenseTrendsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.Financials, context.DomainOf(input.Domain), ProtonPageTab.Insights, ProtonSpot.FinancialsSpending))
+            .NearWhen((output.Data as ExpenseTrends)?.Months.Count != ProtonInsights.ChartMonths, $"the chart opens on {ProtonInsights.ChartMonths} months");
 
     protected override async Task<ProtonToolOutput> RunAsync(ExpenseTrendsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -718,7 +738,7 @@ public sealed record LabourInsight(
 /// scope. It prices every project's hours, so it is heavy. Design only: Execution logs no hours (its labour is ground
 /// labour, in its spending). Never a person: every figure is a sum over a month, a project or a department.
 /// </summary>
-public sealed class AnalyzeLaborCostsTool(IDomainInsightService insights) : ProtonTool<LabourInsightInput>
+public sealed class AnalyzeLaborCostsTool(IDomainInsightService insights) : ProtonReadTool<LabourInsightInput>
 {
     public const int MaxProjects = 15;
 
@@ -738,6 +758,10 @@ public sealed class AnalyzeLaborCostsTool(IDomainInsightService insights) : Prot
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Labour));
+
+    protected override ProtonShown ShownOf(LabourInsightInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.Financials, DomainCodes.Design, ProtonPageTab.Insights, ProtonSpot.FinancialsLabour))
+            .NearWhen((output.Data as LabourInsight)?.Months.Count != ProtonInsights.ChartMonths, $"the chart opens on {ProtonInsights.ChartMonths} months");
 
     protected override async Task<ProtonToolOutput> RunAsync(LabourInsightInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -833,7 +857,7 @@ public sealed record CashForecast(CashForecastResponse Forecast, string Outlook,
 /// cautious and worse cases), money out at the recent pace with the overhead in force and, for holders of
 /// salary:view, the company's salary total. It reads both businesses' billing, so it is heavy.
 /// </summary>
-public sealed class ForecastCompanyCashTool(ICashForecastService forecasts, IOptions<ProtonOptions> options) : ProtonTool<CashForecastInput>
+public sealed class ForecastCompanyCashTool(ICashForecastService forecasts, IOptions<ProtonOptions> options) : ProtonReadTool<CashForecastInput>
 {
     public override string Name => "forecast_company_cash";
 
@@ -851,6 +875,9 @@ public sealed class ForecastCompanyCashTool(ICashForecastService forecasts, IOpt
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Forecast));
+
+    protected override ProtonShown ShownOf(CashForecastInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnCompanyTab(ProtonCompanyTab.Forecast));
 
     protected override async Task<ProtonToolOutput> RunAsync(CashForecastInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

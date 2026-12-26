@@ -2,6 +2,8 @@ using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Response.Insights;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Insights.Abstraction;
 
 namespace ID_Indetails.api.Proton.Tools;
@@ -16,7 +18,7 @@ public sealed record Pipeline(PipelineResponse Figures, string Note);
 /// invoiced and invoices not yet paid. Every figure is worked out in code from what is recorded; it reads both
 /// businesses' billing, so it is heavy.
 /// </summary>
-public sealed class ReadPipelineTool(IPipelineService pipeline) : ProtonTool<PipelineInput>
+public sealed class ReadPipelineTool(IPipelineService pipeline) : ProtonReadTool<PipelineInput>
 {
     public override string Name => "read_pipeline";
 
@@ -32,6 +34,9 @@ public sealed class ReadPipelineTool(IPipelineService pipeline) : ProtonTool<Pip
     public override bool Heavy => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceInsightsController>(nameof(FinanceInsightsController.Pipeline));
+
+    protected override ProtonShown ShownOf(PipelineInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnCompanyTab(ProtonCompanyTab.Pipeline));
 
     protected override async Task<ProtonToolOutput> RunAsync(PipelineInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

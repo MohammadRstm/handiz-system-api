@@ -1,10 +1,12 @@
 using System.ComponentModel;
+using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.Data;
 using ID_Indetails.api.DTO.Request.Company;
 using ID_Indetails.api.DTO.Response.Company;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Proton.Usage;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
@@ -30,7 +32,7 @@ public sealed record WorkingTimeRow(
     int OvertimeThresholdHours);
 
 /// <summary>The company's working week in force today and every dated change, as GET /api/company/working-time returns them.</summary>
-public sealed class GetWorkingTimeTool(IWorkingTimeService workingTime) : ProtonTool<NoCompanyAdminInput>
+public sealed class GetWorkingTimeTool(IWorkingTimeService workingTime) : ProtonReadTool<NoCompanyAdminInput>
 {
     public override string Name => "get_working_time";
 
@@ -40,6 +42,9 @@ public sealed class GetWorkingTimeTool(IWorkingTimeService workingTime) : Proton
         "People with a week of their own: list_schedules. The hours the team has in the months ahead: forecast_team_capacity.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<CompanyController>(nameof(CompanyController.GetWorkingTime));
+
+    protected override ProtonShown ShownOf(NoCompanyAdminInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.InSettings(ProtonSettingsSection.Time));
 
     protected override async Task<ProtonToolOutput> RunAsync(NoCompanyAdminInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -82,7 +87,7 @@ public sealed record ScheduleRow(
     DateOnly? NextChangeOn);
 
 /// <summary>Everyone's working week, as GET /api/company/schedules returns it (schedule:manage): the company's or their own. No pay.</summary>
-public sealed class ListSchedulesTool(IScheduleService schedules) : ProtonTool<ScheduleListInput>
+public sealed class ListSchedulesTool(IScheduleService schedules) : ProtonReadTool<ScheduleListInput>
 {
     private const int MaxRows = 60;
 
@@ -93,6 +98,10 @@ public sealed class ListSchedulesTool(IScheduleService schedules) : ProtonTool<S
         "set for later. Filter by business, name or only those with a week of their own.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SchedulesController>(nameof(SchedulesController.List));
+
+    protected override ProtonShown ShownOf(ScheduleListInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.Schedules))
+            .NearWhen(input.Search is not null || input.Domain is not null || input.OnlyOwn == true, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(ScheduleListInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -125,7 +134,7 @@ public sealed record ProjectTypeListInput
 public sealed record ProjectTypeRow(long Id, string Name, int Position, bool Archived, bool InUse);
 
 /// <summary>The kinds of project a project may carry (villa, apartment, ...), as GET /api/project-types returns them.</summary>
-public sealed class ListProjectTypesTool(IProjectTypeService types) : ProtonTool<ProjectTypeListInput>
+public sealed class ListProjectTypesTool(IProjectTypeService types) : ProtonReadTool<ProjectTypeListInput>
 {
     public override string Name => "list_project_types";
 
@@ -134,6 +143,9 @@ public sealed class ListProjectTypesTool(IProjectTypeService types) : ProtonTool
         "carry each one. Archived ones only for users who manage company settings.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<ProjectTypesController>(nameof(ProjectTypesController.List));
+
+    protected override ProtonShown ShownOf(ProjectTypeListInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.InSettings(ProtonSettingsSection.Types));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectTypeListInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => ProtonToolOutput.Of((await types.ListAsync(input.IncludeArchived == true, cancellationToken))
@@ -146,7 +158,7 @@ public sealed class ListProjectTypesTool(IProjectTypeService types) : ProtonTool
 public sealed record ReopenedMonthRow(string Month, DateOnly OpenUntil, string? Note, string ReopenedBy, string ReopenedAt);
 
 /// <summary>The closed months reopened for logging today, as GET /api/reopened-months returns them (anyone signed in).</summary>
-public sealed class ListReopenedMonthsTool(IReopenedMonthService months, IClock clock) : ProtonTool<NoCompanyAdminInput>
+public sealed class ListReopenedMonthsTool(IReopenedMonthService months, IClock clock) : ProtonReadTool<NoCompanyAdminInput>
 {
     public override string Name => "list_reopened_months";
 
@@ -155,6 +167,9 @@ public sealed class ListReopenedMonthsTool(IReopenedMonthService months, IClock 
         "people log, change and remove their own work as in the current month.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<ReopenedMonthsController>(nameof(ReopenedMonthsController.Open));
+
+    protected override ProtonShown ShownOf(NoCompanyAdminInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.InSettings(ProtonSettingsSection.Time, DomainCodes.Design));
 
     protected override async Task<ProtonToolOutput> RunAsync(NoCompanyAdminInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => ProtonToolOutput.Of((await months.OpenAsync(cancellationToken))
@@ -174,7 +189,7 @@ public sealed record ProtonToolUsageRow(string Tool, int Calls, int Questions);
 /// Proton's money this month, as GET /api/proton/budget returns it (proton_budget:manage): the estimated provider cost
 /// against the budget, the top-ups, and use by business and tool. People are named with their questions only.
 /// </summary>
-public sealed class GetProtonBudgetTool(ProtonUsageService usage, IClock clock) : ProtonTool<NoCompanyAdminInput>
+public sealed class GetProtonBudgetTool(ProtonUsageService usage, IClock clock) : ProtonReadTool<NoCompanyAdminInput>
 {
     public override string Name => "get_proton_budget";
 
@@ -184,6 +199,9 @@ public sealed class GetProtonBudgetTool(ProtonUsageService usage, IClock clock) 
         "person (questions only), plus voice time.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.Budget));
+
+    protected override ProtonShown ShownOf(NoCompanyAdminInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.ProtonBudget));
 
     protected override async Task<ProtonToolOutput> RunAsync(NoCompanyAdminInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -225,7 +243,7 @@ public sealed record HiggsfieldCapRow(string FromMonth, decimal AmountUsd, strin
 /// Higgsfield's money, as GET /api/social/generations/budget returns it (higgsfield_budget:manage): this month's
 /// spending against its cap, what is still being made, the last 12 months, where it went, and the caps set.
 /// </summary>
-public sealed class GetHiggsfieldBudgetTool(ISocialGenerationService generations, IClock clock) : ProtonTool<NoCompanyAdminInput>
+public sealed class GetHiggsfieldBudgetTool(ISocialGenerationService generations, IClock clock) : ProtonReadTool<NoCompanyAdminInput>
 {
     private const int MaxRows = 10;
 
@@ -239,6 +257,9 @@ public sealed class GetHiggsfieldBudgetTool(ISocialGenerationService generations
         "month it was asked for. Change the cap with propose_higgsfield_cap.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SocialGenerationsController>(nameof(SocialGenerationsController.Budget));
+
+    protected override ProtonShown ShownOf(NoCompanyAdminInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.HiggsfieldBudget));
 
     protected override async Task<ProtonToolOutput> RunAsync(NoCompanyAdminInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -306,7 +327,7 @@ public sealed record ProtonActionRow(
 /// The last 50 proposals Proton made to anyone and what became of them, as GET /api/proton/actions/all returns them
 /// (proton_budget:manage): the record of what Proton did.
 /// </summary>
-public sealed class ListProtonActionsTool(IServiceProvider services, IClock clock) : ProtonTool<ProtonActionListInput>
+public sealed class ListProtonActionsTool(IServiceProvider services, IClock clock) : ProtonReadTool<ProtonActionListInput>
 {
     public override string Name => "list_proton_actions";
 
@@ -315,6 +336,10 @@ public sealed class ListProtonActionsTool(IServiceProvider services, IClock cloc
         "cancelled, expired or failed, with who it was for and when. Filter by state, tool or person.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.AllActions));
+
+    protected override ProtonShown ShownOf(ProtonActionListInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.ProtonBudget, spot: ProtonSpot.ProtonBudgetChanges))
+            .NearWhen(input.Status is not null || input.Tool is not null || input.Who is not null, "the table has everyone's last 50, unfiltered");
 
     protected override async Task<ProtonToolOutput> RunAsync(ProtonActionListInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

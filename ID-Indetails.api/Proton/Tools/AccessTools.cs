@@ -5,8 +5,10 @@ using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Payroll;
 using ID_Indetails.api.DTO.Response.Permissions;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Agent;
 using ID_Indetails.api.Proton.Memory;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Notifications.Abstraction;
 using ID_Indetails.api.Services.Payroll.Abstraction;
 using ID_Indetails.api.Services.Permissions.Abstraction;
@@ -33,7 +35,7 @@ public sealed record PersonPermissionsCard(
 public sealed record PermissionsResult(IReadOnlyList<PermissionRow> Permissions, PersonPermissionsCard? Person);
 
 /// <summary>Every permission with what it allows and who holds it by default, and what one person holds: as the permission screens return them.</summary>
-public sealed class GetPermissionsTool(IPermissionManagementService permissions) : ProtonTool<PermissionsQuery>
+public sealed class GetPermissionsTool(IPermissionManagementService permissions) : ProtonReadTool<PermissionsQuery>
 {
     public override string Name => "get_permissions";
 
@@ -44,6 +46,11 @@ public sealed class GetPermissionsTool(IPermissionManagementService permissions)
 
     // the catalog and a person's permissions share one policy
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<PermissionsController>(nameof(PermissionsController.GetCatalog));
+
+    protected override ProtonShown ShownOf(PermissionsQuery input, ProtonToolOutput output, ProtonToolContext context)
+        => input.UserId is { } person
+            ? ProtonShown.Near("their page opens the permissions window", ProtonResultPlace.Of(ProtonRefType.Person, person))
+            : ProtonShown.Nowhere("the app lists permissions for one person at a time");
 
     protected override async Task<ProtonToolOutput> RunAsync(PermissionsQuery input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -96,7 +103,7 @@ public sealed record MyPermissionsResult(
 /// What the person asking holds themselves, as their own My access page lists it: never anyone else's, and it changes
 /// nothing. With words it also says what the app has that they don't hold, so a closed thing isn't called missing.
 /// </summary>
-public sealed class GetMyPermissionsTool(IPermissionManagementService permissions) : ProtonTool<MyPermissionsQuery>
+public sealed class GetMyPermissionsTool(IPermissionManagementService permissions) : ProtonReadTool<MyPermissionsQuery>
 {
     private const int MaxMatches = 8;
 
@@ -108,6 +115,9 @@ public sealed class GetMyPermissionsTool(IPermissionManagementService permission
         "Only the user's own, read as it is now; someone else's is another tool, for those who manage permissions.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<ProfileController>(nameof(ProfileController.Permissions));
+
+    protected override ProtonShown ShownOf(MyPermissionsQuery input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSurface(ProtonSurface.MyAccess));
 
     protected override async Task<ProtonToolOutput> RunAsync(MyPermissionsQuery input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -181,7 +191,7 @@ public sealed record HourExcusesQuery
 public sealed record HourExcuseRow(long Id, DateOnly Month, ExcuseKind Kind, int? Minutes, IReadOnlyList<DateOnly> Days, bool IsPaid, string? Note);
 
 /// <summary>The hours excused in someone's month, as the salary detail lists them (without what anything is worth).</summary>
-public sealed class ListHourExcusesTool(ISalaryService salaries) : ProtonTool<HourExcusesQuery>
+public sealed class ListHourExcusesTool(ISalaryService salaries) : ProtonReadTool<HourExcusesQuery>
 {
     public override string Name => "list_hour_excuses";
 
@@ -190,6 +200,13 @@ public sealed class ListHourExcusesTool(ISalaryService salaries) : ProtonTool<Ho
         "needs to remove one. Never what anything is worth.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SalariesController>(nameof(SalariesController.Get));
+
+    protected override ProtonShown ShownOf(HourExcusesQuery input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near(
+            "their row in the month's pay opens the hours excused",
+            DateOnly.TryParseExact($"{input.Month?.Trim()}-01", "yyyy-MM-dd", out var month)
+                ? ProtonResultPlace.ForMonth(ProtonPage.Salaries, month.Year, month.Month, ProtonPageTab.Monthly, ProtonSpot.SalariesEmployees)
+                : ProtonResultPlace.OnPage(ProtonPage.Salaries, tab: ProtonPageTab.Monthly, spot: ProtonSpot.SalariesEmployees));
 
     protected override async Task<ProtonToolOutput> RunAsync(HourExcusesQuery input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -205,7 +222,7 @@ public sealed class ListHourExcusesTool(ISalaryService salaries) : ProtonTool<Ho
 public sealed record DeviceRow(long Id, DevicePlatform Platform, string? AppVersion, DateTime AddedAt, DateTime LastSeenAt);
 
 /// <summary>The user's own phones that receive pushes, as GET /api/me/devices returns them (never a push token).</summary>
-public sealed class ListMyDevicesTool(IDeviceService devices) : ProtonTool<NoSettingsInput>
+public sealed class ListMyDevicesTool(IDeviceService devices) : ProtonReadTool<NoSettingsInput>
 {
     public override string Name => "list_my_devices";
 
@@ -213,6 +230,9 @@ public sealed class ListMyDevicesTool(IDeviceService devices) : ProtonTool<NoSet
         "The user's own phones that get pushes (platform, app version, when added): the ids propose_remove_device needs.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<DevicesController>(nameof(DevicesController.List));
+
+    protected override ProtonShown ShownOf(NoSettingsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Nowhere("only the phone app has them");
 
     protected override async Task<ProtonToolOutput> RunAsync(NoSettingsInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => ProtonToolOutput.Of((await devices.ListAsync(cancellationToken))
@@ -225,13 +245,16 @@ public sealed class ListMyDevicesTool(IDeviceService devices) : ProtonTool<NoSet
 public sealed record NotificationSettingsCard(string? QuietFrom, string? QuietTo, IReadOnlyList<NotificationCategory> MutedCategories, bool IsDefault);
 
 /// <summary>The user's own quiet hours and muted push categories, as GET /api/me/notification-settings returns them.</summary>
-public sealed class GetMyNotificationSettingsTool(INotificationSettingsService settings) : ProtonTool<NoSettingsInput>
+public sealed class GetMyNotificationSettingsTool(INotificationSettingsService settings) : ProtonReadTool<NoSettingsInput>
 {
     public override string Name => "get_my_notification_settings";
 
     public override string Description => "The user's own notification settings on their phone: their quiet hours, when nothing is pushed at night (company time), and the categories they muted. propose_notification_settings changes them.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<NotificationSettingsController>(nameof(NotificationSettingsController.Get));
+
+    protected override ProtonShown ShownOf(NoSettingsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Nowhere("they are set in the phone app");
 
     protected override async Task<ProtonToolOutput> RunAsync(NoSettingsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

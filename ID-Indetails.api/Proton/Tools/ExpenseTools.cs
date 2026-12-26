@@ -9,6 +9,7 @@ using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.SiteExpenses;
 using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Company.Abstraction;
 using ID_Indetails.api.Services.Expenses.Abstraction;
@@ -49,7 +50,7 @@ public sealed record ExpenseList(
     int Total, int Shown, IReadOnlyList<CurrencyTotalResponse> Totals, IReadOnlyList<ExpenseRow> Expenses, int? NextOffset, string? Note);
 
 /// <summary>A Design project's expenses, as GET /api/projects/{id}/expenses returns them, with their ids for the expense cards.</summary>
-public sealed class ListExpensesTool(IExpenseService expenses) : ProtonTool<ExpensesInput>
+public sealed class ListExpensesTool(IExpenseService expenses) : ProtonReadTool<ExpensesInput>
 {
     public override string Name => "list_expenses";
 
@@ -61,6 +62,10 @@ public sealed class ListExpensesTool(IExpenseService expenses) : ProtonTool<Expe
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ExpensesController>(nameof(ExpensesController.List));
+
+    protected override ProtonShown ShownOf(ExpensesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnTab(input.ProjectId, ProtonProjectSection.Financials, ProtonSpot.ProjectBreakdown))
+            .NearWhen(output.Period is not null || input.Category is not null, "the page has all of the project's expenses");
 
     protected override async Task<ProtonToolOutput> RunAsync(ExpensesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -152,7 +157,7 @@ public sealed record DomainExpenseList(
 /// The expense entries behind a business's spending, across its projects: what a category's month, a big cost or an
 /// anomaly is made of. Same checks as Financials' costs, and the same entries its figures are added up from.
 /// </summary>
-public sealed class ListDomainExpensesTool(IDomainFinanceService finance) : ProtonTool<DomainExpensesInput>
+public sealed class ListDomainExpensesTool(IDomainFinanceService finance) : ProtonReadTool<DomainExpensesInput>
 {
     private const int MaxProjects = 10;
 
@@ -165,6 +170,16 @@ public sealed class ListDomainExpensesTool(IDomainFinanceService finance) : Prot
         "(list_overhead). Use it for \"what made up October's travel\", \"which expenses are behind that rise\", \"our biggest expenses\".";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Costs));
+
+    protected override ProtonShown ShownOf(DomainExpensesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => input.ProjectId is { } project
+            ? ProtonShown.Near(
+                "the page has all of the project's expenses",
+                ProtonResultPlace.OfProject(
+                    project, context.DomainOf(input.Domain), (ProtonProjectSection.Financials, ProtonSpot.ProjectBreakdown), (ProtonProjectPart.Expenses, null)))
+            : ProtonShown.Near(
+                "the page lists only the biggest",
+                ProtonResultPlace.ForDays(ProtonPage.Financials, output.Period, context.DomainOf(input.Domain), ProtonPageTab.Costs, ProtonSpot.FinancialsBiggestCosts));
 
     protected override async Task<ProtonToolOutput> RunAsync(DomainExpensesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -284,7 +299,7 @@ public sealed record SiteExpenseList(
 /// An Execution site's expenses, as GET /api/projects/{id}/site-expenses returns them, with their ids for the site
 /// expense cards. Their costs are shown to whoever sees the site, as on its page.
 /// </summary>
-public sealed class ListSiteExpensesTool(ISiteExpenseService siteExpenses) : ProtonTool<SiteExpensesInput>
+public sealed class ListSiteExpensesTool(ISiteExpenseService siteExpenses) : ProtonReadTool<SiteExpensesInput>
 {
     public override string Name => "list_site_expenses";
 
@@ -296,6 +311,10 @@ public sealed class ListSiteExpensesTool(ISiteExpenseService siteExpenses) : Pro
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteExpensesController>(nameof(SiteExpensesController.List));
+
+    protected override ProtonShown ShownOf(SiteExpensesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnSite(input.ProjectId, ProtonProjectPart.Expenses))
+            .NearWhen(output.Period is not null || input.Category is not null || input.Search is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(SiteExpensesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -364,7 +383,7 @@ public sealed record OverheadList(
 /// /api/company/overhead, /groups and /one-offs return them, with the ids the overhead and company expense cards and
 /// forms need.
 /// </summary>
-public sealed class ListOverheadTool(IOverheadService overhead) : ProtonTool<OverheadListInput>
+public sealed class ListOverheadTool(IOverheadService overhead) : ProtonReadTool<OverheadListInput>
 {
     public override string Name => "list_overhead";
 
@@ -375,6 +394,10 @@ public sealed class ListOverheadTool(IOverheadService overhead) : ProtonTool<Ove
         "the ids propose_overhead and the company_expense form need.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<OverheadController>(nameof(OverheadController.Get));
+
+    protected override ProtonShown ShownOf(OverheadListInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.CompanyExpenses, spot: ProtonSpot.ExpensesRecurring))
+            .NearWhen(input.OneOffMonth is not null, "the one-off expenses open on this month");
 
     protected override async Task<ProtonToolOutput> RunAsync(OverheadListInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

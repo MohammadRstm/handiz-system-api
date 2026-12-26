@@ -4,6 +4,8 @@ using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
 namespace ID_Indetails.api.Proton.Tools;
@@ -75,7 +77,7 @@ public sealed record AllDesignVos(int Count, int Pending, decimal PendingUsd, in
 /// A Design client project's variation orders and the hours outside the agreed scope, as GET /api/projects/{id}/design-vos and
 /// /design-vos/outside-scope return them, or the variation orders of every project: for those who see the money.
 /// </summary>
-public sealed class ListDesignVosTool(IDesignVoService vos, IProjectService projects, IProjectDepartmentService departments) : ProtonTool<DesignVosInput>
+public sealed class ListDesignVosTool(IDesignVoService vos, IProjectService projects, IProjectDepartmentService departments) : ProtonReadTool<DesignVosInput>
 {
     private const int MaxRows = 50;
 
@@ -91,6 +93,15 @@ public sealed class ListDesignVosTool(IDesignVoService vos, IProjectService proj
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<DesignVosController>(nameof(DesignVosController.List));
+
+    protected override ProtonShown ShownOf(DesignVosInput input, ProtonToolOutput output, ProtonToolContext context)
+        => input.ProjectId is { } project
+            ? ProtonShown.On(ProtonResultPlace.OnTab(project, ProtonProjectSection.Vos, ProtonSpot.ProjectVos))
+                .NearWhen(input.Status is not null, ProtonShown.WithoutFilter)
+            : output.Refs is [var first, ..]
+                ? ProtonShown.Sources(
+                    "no page lists every project's; each project's tab has its own", ProtonResultPlace.OnTab(first.Id, ProtonProjectSection.Vos, ProtonSpot.ProjectVos))
+                : ProtonShown.Nowhere("no page lists every project's variation orders");
 
     protected override async Task<ProtonToolOutput> RunAsync(DesignVosInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -821,6 +821,40 @@ This is the first stage of Proton showing what it explains; Proton doesn't yet c
   on a period exactly when its description offers one), `ProtonSpotsTests` (the strips and their figures) and
   `ProtonNavigationTests` (days, filters, figures, who may, and the tab and days on the screen).
 
+### Where an answer's figures show (26 December 2026)
+
+Every lookup now says where what it found shows in the app, or that nothing does, so an answer can be backed by the
+page behind it and never by a page that shows something else. This is the second stage of Proton showing what it
+explains. It changes what Proton knows, not what it does: nothing opens because of it.
+
+- **Declared by the tool.** A tool that looks something up derives from `ProtonReadTool<TInput>` and has to implement
+  `ShownOf(input, output, context)`: the place, from the question and the result alone, with the days, the filters and
+  the part of the page. It reads nothing and says nothing of who asks. The places are the ones a change's result opens
+  on (`ProtonResultPlace`), with `ForDays`, `ForMonth`, `OnTab`, `OnSite` and `OfProject` for figures.
+- **Four answers** (`ProtonShown`):
+
+  | `fit` | What it means | Example |
+  |---|---|---|
+  | `exact` | the page has the same figures, for the same days | `get_domain_finance`: Financials on those days |
+  | `near` | the same kind, but not quite these; `why` says how they differ | `list_payments` over a month: the page lists only the latest |
+  | `sources` | the tool worked the result out and no page has it; the place has what it came from | `compare_work`: the work report, one period at a time |
+  | `nowhere` | no page has it, nor what it came from | `simulate_business_scenario` |
+
+  A filter the page doesn't open on turns `exact` into `near` (`NearWhen`), and a result over both businesses on a page
+  that shows one at a time is `near` too (`PerBusiness`).
+- **Only what they can open.** `ProtonShownNote` keeps the first place the person asking can open (`ProtonReach`, as for
+  the open tools), leaves out a part of it they don't have, and drops a period the page can't open on, said so. The
+  period is judged by the open tools' own check (`OpenPageTool.OpensOn`), not a second one. With none of the places
+  open to them, the answer is `nowhere`.
+- **In the result.** The toolbox puts it before the data: `"shown": {"fit": "near", "open_page": {"page":
+  "financials", ...}, "why": "..."}`, ready to be the open tool's input. The prompt has Proton use it when someone asks
+  to see the figures, say how a `near` or `sources` page differs, and never open anything because a result has it.
+- **A new lookup** derives from `ProtonReadTool`, and gets a case in `ShownCases`: a tool that looks something up and
+  doesn't say where fails `ProtonShownTests`.
+- **Tests.** `ProtonShownTests`: a case for every lookup, every place one the open tools take, and nobody told of a
+  place they can't open. `ProtonShownFiguresTests` runs lookups through the API, opens the place each one gives, and
+  compares their key figures with the page's own endpoint for the days it opened on.
+
 ## How Proton talks (Stage 5)
 
 Phase 1 of [proton-stage-5-plan.md](proton-stage-5-plan.md) (E1–E3, G6).

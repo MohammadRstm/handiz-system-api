@@ -5,6 +5,7 @@ using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Reports;
 using ID_Indetails.api.DTO.Response.Reports;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Reports.Abstraction;
 
@@ -90,7 +91,7 @@ public sealed record TeamWorkload(
 /// hours over the last 4 weeks and what is ahead of them, site staff by the sites they oversee. It reads everyone's
 /// hours ledger, so it is heavy. Hours only: never pay, a rate or cost.
 /// </summary>
-public sealed class AnalyzeTeamWorkloadTool(IWorkloadService workload) : ProtonTool<WorkloadInput>
+public sealed class AnalyzeTeamWorkloadTool(IWorkloadService workload) : ProtonReadTool<WorkloadInput>
 {
     public const int MaxProjectsPerPerson = 5;
 
@@ -110,6 +111,11 @@ public sealed class AnalyzeTeamWorkloadTool(IWorkloadService workload) : ProtonT
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Workload));
+
+    protected override ProtonShown ShownOf(WorkloadInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(
+            ProtonPage.Workload, context.DomainOf(input.Domain), spot: ProtonSpot.WorkloadPeople, rowId: input.PersonId))
+            .NearWhen(input.DepartmentId is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(WorkloadInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

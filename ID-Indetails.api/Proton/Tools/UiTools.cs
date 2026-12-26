@@ -86,6 +86,15 @@ public sealed class OpenRecordTool(ProtonRecords records, ProtonPortalTab portal
         [ProtonProjectSection.Timeline] = new(),
     };
 
+    /// <summary>
+    /// Whether a project's tab can open on these days, by the check opening it makes: asked before the model is told of
+    /// it as a place (<see cref="ProtonShownNote"/>).
+    /// </summary>
+    internal static bool OpensOn(OpenRecordInput input, ProtonToolContext context)
+        => ProtonToolInputException.Passes(() => input.Section is { } section && SectionDays.TryGetValue(section, out var days)
+            ? days.Resolve(null, null, input.From, input.To, context.Today)
+            : null);
+
     /// <summary>What each tab of a project holds, for the tool's description; the financials tab's words are built with the businesses it opens in.</summary>
     private static readonly IReadOnlyDictionary<ProtonProjectSection, string> SectionWords = new Dictionary<ProtonProjectSection, string>
     {
@@ -657,6 +666,13 @@ public sealed class OpenPageTool(ProtonRecords records, ILeadService leads, ITal
             throw new ProtonToolInputException($"The {ProtonTargets.Name(shown)} tab shows everyone: open it without a project or a person.");
         }
     }
+
+    /// <summary>
+    /// Whether the page can open on the period in <paramref name="input"/>, by the check opening it makes: asked before
+    /// the model is told of it as a place (<see cref="ProtonShownNote"/>).
+    /// </summary>
+    internal static bool OpensOn(OpenPageInput input, ProtonToolContext context)
+        => ProtonToolInputException.Passes(() => PeriodOf(input, ProtonTargets.Pages[input.Page], input.Tab, context));
 
     /// <summary>What a page opens on: days for its figures, or a year, month or day of the company's reports and the calendars.</summary>
     private readonly record struct Period(int? Year = null, int? Month = null, DateOnly? Day = null, (DateOnly From, DateOnly To)? Days = null);

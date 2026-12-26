@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Request.Payroll;
 using ID_Indetails.api.DTO.Request.WorkEntries;
 using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Employees.Abstraction;
@@ -38,13 +39,16 @@ public sealed record PersonCard(
     bool Online);
 
 /// <summary>A person's profile, as GET /api/employees/{id} returns it, without their pay.</summary>
-public sealed class GetPersonTool(IEmployeeService employees) : ProtonTool<PersonIdInput>
+public sealed class GetPersonTool(IEmployeeService employees) : ProtonReadTool<PersonIdInput>
 {
     public override string Name => "get_person";
 
     public override string Description => "A person's profile: role, domain, department, position, status, contact details, when they joined.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<EmployeesController>(nameof(EmployeesController.Get));
+
+    protected override ProtonShown ShownOf(PersonIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Person, input.UserId));
 
     protected override async Task<ProtonToolOutput> RunAsync(PersonIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -90,7 +94,7 @@ public sealed record PersonWork(
     string Note);
 
 /// <summary>One person's logged hours, as GET /api/employees/{id}/work-summary returns them. Design only.</summary>
-public sealed class GetPersonWorkTool(IMyWorkService myWork) : ProtonTool<PersonWorkInput>
+public sealed class GetPersonWorkTool(IMyWorkService myWork) : ProtonReadTool<PersonWorkInput>
 {
     public override string Name => "get_person_work";
 
@@ -101,6 +105,10 @@ public sealed class GetPersonWorkTool(IMyWorkService myWork) : ProtonTool<Person
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<EmployeeWorkController>(nameof(EmployeeWorkController.Summary));
+
+    protected override ProtonShown ShownOf(PersonWorkInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.ForDays(
+            ProtonPage.Reports, output.Period, tab: ProtonPageTab.Overview, spot: ProtonSpot.ReportsBreakdown, personId: input.UserId));
 
     protected override async Task<ProtonToolOutput> RunAsync(PersonWorkInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -193,7 +201,7 @@ public sealed record PersonActivityRow(
 public sealed record PeopleActivity(int Total, int Shown, IReadOnlyList<PersonActivityRow> People);
 
 /// <summary>Everyone's recent logging, as GET /api/work/people returns it, without rates or labour cost. Design only.</summary>
-public sealed class ListPeopleActivityTool(IWorkInsightsService insights, IClock clock) : ProtonTool<PeopleActivityInput>
+public sealed class ListPeopleActivityTool(IWorkInsightsService insights, IClock clock) : ProtonReadTool<PeopleActivityInput>
 {
     public override string Name => "list_people_activity";
 
@@ -205,6 +213,10 @@ public sealed class ListPeopleActivityTool(IWorkInsightsService insights, IClock
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<WorkInsightsController>(nameof(WorkInsightsController.People));
+
+    protected override ProtonShown ShownOf(PeopleActivityInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.People, DomainCodes.Design, spot: ProtonSpot.PeopleList))
+            .NearWhen(input.Search is not null || input.TeamId is not null || input.InactiveForDays is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(PeopleActivityInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -248,13 +260,16 @@ public sealed record NoTeamsInput;
 public sealed record TeamRow(long Id, string Name, string Domain, int Members);
 
 /// <summary>The teams (departments) of the user's domains, as GET /api/teams returns them.</summary>
-public sealed class ListTeamsTool(ITeamService teams) : ProtonTool<NoTeamsInput>
+public sealed class ListTeamsTool(ITeamService teams) : ProtonReadTool<NoTeamsInput>
 {
     public override string Name => "list_teams";
 
     public override string Description => "The departments of each business the user can see, with how many people are in each. A Design employee belongs to one.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.OfRuleBased<TeamsController>(nameof(TeamsController.List));
+
+    protected override ProtonShown ShownOf(NoTeamsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnCompanyTab(ProtonCompanyTab.Teams), ProtonResultPlace.InSettings(ProtonSettingsSection.Teams));
 
     protected override async Task<ProtonToolOutput> RunAsync(NoTeamsInput input, ProtonToolContext context, CancellationToken cancellationToken)
         => ProtonToolOutput.Of((await teams.ListAsync(cancellationToken)).Select(t => new TeamRow(t.Id, t.Name, t.Domain, t.MemberCount)).ToList());
@@ -300,7 +315,7 @@ public sealed record PersonListRow(
 /// The people of the user's businesses, as GET /api/employees returns them (employee:view): filtered by status, role,
 /// business or department, never with their pay.
 /// </summary>
-public sealed class ListPeopleTool(IEmployeeService employees) : ProtonTool<ListPeopleInput>
+public sealed class ListPeopleTool(IEmployeeService employees) : ProtonReadTool<ListPeopleInput>
 {
     public const int PageSize = 50;
 
@@ -313,6 +328,16 @@ public sealed class ListPeopleTool(IEmployeeService employees) : ProtonTool<List
         "name. Never their pay.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<EmployeesController>(nameof(EmployeesController.List));
+
+    protected override ProtonShown ShownOf(ListPeopleInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(input.Domain?.Trim().ToLowerInvariant() switch
+        {
+            DomainCodes.Design => ProtonResultPlace.OnPage(ProtonPage.People, DomainCodes.Design, spot: ProtonSpot.PeopleList),
+            DomainCodes.Website => ProtonResultPlace.OnPage(ProtonPage.WebsiteStaff),
+            DomainCodes.Social => ProtonResultPlace.OnPage(ProtonPage.SocialStaff),
+            DomainCodes.Talent => ProtonResultPlace.OnPage(ProtonPage.TalentStaff),
+            _ => ProtonResultPlace.OnCompanyTab(ProtonCompanyTab.People),
+        }).NearWhen(input is not { Search: null, Status: null, Role: null, TeamId: null }, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(ListPeopleInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -355,7 +380,7 @@ public sealed record PersonOvertimeRow(long UserId, DateOnly Month, bool InProgr
 /// One person's overtime in a month, day by day, as GET /api/employees/{id}/overtime returns it (work_entry:view_all):
 /// the minutes only, never which of it is paid. Design only.
 /// </summary>
-public sealed class GetPersonOvertimeTool(IMyTimeService myTime) : ProtonTool<PersonOvertimeInput>
+public sealed class GetPersonOvertimeTool(IMyTimeService myTime) : ProtonReadTool<PersonOvertimeInput>
 {
     public override string Name => "get_person_overtime";
 
@@ -367,6 +392,10 @@ public sealed class GetPersonOvertimeTool(IMyTimeService myTime) : ProtonTool<Pe
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<EmployeeWorkController>(nameof(EmployeeWorkController.Overtime));
+
+    protected override ProtonShown ShownOf(PersonOvertimeInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Person, input.UserId, spot: ProtonSpot.PersonOvertime))
+            .NearWhen(output.Data is PersonOvertimeRow { InProgress: false }, "their page opens on this month");
 
     protected override async Task<ProtonToolOutput> RunAsync(PersonOvertimeInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

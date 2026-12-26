@@ -7,7 +7,9 @@ using ID_Indetails.api.DTO.Request.Activity;
 using ID_Indetails.api.DTO.Request.Reports;
 using ID_Indetails.api.DTO.Response.Expenses;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Analysis;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Activity.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
@@ -119,7 +121,7 @@ public sealed record ProjectReview(
 
 /// <summary>"How is this project doing?" in one call, from the project, its work report totals, requirements and money.</summary>
 public sealed class ReviewProjectTool(ProtonAnalysisService analysis, IProjectService projects, IRequirementService requirements, IClock clock)
-    : ProtonTool<ReviewProjectInput>
+    : ProtonReadTool<ReviewProjectInput>
 {
     private const int MaxContributors = 8;
 
@@ -136,6 +138,9 @@ public sealed class ReviewProjectTool(ProtonAnalysisService analysis, IProjectSe
     public override bool Heavy => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.Get));
+
+    protected override ProtonShown ShownOf(ReviewProjectInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near("its page has this over several tabs", ProtonResultPlace.Of(ProtonRefType.Project, input.ProjectId));
 
     protected override async Task<ProtonToolOutput> RunAsync(ReviewProjectInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -332,7 +337,7 @@ public sealed class GetCompanySummaryTool(
     ProtonAnalysisService analysis,
     IActivityFeedService activity,
     IDashboardService dashboard,
-    ICompanyOverviewService overview) : ProtonTool<CompanySummaryInput>
+    ICompanyOverviewService overview) : ProtonReadTool<CompanySummaryInput>
 {
     private const int AttentionItems = 5;
 
@@ -356,6 +361,14 @@ public sealed class GetCompanySummaryTool(
     public override bool Heavy => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonAnalysisService.ProjectList;
+
+    protected override ProtonShown ShownOf(CompanySummaryInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Sources(
+            "drawn from several pages",
+            [
+                ProtonResultPlace.ForDays(ProtonPage.CompanyOverview, output.Period),
+                .. ProtonShown.EachBusiness(null, context, d => ProtonResultPlace.ForDays(ProtonPage.Dashboard, output.Period, d)),
+            ]);
 
     protected override async Task<ProtonToolOutput> RunAsync(CompanySummaryInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -534,7 +547,7 @@ public sealed record ChangeSummary(
     bool MoreProjectChanges);
 
 /// <summary>What changed in a period, counted from the activity history (GET /api/activity) with the feed's own visibility.</summary>
-public sealed class SummarizeChangesTool(IActivityFeedService activity, IClock clock) : ProtonTool<SummarizeChangesInput>
+public sealed class SummarizeChangesTool(IActivityFeedService activity, IClock clock) : ProtonReadTool<SummarizeChangesInput>
 {
     private const int MaxKinds = 15;
     private const int MaxProjectChanges = 15;
@@ -559,6 +572,14 @@ public sealed class SummarizeChangesTool(IActivityFeedService activity, IClock c
         "not hours or money: for a summary of how the company did in a period, use get_company_summary.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ActivityController>(nameof(ActivityController.List));
+
+    protected override ProtonShown ShownOf(SummarizeChangesInput input, ProtonToolOutput output, ProtonToolContext context)
+    {
+        var events = ActivityPlaces.Of(input.ProjectId, input.Domain, output, context);
+        return events.Fit == ProtonShownFit.Nowhere
+            ? events
+            : ProtonShown.Sources(events.Why is { } differs ? $"counted here from the events; {differs}" : "counted here from the events", [.. events.Places]);
+    }
 
     protected override async Task<ProtonToolOutput> RunAsync(SummarizeChangesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -649,7 +670,7 @@ public sealed record AttentionList(
 /// "What should I look at?": deterministic signals from the approved and existing rules, one entry per project with
 /// all of its signals, most pressing first. Nothing here is sent to anyone.
 /// </summary>
-public sealed class GetAttentionTool(ProtonAnalysisService analysis) : ProtonTool<AttentionInput>
+public sealed class GetAttentionTool(ProtonAnalysisService analysis) : ProtonReadTool<AttentionInput>
 {
     public override string Name => "get_attention";
 
@@ -664,6 +685,12 @@ public sealed class GetAttentionTool(ProtonAnalysisService analysis) : ProtonToo
     public override bool Heavy => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonAnalysisService.ProjectList;
+
+    protected override ProtonShown ShownOf(AttentionInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near(
+            "the dashboard's own list is shorter",
+            ProtonShown.EachBusiness(input.Domain, context, d => ProtonResultPlace.OnPage(
+                ProtonPage.Dashboard, d, spot: d == DomainCodes.Design ? ProtonSpot.DashboardNeedsAttention : null)));
 
     protected override async Task<ProtonToolOutput> RunAsync(AttentionInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

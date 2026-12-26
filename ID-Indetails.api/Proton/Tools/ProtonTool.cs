@@ -91,6 +91,29 @@ public abstract class ProtonTool<TInput> : IProtonTool where TInput : class
     protected abstract Task<ProtonToolOutput> RunAsync(TInput input, ProtonToolContext context, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// A tool that looks something up (26 December 2026). It has to say where what it returned shows in the app, or that
+/// nothing does, so an answer can be backed by the page behind it.
+/// </summary>
+public interface IProtonReadTool : IProtonTool
+{
+    /// <summary>
+    /// Where this result shows, from the question and the result alone: it reads nothing, and says the place for whoever
+    /// asks. Which places are open to them is checked after (<see cref="Ui.ProtonShownNote"/>).
+    /// </summary>
+    Ui.ProtonShown ShownOf(JsonElement input, ProtonToolOutput output, ProtonToolContext context);
+}
+
+/// <inheritdoc cref="IProtonReadTool"/>
+public abstract class ProtonReadTool<TInput> : ProtonTool<TInput>, IProtonReadTool where TInput : class
+{
+    public Ui.ProtonShown ShownOf(JsonElement input, ProtonToolOutput output, ProtonToolContext context)
+        => ShownOf(input.Deserialize<TInput>(ProtonJson.Options)!, output, context);
+
+    /// <inheritdoc cref="IProtonReadTool.ShownOf"/>
+    protected abstract Ui.ProtonShown ShownOf(TInput input, ProtonToolOutput output, ProtonToolContext context);
+}
+
 /// <summary>What a tool found: the data the model reads, and the records it is about (for links and follow-ups).</summary>
 public sealed record ProtonToolOutput(object Data, IReadOnlyList<ProtonRef> Refs, DayRange? Period = null)
 {
@@ -132,6 +155,11 @@ public sealed record ProtonToolOutput(object Data, IReadOnlyList<ProtonRef> Refs
     /// writes it once the tool has returned, as it stores a proposal.
     /// </summary>
     public FollowUps.ProtonFollowUpWrite? FollowUp { get; init; }
+
+    /// <summary>The business a project in this result is in: as the result names it, else the only one the user has here; null when neither says.</summary>
+    internal string? ProjectDomain(long projectId, ProtonToolContext context)
+        => Refs.FirstOrDefault(r => r.Type == ProtonRefType.Project && r.Id == projectId)?.Domain
+            ?? (context.Businesses.Count == 1 ? context.Businesses[0] : null);
 
     public static ProtonToolOutput Of(object data, params ProtonRef[] refs) => new(data, refs);
 }
@@ -221,7 +249,22 @@ public enum ProtonRefType
 public sealed record ProtonRef(ProtonRefType Type, long Id, string Name, string? Domain = null, long? ParentId = null);
 
 /// <summary>The model sent input the tool can't use. The message is shown to the model so it can correct itself.</summary>
-public sealed class ProtonToolInputException(string message) : Exception(message);
+public sealed class ProtonToolInputException(string message) : Exception(message)
+{
+    /// <summary>Whether a check lets its input through, for whoever only needs to know: the same check, not a second one.</summary>
+    internal static bool Passes<T>(Func<T> check)
+    {
+        try
+        {
+            check();
+            return true;
+        }
+        catch (ProtonToolInputException)
+        {
+            return false;
+        }
+    }
+}
 
 /// <summary>
 /// What an analytical result rests on, for the model to state and the user to see ("Based on …"): the exact days,

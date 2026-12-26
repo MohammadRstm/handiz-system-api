@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using ID_Indetails.api.Business.Billing;
 using ID_Indetails.api.Business.Proton;
+using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.Billing;
 using ID_Indetails.api.DTO.Request.Finance;
@@ -10,7 +11,9 @@ using ID_Indetails.api.DTO.Response.Expenses;
 using ID_Indetails.api.DTO.Response.Finance;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Analysis;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Billing.Abstraction;
 using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Company.Abstraction;
@@ -92,7 +95,7 @@ public sealed record DomainFinance(string Domain, DomainFinancePeriod Period, Do
 /// A domain's money for a period, as GET /api/finance/{domain}/summary returns it, split into what belongs to the period
 /// (cash), what is true today, and the all-time agreed figures, so the model never reads one for another.
 /// </summary>
-public sealed class GetDomainFinanceTool(IDomainFinanceService finance) : ProtonTool<DomainFinanceInput>
+public sealed class GetDomainFinanceTool(IDomainFinanceService finance) : ProtonReadTool<DomainFinanceInput>
 {
     public override string Name => "get_domain_finance";
 
@@ -103,6 +106,9 @@ public sealed class GetDomainFinanceTool(IDomainFinanceService finance) : Proton
         "revenue and profit against it.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Summary));
+
+    protected override ProtonShown ShownOf(DomainFinanceInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.ForDays(ProtonPage.Financials, output.Period, input.Domain.Code(), spot: ProtonSpot.FinancialsFigures));
 
     protected override async Task<ProtonToolOutput> RunAsync(DomainFinanceInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -155,9 +161,12 @@ public sealed record MoneyByMonth(string Domain, IReadOnlyList<MoneyMonthRow> Mo
 /// A domain's money month by month, as GET /api/finance/{domain}/monthly returns it: what was received, the revenue
 /// expected, cost by source and profit, in USD.
 /// </summary>
-public sealed class GetMoneyByMonthTool(IDomainFinanceService finance) : ProtonTool<MoneyByMonthInput>
+public sealed class GetMoneyByMonthTool(IDomainFinanceService finance) : ProtonReadTool<MoneyByMonthInput>
 {
     public const int DefaultMonths = 12;
+
+    /// <summary>The most months the Financials page's own chart has, whatever its period.</summary>
+    private const int MostMonthsCharted = 13;
 
     public override string Name => "get_money_by_month";
 
@@ -169,6 +178,11 @@ public sealed class GetMoneyByMonthTool(IDomainFinanceService finance) : ProtonT
     public override bool Heavy => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Monthly));
+
+    protected override ProtonShown ShownOf(MoneyByMonthInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.ForDays(
+            ProtonPage.Financials, output.Period, context.DomainOf(input.Domain), ProtonPageTab.Overview, ProtonSpot.FinancialsTrend))
+            .NearWhen((output.Data as MoneyByMonth)?.Months.Count > MostMonthsCharted, $"the chart has at most {MostMonthsCharted} months");
 
     protected override async Task<ProtonToolOutput> RunAsync(MoneyByMonthInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -282,7 +296,7 @@ public sealed record FinanceProjects(int Total, IReadOnlyList<FinanceProjectRow>
 /// Every project's money, as GET /api/finance/{domain}/projects returns it, ranked here. Cost per hour is left out:
 /// on a one-person project it would be that person's rate.
 /// </summary>
-public sealed class GetFinanceProjectsTool(IDomainFinanceService finance) : ProtonTool<FinanceProjectsInput>
+public sealed class GetFinanceProjectsTool(IDomainFinanceService finance) : ProtonReadTool<FinanceProjectsInput>
 {
     public override string Name => "get_finance_projects";
 
@@ -291,6 +305,10 @@ public sealed class GetFinanceProjectsTool(IDomainFinanceService finance) : Prot
         "against the agreed revenue, margin or hours: 'most profitable', 'highest cost', 'compare these projects'.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Projects));
+
+    protected override ProtonShown ShownOf(FinanceProjectsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(
+            ProtonPage.Financials, input.Domain.Code(), ProtonPageTab.Projects, ProtonSpot.FinancialsProjectsTable));
 
     protected override async Task<ProtonToolOutput> RunAsync(FinanceProjectsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -364,7 +382,7 @@ public sealed record MoneyAttention(
 /// The money follow-ups of a domain: all of them, where GET /api/finance/{domain}/attention, whose policies these are,
 /// returns the few a dashboard has room for.
 /// </summary>
-public sealed class GetMoneyAttentionTool(IDomainFinanceService finance) : ProtonTool<MoneyAttentionInput>
+public sealed class GetMoneyAttentionTool(IDomainFinanceService finance) : ProtonReadTool<MoneyAttentionInput>
 {
     public override string Name => "get_money_attention";
 
@@ -375,6 +393,13 @@ public sealed class GetMoneyAttentionTool(IDomainFinanceService finance) : Proto
         "read with offset.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Attention));
+
+    protected override ProtonShown ShownOf(MoneyAttentionInput input, ProtonToolOutput output, ProtonToolContext context)
+        => input.Domain == ProtonDomain.Design
+            ? ProtonShown.Near(
+                "listed among the dashboard's other follow-ups",
+                ProtonResultPlace.OnPage(ProtonPage.Dashboard, DomainCodes.Design, spot: ProtonSpot.DashboardNeedsAttention))
+            : ProtonShown.Near("the page lists only the overdue invoices", BillingPlaces.Invoices(input.Domain.Code(), overdue: true));
 
     protected override async Task<ProtonToolOutput> RunAsync(MoneyAttentionInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -469,6 +494,20 @@ public sealed record InvoiceList(
     int? NextOffset,
     string? Note);
 
+/// <summary>Where invoices and payments show: a business's billing tab, or one project's own payments.</summary>
+internal static class BillingPlaces
+{
+    /// <summary>A business's invoice register, on its overdue ones when <paramref name="overdue"/>.</summary>
+    public static ProtonResultPlace Invoices(string domain, bool overdue) => ProtonResultPlace.ForDays(
+        ProtonPage.Financials, null, domain, ProtonPageTab.Billing, ProtonSpot.FinancialsInvoices, option: overdue ? ProtonOpenOption.Overdue : null);
+
+    public static ProtonResultPlace InvoicesOf(long projectId, string? domain) => ProtonResultPlace.OfProject(
+        projectId, domain, (ProtonProjectSection.Payments, ProtonSpot.ProjectInvoices), (ProtonProjectPart.Payments, ProtonSpot.SiteInvoices));
+
+    public static ProtonResultPlace PaymentsOf(long projectId, string? domain) => ProtonResultPlace.OfProject(
+        projectId, domain, (ProtonProjectSection.Payments, ProtonSpot.ProjectPaymentsReceived), (ProtonProjectPart.Payments, ProtonSpot.SitePaymentsReceived));
+}
+
 /// <summary>Invoices and payments as datasets: every matching row up to a table's worth, for add_up and present_data.</summary>
 internal static class BillingDatasets
 {
@@ -526,7 +565,7 @@ internal static class BillingDatasets
 /// <summary>
 /// Invoices, as GET /api/invoices returns them. Paid is in USD; the balance is in the invoice's own currency.
 /// </summary>
-public sealed class ListInvoicesTool(IInvoiceService invoices, IClock clock) : ProtonTool<InvoicesInput>
+public sealed class ListInvoicesTool(IInvoiceService invoices, IClock clock) : ProtonReadTool<InvoicesInput>
 {
     public override string Name => "list_invoices";
 
@@ -537,6 +576,16 @@ public sealed class ListInvoicesTool(IInvoiceService invoices, IClock clock) : P
         "use add_up on the dataset. A long list goes on with offset.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<InvoicesController>(nameof(InvoicesController.List));
+
+    protected override ProtonShown ShownOf(InvoicesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => (input switch
+        {
+            { ProjectId: { } project } => ProtonShown.On(BillingPlaces.InvoicesOf(project, output.ProjectDomain(project, context)))
+                .NearWhen(input.Overdue is not null, ProtonShown.WithoutFilter),
+            { ClientId: { } client } => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Client, client, spot: ProtonSpot.ClientBilling))
+                .NearWhen(input.Overdue is not null, ProtonShown.WithoutFilter),
+            _ => ProtonShown.PerBusiness(input.Domain, output, context, d => BillingPlaces.Invoices(d, input.Overdue == true)),
+        }).NearWhen(input.Status is not null || output.Period is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(InvoicesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -662,7 +711,7 @@ public sealed record PaymentRow(
 
 public sealed record PaymentList(int Total, int Shown, IReadOnlyList<PaymentRow> Payments);
 
-public sealed class ListPaymentsTool(IPaymentService payments) : ProtonTool<PaymentsInput>
+public sealed class ListPaymentsTool(IPaymentService payments) : ProtonReadTool<PaymentsInput>
 {
     public override string Name => "list_payments";
 
@@ -673,6 +722,17 @@ public sealed class ListPaymentsTool(IPaymentService payments) : ProtonTool<Paym
         "To total them, use add_up on the dataset.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<PaymentsController>(nameof(PaymentsController.List));
+
+    protected override ProtonShown ShownOf(PaymentsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => (input switch
+        {
+            { InvoiceId: { } invoice } => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Invoice, invoice)),
+            { ProjectId: { } project } => ProtonShown.On(BillingPlaces.PaymentsOf(project, output.ProjectDomain(project, context))),
+            { ClientId: { } client } => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Client, client, spot: ProtonSpot.ClientBilling)),
+            _ => ProtonShown.PerBusiness(
+                input.Domain, output, context, d => ProtonResultPlace.OnPage(ProtonPage.Financials, d, ProtonPageTab.Billing, ProtonSpot.FinancialsPayments))
+                .NearWhen(true, "the page lists only the latest"),
+        }).NearWhen(output.Period is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(PaymentsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -712,7 +772,7 @@ public sealed record PaymentInput
 }
 
 /// <summary>One payment, as GET /api/payments/{id} returns it: what was received, how, and where it is filed.</summary>
-public sealed class GetPaymentTool(IPaymentService payments) : ProtonTool<PaymentInput>
+public sealed class GetPaymentTool(IPaymentService payments) : ProtonReadTool<PaymentInput>
 {
     public override string Name => "get_payment";
 
@@ -722,6 +782,9 @@ public sealed class GetPaymentTool(IPaymentService payments) : ProtonTool<Paymen
         "it is filed under, and whether and why it was voided.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<PaymentsController>(nameof(PaymentsController.Get));
+
+    protected override ProtonShown ShownOf(PaymentInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Payment, input.PaymentId));
 
     protected override async Task<ProtonToolOutput> RunAsync(PaymentInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -772,7 +835,7 @@ public sealed record InvoiceDetail(
     IReadOnlyList<InvoiceDeliveryRow> Sent);
 
 /// <summary>One invoice with its lines and deliveries, as GET /api/invoices/{id} returns it.</summary>
-public sealed class GetInvoiceTool(IInvoiceService invoices) : ProtonTool<InvoiceInput>
+public sealed class GetInvoiceTool(IInvoiceService invoices) : ProtonReadTool<InvoiceInput>
 {
     public override string Name => "get_invoice";
 
@@ -781,6 +844,9 @@ public sealed class GetInvoiceTool(IInvoiceService invoices) : ProtonTool<Invoic
         "to, the notes printed for the client, why it was voided, and each time it was sent.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<InvoicesController>(nameof(InvoicesController.Get));
+
+    protected override ProtonShown ShownOf(InvoiceInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Invoice, input.InvoiceId));
 
     protected override async Task<ProtonToolOutput> RunAsync(InvoiceInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -868,7 +934,7 @@ public sealed record CompanyOverview(
 /// net profit and the total of expenses, which would give the salaries away (gross profit − overhead − one-off expenses
 /// − net profit).
 /// </summary>
-public sealed class GetCompanyOverviewTool(ICompanyOverviewService overview) : ProtonTool<CompanyOverviewInput>
+public sealed class GetCompanyOverviewTool(ICompanyOverviewService overview) : ProtonReadTool<CompanyOverviewInput>
 {
     public override string Name => "get_company_overview";
 
@@ -879,6 +945,9 @@ public sealed class GetCompanyOverviewTool(ICompanyOverviewService overview) : P
         "expenses (which include salaries) aren't available here.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<CompanyOverviewController>(nameof(CompanyOverviewController.Get));
+
+    protected override ProtonShown ShownOf(CompanyOverviewInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.ForDays(ProtonPage.CompanyOverview, output.Period));
 
     protected override async Task<ProtonToolOutput> RunAsync(CompanyOverviewInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

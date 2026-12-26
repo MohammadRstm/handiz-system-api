@@ -11,6 +11,7 @@ using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.WorkEntries;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Execution.Abstraction;
 using ID_Indetails.api.Services.Projects.Abstraction;
@@ -87,7 +88,7 @@ public sealed record ProjectRow(
 public sealed record ProjectList(int Total, int Shown, IReadOnlyList<ProjectRow> Projects);
 
 /// <summary>The project list, as GET /api/projects returns it, plus the overdue rule.</summary>
-public sealed class ListProjectsTool(IProjectService projects) : ProtonTool<ListProjectsInput>
+public sealed class ListProjectsTool(IProjectService projects) : ProtonReadTool<ListProjectsInput>
 {
     private const int ScanPageSize = 100;
     private const int MaxScanPages = 5;
@@ -99,6 +100,12 @@ public sealed class ListProjectsTool(IProjectService projects) : ProtonTool<List
         "Rows carry hours and money only when this user may see them; money is all time, against the agreed revenue.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.List));
+
+    protected override ProtonShown ShownOf(ListProjectsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.PerBusiness(input.Domain, output, context, d => new ProtonResultPlace.Page(new OpenPageInput
+        {
+            Page = ProtonPage.Projects, Domain = ProtonResultPlace.DomainOf(d), ClientId = input.ClientId, Spot = ProtonSpot.ProjectsList,
+        })).NearWhen(input is not { Status: null, OwnerId: null, Search: null, OverdueOnly: false, Year: null, Quarter: null }, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(ListProjectsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -280,7 +287,7 @@ public sealed record ProjectCard(
 public sealed record ProtonNamed(long Id, string Name);
 
 /// <summary>One project, as GET /api/projects/{id} returns it. Money is left to get_project_financials.</summary>
-public sealed class GetProjectTool(IProjectService projects) : ProtonTool<ProjectIdInput>
+public sealed class GetProjectTool(IProjectService projects) : ProtonReadTool<ProjectIdInput>
 {
     public override string Name => "get_project";
 
@@ -291,6 +298,9 @@ public sealed class GetProjectTool(IProjectService projects) : ProtonTool<Projec
         "project and get_project_financials for its money.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.Get));
+
+    protected override ProtonShown ShownOf(ProjectIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.Project, input.ProjectId));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -335,7 +345,7 @@ public sealed record RequirementRow(
 
 public sealed record RequirementList(int Total, int Done, int Overdue, int ProgressPct, IReadOnlyList<RequirementRow> Requirements);
 
-public sealed class GetProjectRequirementsTool(IRequirementService requirements) : ProtonTool<RequirementsInput>
+public sealed class GetProjectRequirementsTool(IRequirementService requirements) : ProtonReadTool<RequirementsInput>
 {
     private const int MaxRows = 40;
 
@@ -347,6 +357,9 @@ public sealed class GetProjectRequirementsTool(IRequirementService requirements)
         "wanted, what was promised, or work asked for and not priced (set against the project's variation orders).";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<RequirementsController>(nameof(RequirementsController.List));
+
+    protected override ProtonShown ShownOf(RequirementsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnTab(input.ProjectId, ProtonProjectSection.Requirements, ProtonSpot.ProjectRequirements));
 
     protected override async Task<ProtonToolOutput> RunAsync(RequirementsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -401,7 +414,7 @@ public sealed record ProjectTeam(
 /// Who works on a project: on Design projects the people who logged hours (GET /api/projects/{id}/work), which have no
 /// member list; on Execution sites their staff.
 /// </summary>
-public sealed class GetProjectTeamTool(IProjectService projects, IWorkInsightsService insights) : ProtonTool<ProjectTeamInput>
+public sealed class GetProjectTeamTool(IProjectService projects, IWorkInsightsService insights) : ProtonReadTool<ProjectTeamInput>
 {
     private static readonly ProtonEndpoint ProjectWork = ProtonEndpoint.Of<WorkInsightsController>(nameof(WorkInsightsController.ProjectWork));
 
@@ -413,6 +426,11 @@ public sealed class GetProjectTeamTool(IProjectService projects, IWorkInsightsSe
         "for Execution sites it lists the site's staff, who oversee it.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.Get));
+
+    protected override ProtonShown ShownOf(ProjectTeamInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(output.ProjectDomain(input.ProjectId, context) == DomainCodes.Execution
+            ? ProtonResultPlace.OnSite(input.ProjectId, ProtonProjectPart.Staff, ProtonSpot.SiteStaff)
+            : ProtonResultPlace.OnTab(input.ProjectId, ProtonProjectSection.Contributors, ProtonSpot.ProjectContributors, output.Period));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectTeamInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -528,7 +546,7 @@ public sealed record ProjectFinancials(
 /// A project's money, as GET /api/projects/{id} includes it for people with financial access. The cost per hour is
 /// left out: on a one-person project it would be that person's rate.
 /// </summary>
-public sealed class GetProjectFinancialsTool(IProjectService projects) : ProtonTool<ProjectIdInput>
+public sealed class GetProjectFinancialsTool(IProjectService projects) : ProtonReadTool<ProjectIdInput>
 {
     public override string Name => "get_project_financials";
 
@@ -541,6 +559,11 @@ public sealed class GetProjectFinancialsTool(IProjectService projects) : ProtonT
         "client still owed and whether it was excused or written off then.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectsController>(nameof(ProjectsController.Get));
+
+    protected override ProtonShown ShownOf(ProjectIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OfProject(
+            input.ProjectId, output.ProjectDomain(input.ProjectId, context),
+            (ProtonProjectSection.Financials, ProtonSpot.ProjectProfit), (ProtonProjectPart.Overview, ProtonSpot.SiteMoney)));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -602,7 +625,7 @@ public sealed class GetProjectFinancialsTool(IProjectService projects) : ProtonT
 public sealed record SiteSummary(
     long ProjectId, string Title, int SiteExpenses, decimal? SiteExpensesCost, int ReportedLabourWeeks, decimal? GroundLabourCost, string? Currency, string? Note);
 
-public sealed class GetSiteSummaryTool(IProjectService projects, ISiteRecordsService siteRecords) : ProtonTool<ProjectIdInput>
+public sealed class GetSiteSummaryTool(IProjectService projects, ISiteRecordsService siteRecords) : ProtonReadTool<ProjectIdInput>
 {
     public override string Name => "get_site_summary";
 
@@ -613,6 +636,10 @@ public sealed class GetSiteSummaryTool(IProjectService projects, ISiteRecordsSer
     public override string? OnlyInDomain => DomainCodes.Execution;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<SiteRecordsController>(nameof(SiteRecordsController.Summaries));
+
+    protected override ProtonShown ShownOf(ProjectIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near(
+            "its expenses and its ground labour are separate parts of the page", ProtonResultPlace.OnSite(input.ProjectId, ProtonProjectPart.Expenses));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

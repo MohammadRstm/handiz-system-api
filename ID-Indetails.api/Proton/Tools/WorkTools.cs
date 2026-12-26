@@ -7,6 +7,7 @@ using ID_Indetails.api.DTO.Request.Reports;
 using ID_Indetails.api.DTO.Request.WorkEntries;
 using ID_Indetails.api.DTO.Response.Reports;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Files;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Common.Abstraction;
@@ -51,7 +52,7 @@ public sealed record WorkEntryRow(
 public sealed record WorkEntryList(DateOnly From, DateOnly To, int Total, int Shown, IReadOnlyList<WorkEntryRow> Entries);
 
 /// <summary>Logged work with its descriptions, as GET /api/work-entries returns it. Design only: Execution logs no hours.</summary>
-public sealed class ListWorkEntriesTool(IWorkEntryQueryService workEntries, IClock clock) : ProtonTool<WorkEntriesInput>
+public sealed class ListWorkEntriesTool(IWorkEntryQueryService workEntries, IClock clock) : ProtonReadTool<WorkEntriesInput>
 {
     public override string Name => "list_work_entries";
 
@@ -62,6 +63,11 @@ public sealed class ListWorkEntriesTool(IWorkEntryQueryService workEntries, IClo
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<WorkEntriesController>(nameof(WorkEntriesController.List));
+
+    protected override ProtonShown ShownOf(WorkEntriesInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.ForDays(
+            ProtonPage.Reports, output.Period, tab: ProtonPageTab.Entries, projectId: input.ProjectId, personId: input.UserId))
+            .NearWhen(input.ClientId is not null || input.Search is not null, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(WorkEntriesInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -141,7 +147,7 @@ public sealed record TimeSummary(
     string? Note);
 
 /// <summary>Hours added up for a period, as GET /api/reports/work computes them. Labour cost per person is left out.</summary>
-public sealed class GetTimeSummaryTool(IReportService reports) : ProtonTool<TimeSummaryInput>
+public sealed class GetTimeSummaryTool(IReportService reports) : ProtonReadTool<TimeSummaryInput>
 {
     private const int Top = 15;
     private const int TopClients = 10;
@@ -159,6 +165,11 @@ public sealed class GetTimeSummaryTool(IReportService reports) : ProtonTool<Time
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Work));
+
+    protected override ProtonShown ShownOf(TimeSummaryInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.ForDays(
+            ProtonPage.Reports, output.Period, tab: ProtonPageTab.Overview, spot: ProtonSpot.ReportsBreakdown, projectId: input.ProjectId, personId: input.UserId))
+            .NearWhen(input.ClientId is not null || input.InternalOnly, ProtonShown.WithoutFilter);
 
     protected override async Task<ProtonToolOutput> RunAsync(TimeSummaryInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -283,7 +294,7 @@ public sealed record WorkOverview(
     string Note);
 
 /// <summary>The Design dashboard's overview, as GET /api/reports/overview returns it.</summary>
-public sealed class GetWorkOverviewTool(IReportService reports) : ProtonTool<WorkOverviewInput>
+public sealed class GetWorkOverviewTool(IReportService reports) : ProtonReadTool<WorkOverviewInput>
 {
     public override string Name => "get_work_overview";
 
@@ -294,6 +305,10 @@ public sealed class GetWorkOverviewTool(IReportService reports) : ProtonTool<Wor
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Overview));
+
+    protected override ProtonShown ShownOf(WorkOverviewInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.ForDays(
+            ProtonPage.Dashboard, output.Period, DomainCodes.Design, spot: ProtonSpot.DashboardActivity));
 
     protected override async Task<ProtonToolOutput> RunAsync(WorkOverviewInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -339,7 +354,7 @@ public sealed record WorkEntryCommentRow(string Author, string Body, string At);
 public sealed record WorkEntryDetail(WorkEntryRow Entry, IReadOnlyList<WorkEntryCommentRow> Comments);
 
 /// <summary>One work entry with its comments, as GET /api/work-entries/{id} returns it (its attachment by name only).</summary>
-public sealed class GetWorkEntryTool(IWorkEntryQueryService workEntries, IClock clock) : ProtonTool<WorkEntryIdInput>
+public sealed class GetWorkEntryTool(IWorkEntryQueryService workEntries, IClock clock) : ProtonReadTool<WorkEntryIdInput>
 {
     public override string Name => "get_work_entry";
 
@@ -349,6 +364,9 @@ public sealed class GetWorkEntryTool(IWorkEntryQueryService workEntries, IClock 
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<WorkEntriesController>(nameof(WorkEntriesController.Get));
+
+    protected override ProtonShown ShownOf(WorkEntryIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.WorkEntry, input.WorkEntryId));
 
     protected override async Task<ProtonToolOutput> RunAsync(WorkEntryIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -384,7 +402,7 @@ public sealed record WorkEntryFileReadResult(long WorkEntryId, ProtonNamed Proje
 /// </summary>
 public sealed class ReadWorkEntryFileTool(
     IWorkEntryQueryService workEntries, IFileService files, ProtonFileReader reader, ICompanySettingsService company, IOptions<ProtonOptions> options)
-    : ProtonTool<ReadWorkEntryFileInput>
+    : ProtonReadTool<ReadWorkEntryFileInput>
 {
     public override string Name => "read_work_entry_file";
 
@@ -401,6 +419,9 @@ public sealed class ReadWorkEntryFileTool(
     public override int? TimeoutSeconds => 45;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<WorkEntriesController>(nameof(WorkEntriesController.Get));
+
+    protected override ProtonShown ShownOf(ReadWorkEntryFileInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.Of(ProtonRefType.WorkEntry, input.WorkEntryId));
 
     protected override async Task<ProtonToolOutput> RunAsync(ReadWorkEntryFileInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -462,7 +483,7 @@ public sealed record MyWorkInput
 }
 
 /// <summary>The user's own logged work, as GET /api/me/work-entries returns it: for employees, who see only their own.</summary>
-public sealed class ListMyWorkTool(IWorkEntryQueryService workEntries, IClock clock) : ProtonTool<MyWorkInput>
+public sealed class ListMyWorkTool(IWorkEntryQueryService workEntries, IClock clock) : ProtonReadTool<MyWorkInput>
 {
     public override string Name => "list_my_work";
 
@@ -472,6 +493,11 @@ public sealed class ListMyWorkTool(IWorkEntryQueryService workEntries, IClock cl
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<MyWorkController>(nameof(MyWorkController.ListEntries));
+
+    protected override ProtonShown ShownOf(MyWorkInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Near(
+            "the page has all of your entries by day, not only these days",
+            new ProtonResultPlace.Page(new OpenPageInput { Page = ProtonPage.MyWork, ProjectId = input.ProjectId, Spot = ProtonSpot.MyWorkEntries }));
 
     protected override async Task<ProtonToolOutput> RunAsync(MyWorkInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -496,7 +522,7 @@ public sealed record DeletedWorkRow(long Id, ProtonNamed Project, string Started
 /// The user's own work entries deleted lately, most recently deleted first, so one can be brought back. The app lists
 /// none: it restores right after a delete.
 /// </summary>
-public sealed class ListMyDeletedWorkTool(IWorkEntryQueryService workEntries, IClock clock) : ProtonTool<NoDeletedWorkInput>
+public sealed class ListMyDeletedWorkTool(IWorkEntryQueryService workEntries, IClock clock) : ProtonReadTool<NoDeletedWorkInput>
 {
     public override string Name => "list_my_deleted_work";
 
@@ -507,6 +533,9 @@ public sealed class ListMyDeletedWorkTool(IWorkEntryQueryService workEntries, IC
     public override string? OnlyInDomain => DomainCodes.Design;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<MyWorkController>(nameof(MyWorkController.ListEntries));
+
+    protected override ProtonShown ShownOf(NoDeletedWorkInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.Nowhere("deleted entries show on no page");
 
     protected override async Task<ProtonToolOutput> RunAsync(NoDeletedWorkInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

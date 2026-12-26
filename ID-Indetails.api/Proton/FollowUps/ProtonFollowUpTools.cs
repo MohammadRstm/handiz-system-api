@@ -2,7 +2,9 @@ using System.ComponentModel;
 using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Tools;
+using ID_Indetails.api.Proton.Ui;
 
 namespace ID_Indetails.api.Proton.FollowUps;
 
@@ -151,7 +153,7 @@ public sealed class CloseFollowUpTool : ProtonTool<CloseFollowUpInput>
 public sealed record ListFollowUpsInput;
 
 /// <summary>Everything Proton is keeping track of for the user, and the changes they confirmed for later.</summary>
-public sealed class ListFollowUpsTool(ProtonCommitmentService commitments, ProtonScheduledChangeService scheduled) : ProtonTool<ListFollowUpsInput>
+public sealed class ListFollowUpsTool(ProtonCommitmentService commitments, ProtonScheduledChangeService scheduled) : ProtonReadTool<ListFollowUpsInput>
 {
     public override string Name => "list_follow_ups";
 
@@ -163,6 +165,9 @@ public sealed class ListFollowUpsTool(ProtonCommitmentService commitments, Proto
         "These are the user's own notes to themselves, not Hourline's data: check Hourline with the other tools before saying a thing happened.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProtonController>(nameof(ProtonController.FollowUps));
+
+    protected override ProtonShown ShownOf(ListFollowUpsInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnPage(ProtonPage.ProtonFollowUps));
 
     protected override async Task<ProtonToolOutput> RunAsync(ListFollowUpsInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

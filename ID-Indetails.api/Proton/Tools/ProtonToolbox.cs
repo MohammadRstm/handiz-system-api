@@ -210,11 +210,15 @@ public sealed class ProtonToolbox(
                     Ui.ProtonPresentationRules.FormsFor(h.Dataset),
                     h.Dataset.Notes is { Count: > 0 } said ? said : null,
                     Ui.ProtonExtremes.Of(h.Dataset))).ToList();
+                // where in the app this user can see what a lookup found; the rest look nothing up
+                var shown = tool is IProtonReadTool read
+                    ? Ui.ProtonShownNote.Of(read.ShownOf(input, output, session.Context), await session.Context.ReachAsync(), session.Context)
+                    : null;
                 result = output.Proposal is { } proposal && tool is IProtonActionTool action
                     ? await ProposeAsync(session, action, input, proposal, output, watch, cancellationToken)
                     : output.FollowUp is { } followUp
                         ? await WriteFollowUpAsync(session, name, input, followUp, output, watch, cancellationToken)
-                        : Ok(name, input, new { status = "ok", basis = output.Basis, datasets = notes, data = output.Data }, output, watch);
+                        : Ok(name, input, new { status = "ok", basis = output.Basis, datasets = notes, shown, data = output.Data }, output, watch);
                 if (result.Status == ProtonToolStatus.Ok)
                 {
                     session.Context.Remember(output.Refs);

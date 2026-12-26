@@ -4,6 +4,7 @@ using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.Enums;
+using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
@@ -79,6 +80,10 @@ public sealed record ProjectCostBudget(
 /// <summary>What the budget tools say of a cost budget, in the same words.</summary>
 internal static class ProtonBudgets
 {
+    /// <summary>A project's budget on its own page: on a Design project's financials tab, a site's overview.</summary>
+    public static ProtonResultPlace PlaceOf(long projectId, string? domain) => ProtonResultPlace.OfProject(
+        projectId, domain, (ProtonProjectSection.Financials, ProtonSpot.ProjectBudget), (ProtonProjectPart.Overview, ProtonSpot.SiteBudget));
+
     public static string StandingRule { get; } =
         $"over: cost so far above the amount; used_up: exactly at it, nothing left and not over; near: past {BudgetRules.NearShare * 100:0}% of it; " +
         "within: the rest. A line has its own standing and the whole budget another: a line can be over while the project is within its budget";
@@ -101,7 +106,7 @@ internal static class ProtonBudgets
 /// A project's cost budget: each line (a Design department or expenses; a site's expense categories and ground labour)
 /// with its amount, the cost so far and what is left, the cost no line holds, and every version with its reason.
 /// </summary>
-public sealed class GetProjectBudgetTool(IProjectBudgetService budgets) : ProtonTool<ProjectIdInput>
+public sealed class GetProjectBudgetTool(IProjectBudgetService budgets) : ProtonReadTool<ProjectIdInput>
 {
     public override string Name => "get_project_budget";
 
@@ -115,6 +120,9 @@ public sealed class GetProjectBudgetTool(IProjectBudgetService budgets) : Proton
         "projects, get_budget_overview.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectBudgetsController>(nameof(ProjectBudgetsController.Get));
+
+    protected override ProtonShown ShownOf(ProjectIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonBudgets.PlaceOf(input.ProjectId, (output.Data as ProjectCostBudget)?.Domain));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -239,7 +247,7 @@ public sealed record BudgetOverview(
 /// The cost budgets of every project the caller may see, most pressing first, from one load: the same figures and rules
 /// as <see cref="GetProjectBudgetTool"/>, so the two never disagree. It loads every budgeted project's money, so it is heavy.
 /// </summary>
-public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : ProtonTool<BudgetOverviewInput>
+public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : ProtonReadTool<BudgetOverviewInput>
 {
     private const int MaxNoBudget = 25;
 
@@ -258,6 +266,11 @@ public sealed class GetBudgetOverviewTool(IProjectBudgetService budgets) : Proto
     public override bool Analyzes => true;
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectBudgetsController>(nameof(ProjectBudgetsController.Get));
+
+    protected override ProtonShown ShownOf(BudgetOverviewInput input, ProtonToolOutput output, ProtonToolContext context)
+        => output.Refs is [var worst, ..]
+            ? ProtonShown.Sources("no page lists every budget; each project's page has its own", ProtonBudgets.PlaceOf(worst.Id, worst.Domain))
+            : ProtonShown.Nowhere("no page lists every project's budget");
 
     protected override async Task<ProtonToolOutput> RunAsync(BudgetOverviewInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

@@ -1,6 +1,8 @@
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Response.Projects;
 using ID_Indetails.api.DTO.Response.WorkEntries;
+using ID_Indetails.api.Proton.Actions;
+using ID_Indetails.api.Proton.Ui;
 using ID_Indetails.api.Services.Projects.Abstraction;
 
 namespace ID_Indetails.api.Proton.Tools;
@@ -38,7 +40,7 @@ public sealed record ProjectDepartmentsCard(
 /// and, with financial:view, each one's share of the price, cost, hours and people. The history of the split only for whoever
 /// may read it.
 /// </summary>
-public sealed class GetProjectDepartmentsTool(IProjectDepartmentService departments) : ProtonTool<ProjectIdInput>
+public sealed class GetProjectDepartmentsTool(IProjectDepartmentService departments) : ProtonReadTool<ProjectIdInput>
 {
     private const int MaxHistory = 10;
 
@@ -55,6 +57,9 @@ public sealed class GetProjectDepartmentsTool(IProjectDepartmentService departme
         "Execution sites have no departments.";
 
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ProjectDepartmentsController>(nameof(ProjectDepartmentsController.Get));
+
+    protected override ProtonShown ShownOf(ProjectIdInput input, ProtonToolOutput output, ProtonToolContext context)
+        => ProtonShown.On(ProtonResultPlace.OnTab(input.ProjectId, ProtonProjectSection.Financials, ProtonSpot.ProjectDepartments));
 
     protected override async Task<ProtonToolOutput> RunAsync(ProjectIdInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

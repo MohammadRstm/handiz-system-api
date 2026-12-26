@@ -310,6 +310,7 @@ public static class ProtonServiceCollectionExtensions
         services.AddScoped<IProtonTool, SetPreferenceTool>();
         services.AddScoped<IProtonTool, RefreshPageTool>();
         services.AddScoped<IProtonTool, ShowSpotTool>(); // a part of the page the user is on
+        services.AddScoped<IProtonTool, ShowEvidenceTool>(); // the page behind an answer
         services.AddScoped<IProtonTool, PresentDataTool>();
         services.AddScoped<IProtonTool, AddUpTool>();
         services.AddScoped<IProtonTool, CalculateTool>(); // any other arithmetic

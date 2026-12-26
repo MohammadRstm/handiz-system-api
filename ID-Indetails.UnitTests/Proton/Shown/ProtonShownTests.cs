@@ -20,7 +20,7 @@ public class ProtonShownTests
     private static readonly string[] NotLookups =
     [
         "open_page", "open_record", "open_surface", "show_spot", "refresh_page", "set_preference", "fill_form", "offer_choices", "suggest_replies",
-        "present_data", "calculate", "add_up", "confirm_action", "cancel_action", "cancel_scheduled_change",
+        "show_evidence", "present_data", "calculate", "add_up", "confirm_action", "cancel_action", "cancel_scheduled_change",
         "keep_follow_up", "change_follow_up", "close_follow_up", "save_to_memory", "forget_from_memory",
     ];
 

@@ -13,8 +13,8 @@ namespace ID_Indetails.api.Proton.Agent;
 /// <summary>
 /// A question on the streaming endpoint. Every check runs before the first byte, so a refusal keeps its own status
 /// code through the usual exception handling. After that the answer goes out as Server-Sent Events: <c>status</c>
-/// (a fixed phrase per tool), <c>delta</c> (the answer as it is written), then <c>done</c> with the same reply the JSON
-/// endpoint gives, or <c>error</c> in the uniform error contract. A comment every 10 seconds keeps proxies from timing
+/// (a fixed phrase per tool), <c>delta</c> (the answer as it is written), <c>evidence</c> (the page behind it, when it
+/// has one), then <c>done</c> with the same reply the JSON endpoint gives, or <c>error</c> in the uniform error contract. A comment every 10 seconds keeps proxies from timing
 /// the connection out. If the person stops it or leaves, nothing more is sent: the question is still recorded, and any
 /// change it proposed is dropped.
 /// </summary>
@@ -73,6 +73,8 @@ internal sealed class ProtonEventStream(HttpResponse response, JsonSerializerOpt
         => SendAsync("status", new { text = phrase, tool }, cancellationToken);
 
     public Task DeltaAsync(int trip, string text, CancellationToken cancellationToken) => SendAsync("delta", new { trip, text }, cancellationToken);
+
+    public Task EvidenceAsync(Ui.ProtonEvidence evidence, CancellationToken cancellationToken) => SendAsync("evidence", evidence, cancellationToken);
 
     public Task DoneAsync(ProtonReplyResponse reply, CancellationToken cancellationToken) => SendAsync("done", reply, cancellationToken);
 

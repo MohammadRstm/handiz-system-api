@@ -24,6 +24,7 @@ public class ProtonToolNamesTests
     [Theory]
     [InlineData("suggest_replies")]
     [InlineData("offer_choices")]
+    [InlineData("show_evidence")]
     public void Buttons_under_the_answer_are_not_shown_as_tools(string tool) => ProtonToolNames.Of(tool).ShouldBeNull();
 
     [Fact]

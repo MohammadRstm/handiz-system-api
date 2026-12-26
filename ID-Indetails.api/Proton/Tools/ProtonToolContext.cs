@@ -231,6 +231,50 @@ public sealed class ProtonToolContext(
     /// <summary>A dataset a tool returned to this user in this conversation; null for any other id.</summary>
     public Ui.ProtonHeldDataset? Dataset(string id) => _datasets.GetValueOrDefault(id);
 
+    private readonly Dictionary<string, Ui.ProtonHeldPlace> _places = new(StringComparer.Ordinal);
+    private readonly List<Ui.ProtonHeldPlace> _newPlaces = [];
+
+    /// <summary>The number the next place's id takes ("s" and a number, counted per conversation).</summary>
+    public int NextPlace { get; private set; } = 1;
+
+    /// <summary>The places this question's lookups show on, for the conversation to keep.</summary>
+    public IReadOnlyList<Ui.ProtonHeldPlace> NewPlaces => _newPlaces;
+
+    /// <summary>The places the conversation holds from earlier questions.</summary>
+    public void HoldPlaces(IEnumerable<Ui.ProtonHeldPlace> places, int next)
+    {
+        foreach (var held in places)
+        {
+            _places[held.Id] = held;
+        }
+
+        NextPlace = Math.Max(NextPlace, next);
+    }
+
+    /// <summary>Keeps the place a result shows on, and gives its note the id show_evidence takes; a note of nowhere stays as it is.</summary>
+    public Ui.ProtonShownNote HoldPlace(Ui.ProtonShownNote note)
+    {
+        if (note.Where() is not { } place)
+        {
+            return note;
+        }
+
+        var held = new Ui.ProtonHeldPlace($"s{NextPlace++}", note.Fit, note.Why, place);
+        _places[held.Id] = held;
+        _newPlaces.Add(held);
+        return note with { Place = held.Id };
+    }
+
+    /// <summary>Forgets the place of a result the model never got (it was too large).</summary>
+    public void DropPlace(string id)
+    {
+        _places.Remove(id);
+        _newPlaces.RemoveAll(p => p.Id == id);
+    }
+
+    /// <summary>A place one of this conversation's lookups shows on; null for any other id.</summary>
+    public Ui.ProtonHeldPlace? Place(string id) => _places.GetValueOrDefault(id);
+
     private Ui.Targets.ProtonReach? _reach;
 
     /// <summary>What this user can open in the app, worked out once a question.</summary>

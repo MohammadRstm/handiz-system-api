@@ -89,6 +89,8 @@ public static class ProtonToolSearch
         "open_record", "open_page", "open_surface", "offer_choices", "suggest_replies", "present_data", "add_up", "calculate", "refresh_page",
         // the part of the page the user is on: offered with the open tools, whose spots it describes
         "show_spot",
+        // the page behind an explanation: chosen as the answer is about to be written, so never behind a search
+        "show_evidence",
         // the user's yes or no to a waiting card, in their own words: acted on first, so never behind a search
         "confirm_action", "cancel_action",
         // Proton's own notes about the user, saved by its own judgment: it can't search for a tool it doesn't know it needs

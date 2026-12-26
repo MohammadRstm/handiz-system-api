@@ -54,6 +54,9 @@ public sealed record ProtonToolResult(
 
     public Ui.ProtonUiCommand? UiCommand { get; init; }
 
+    /// <summary>Set by show_evidence: where the answer's figures show, opened for this user.</summary>
+    public Ui.ProtonEvidence? Evidence { get; init; }
+
     public IReadOnlyList<Ui.ProtonChoice>? Choices { get; init; }
 
     public IReadOnlyList<Ui.ProtonQuickReplyOption>? QuickReplies { get; init; }
@@ -212,12 +215,15 @@ public sealed class ProtonToolbox(
                     Ui.ProtonExtremes.Of(h.Dataset))).ToList();
                 // where in the app this user can see what a lookup found; the rest look nothing up
                 var shown = tool is IProtonReadTool read
-                    ? Ui.ProtonShownNote.Of(read.ShownOf(input, output, session.Context), await session.Context.ReachAsync(), session.Context)
+                    ? session.Context.HoldPlace(
+                        Ui.ProtonShownNote.Of(read.ShownOf(input, output, session.Context), await session.Context.ReachAsync(), session.Context))
                     : null;
                 result = output.Proposal is { } proposal && tool is IProtonActionTool action
                     ? await ProposeAsync(session, action, input, proposal, output, watch, cancellationToken)
                     : output.FollowUp is { } followUp
                         ? await WriteFollowUpAsync(session, name, input, followUp, output, watch, cancellationToken)
+                        : output.Evidence is { } evidence
+                        ? await ShowEvidenceAsync(session, name, input, evidence, output, watch)
                         : Ok(name, input, new { status = "ok", basis = output.Basis, datasets = notes, shown, data = output.Data }, output, watch);
                 if (result.Status == ProtonToolStatus.Ok)
                 {
@@ -226,6 +232,10 @@ public sealed class ProtonToolbox(
                 else
                 {
                     session.Context.Drop(held ?? []);
+                    if (shown?.Place is { } place)
+                    {
+                        session.Context.DropPlace(place);
+                    }
                 }
             }
             catch (ProtonToolInputException exception)
@@ -633,6 +643,41 @@ public sealed class ProtonToolbox(
         }
     }
 
+    /// <summary>
+    /// Opens the places an answer rests on, each through its open tool with that tool's own checks. The model is told
+    /// what the user is given, and that the app decides whether the page opens, so it neither promises nor claims it.
+    /// </summary>
+    private async Task<ProtonToolResult> ShowEvidenceAsync(
+        ProtonToolSession session, string name, JsonElement input, Ui.ProtonEvidenceAsked asked, ProtonToolOutput output, Stopwatch watch)
+    {
+        var opened = new Dictionary<string, Ui.ProtonEvidencePlace>(StringComparer.Ordinal);
+        foreach (var held in asked.Links.Prepend(asked.Main).OfType<Ui.ProtonHeldPlace>().DistinctBy(p => p.Id))
+        {
+            if (await OpenAsync(session, name, held.Place) is { } opens)
+            {
+                opened[held.Id] = new Ui.ProtonEvidencePlace(opens, held.Fit, held.Why);
+            }
+        }
+
+        var evidence = Ui.ProtonEvidenceRules.Of(
+            asked.Main is { } main ? opened.GetValueOrDefault(main.Id) : null,
+            asked.Links.Select(l => opened.GetValueOrDefault(l.Id)).OfType<Ui.ProtonEvidencePlace>().ToList());
+        if (evidence is null)
+        {
+            return Fail(name, input, ProtonToolStatus.Refused, "None of these pages opens for this user now. Write your answer without them.", watch);
+        }
+
+        var model = new
+        {
+            status = "ok",
+            main = evidence.Main?.Opens.Label,
+            links = evidence.Links.Select(l => l.Opens.Label).ToList(),
+            note = "The user gets these with your answer: the app opens the main page beside the chat, or offers it as a button when they are in the middle "
+                + "of something, so don't say it is open. Nothing else is on their screen yet: write your whole answer now.",
+        };
+        return Ok(name, input, model, output, watch) with { Evidence = evidence };
+    }
+
     private static ProtonToolResult Tracked(
         string name, JsonElement input, string status, ProtonCommitmentChangeKind kind, ProtonCommitmentResponse commitment, string note,
         FollowUps.ProtonCommitmentService commitments, ProtonToolOutput output, Stopwatch watch)
@@ -818,10 +863,7 @@ public sealed class ProtonToolbox(
 
         foreach (var each in place is ProtonResultPlace.FirstOf first ? first.Places : [place])
         {
-            // a part this user isn't shown, or a row that is gone, still opens its page, at the top
-            var command = await OpenAsync(session, name, each)
-                ?? (each.WithoutSpot is { } plain ? await OpenAsync(session, name, plain) : null);
-            if (command is not null)
+            if (await OpenAsync(session, name, each) is { } command)
             {
                 return command;
             }
@@ -835,8 +877,14 @@ public sealed class ProtonToolbox(
         ? ""
         : $" The app has opened {opens.Label} to show it: mention that in a few words, and don't open anything else for it.";
 
-    /// <summary>Opens one place as its open tool would for this user, or nothing when it won't open for them.</summary>
+    /// <summary>
+    /// Opens one place as its open tool would for this user, or nothing when it won't open for them. A part they aren't
+    /// shown, or a row that is gone, still opens its page, at the top.
+    /// </summary>
     private async Task<Ui.ProtonUiCommand?> OpenAsync(ProtonToolSession session, string name, ProtonResultPlace place)
+        => await OpenAsItIsAsync(session, name, place) ?? (place.WithoutSpot is { } plain ? await OpenAsItIsAsync(session, name, plain) : null);
+
+    private async Task<Ui.ProtonUiCommand?> OpenAsItIsAsync(ProtonToolSession session, string name, ProtonResultPlace place)
     {
         if (place.Opener is not { } opener || session.Tools.FirstOrDefault(t => t.Name == opener.Tool) is not { } open)
         {
@@ -855,7 +903,7 @@ public sealed class ProtonToolbox(
             // a place this user can't open (a tab, a page, a record they don't see) is no failure: nothing opens
             var refused = exception is AppException or ProtonToolInputException or ValidationException;
             _log.Log(refused ? LogLevel.Information : LogLevel.Warning, refused ? null : exception,
-                "Proton action {Tool} succeeded; its result's place ({Opener}) didn't open: {Reason}.", name, opener.Tool, exception.GetType().Name);
+                "Proton tool {Tool} went through; a place it shows on ({Opener}) didn't open: {Reason}.", name, opener.Tool, exception.GetType().Name);
             return null;
         }
     }

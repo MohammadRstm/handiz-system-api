@@ -100,6 +100,34 @@ public class ProtonSpotsTests
         }
     }
 
+    /// <summary>A strip's figures are its own, each once; a list isn't a strip, and every figure is on a strip that can show it.</summary>
+    [Fact]
+    public void A_strips_figures_are_named_once_and_every_figure_is_on_a_strip()
+    {
+        foreach (var (spot, spec) in ProtonSpots.All.Where(s => s.Value.Figures.Count > 0))
+        {
+            spec.Figures.ShouldBeUnique();
+            spec.Rows.ShouldBeNull($"{spot} is a strip of figures, not a list");
+        }
+
+        ProtonSpots.All.Values.SelectMany(s => s.Figures).Distinct().ShouldBe(Enum.GetValues<ProtonSpotFigure>(), ignoreOrder: true);
+    }
+
+    [Fact]
+    public void A_figure_the_strip_doesnt_have_is_refused_with_its_list()
+    {
+        var strip = ProtonSpots.All[ProtonSpot.FinancialsFigures];
+        ProtonSpots.Figure(strip, ProtonSpotFigure.Margin).ShouldBe(ProtonSpotFigure.Margin);
+        ProtonSpots.Figure(strip, null).ShouldBeNull();
+        ProtonSpots.Figure(null, null).ShouldBeNull();
+
+        Should.Throw<ProtonToolInputException>(() => ProtonSpots.Figure(strip, ProtonSpotFigure.Visitors)).Message
+            .ShouldContain("have no visitors: only revenue, labour, expenses, profit, margin");
+        // a part that isn't a strip, or no part at all
+        Should.Throw<ProtonToolInputException>(() => ProtonSpots.Figure(ProtonSpots.All[ProtonSpot.ClientsList], ProtonSpotFigure.Revenue)).Message.ShouldContain("strip of figures");
+        Should.Throw<ProtonToolInputException>(() => ProtonSpots.Figure(null, ProtonSpotFigure.Revenue)).Message.ShouldContain("strip of figures");
+    }
+
     /// <summary>Two parts of one page never share a label: the app names the part it couldn't find by it.</summary>
     [Fact]
     public void A_pages_parts_have_their_own_labels()
@@ -198,6 +226,7 @@ public class ProtonSpotsTests
         }
 
         glossary.ShouldContain("clients_list (the clients table, all clients; row_id)");
+        glossary.ShouldContain("client_activity (projects and hours at the top; figure projects/hours)");
         ProtonTargets.PageGlossary(ProtonReach.Everything).ShouldContain("spot clients_figures/clients_charts/clients_list");
         ProtonTargets.RecordGlossary(ProtonReach.Everything).ShouldContain("spot campaign_brief/campaign_posts");
     }

@@ -10,8 +10,9 @@ namespace ID_Indetails.api.Proton.Ui;
 
 /// <summary>
 /// Puts the spots table on the ProtonSpot schema of the API document (x-proton-spots): for each spot, the command that
-/// opens its place (<see cref="ProtonSpots.Opens"/>, on record 1) and the kind of record its rows are. The app's
-/// api:types script keeps it next to its types, and its tests open each place with it to find the spot's marker there.
+/// opens its place (<see cref="ProtonSpots.Opens"/>, on record 1), the kind of record its rows are, and the figures a
+/// strip has. The app's api:types script keeps it next to its types, and its tests open each place with it to find the
+/// spot's marker there.
 /// </summary>
 public sealed class ProtonSpotsSchemaTransformer(IOptions<Microsoft.AspNetCore.Mvc.JsonOptions> json) : IOpenApiSchemaTransformer
 {
@@ -42,6 +43,11 @@ public sealed class ProtonSpotsSchemaTransformer(IOptions<Microsoft.AspNetCore.M
             if (spec.Rows is { } rows)
             {
                 entry["rows"] = ProtonTargets.Name(rows);
+            }
+
+            if (spec.Figures.Count > 0)
+            {
+                entry["figures"] = new JsonArray([.. spec.Figures.Select(f => (JsonNode)ProtonTargets.Name(f))]);
             }
 
             table[ProtonSpots.Name(spot)] = entry;

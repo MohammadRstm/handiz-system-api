@@ -67,6 +67,23 @@ public static class ProtonTargets
             takes.Add("project_id");
         }
 
+        if (reach.ByPerson.Contains(key))
+        {
+            takes.Add("person_id");
+        }
+
+        if (page.Days is { } days)
+        {
+            // the tabs that don't follow the page's period, of the ones open to them
+            var months = reach.Pages[key].Where(days.ByMonth.Contains).Select(Name).ToList();
+            var standing = reach.Pages[key].Where(days.Standing.Contains).Select(Name).ToList();
+            takes.Add("a period" + (months.Count + standing.Count == 0 ? "" : $" ({string.Join("; ", new[]
+            {
+                months.Count == 0 ? null : $"{string.Join('/', months)}: one year and month",
+                standing.Count == 0 ? null : $"{string.Join('/', standing)}: none",
+            }.OfType<string>())})"));
+        }
+
         takes.AddRange(page.Options.Select(o => $"option {Name(o)}"));
         if (ProtonSpots.OfPage(key).Where(reach.Spots.Contains).ToList() is { Count: > 0 } spots)
         {

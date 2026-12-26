@@ -19,7 +19,7 @@ public sealed class OpenAiVoiceTranscriber(IHttpClientFactory clients, IOptions<
 
     private ProtonVoiceOptions Voice => options.Value.Voice;
 
-    public async Task<string> TranscribeAsync(VoiceRecording recording, CancellationToken cancellationToken)
+    public async Task<VoiceWords> TranscribeAsync(VoiceRecording recording, CancellationToken cancellationToken)
     {
         using var content = new MultipartFormDataContent();
         var file = new ByteArrayContent(recording.Data);
@@ -56,7 +56,8 @@ public sealed class OpenAiVoiceTranscriber(IHttpClientFactory clients, IOptions<
         try
         {
             using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-            return json.RootElement.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() ?? string.Empty : string.Empty;
+            var words = json.RootElement.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
+            return new VoiceWords(words ?? string.Empty, SecondsOf(json.RootElement) ?? SecondsAtRecordersRate(recording.Data.Length));
         }
         catch (JsonException)
         {
@@ -64,6 +65,16 @@ public sealed class OpenAiVoiceTranscriber(IHttpClientFactory clients, IOptions<
             throw new VoiceTranscriptionException(false, "The provider's answer couldn't be read.");
         }
     }
+
+    /// <summary>The time the provider counted (<c>usage: {type: "duration", seconds}</c>); null from a model that counts tokens instead.</summary>
+    private static int? SecondsOf(JsonElement answer)
+        => answer.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object
+            && usage.TryGetProperty("seconds", out var seconds) && seconds.ValueKind == JsonValueKind.Number
+            ? (int)Math.Ceiling(seconds.GetDouble())
+            : null;
+
+    /// <summary>An estimate when the provider gives no time: the app records speech at 32 kbit/s, which is 4,000 bytes a second.</summary>
+    private static int SecondsAtRecordersRate(int bytes) => (int)Math.Ceiling(bytes / 4_000d);
 
     /// <summary>The provider tells the format from the name's extension.</summary>
     private static string Extension(VoiceRecording recording) => recording.MimeType.ToLowerInvariant() switch

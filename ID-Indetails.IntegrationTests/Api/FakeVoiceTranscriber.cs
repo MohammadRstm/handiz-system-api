@@ -10,12 +10,15 @@ public sealed class FakeVoiceTranscriber : IVoiceTranscriber
     /// <summary>What every recording says.</summary>
     public string Words { get; set; } = "The slab was poured this morning.";
 
+    /// <summary>How long every recording is, as the provider counts it.</summary>
+    public int Seconds { get; set; } = 6;
+
     /// <summary>Set to refuse every recording (true: for good; false: busy, try later).</summary>
     public bool? Refuse { get; set; }
 
     public List<VoiceRecording> Heard { get; } = [];
 
-    public Task<string> TranscribeAsync(VoiceRecording recording, CancellationToken cancellationToken)
+    public Task<VoiceWords> TranscribeAsync(VoiceRecording recording, CancellationToken cancellationToken)
     {
         lock (_lock)
         {
@@ -24,6 +27,6 @@ public sealed class FakeVoiceTranscriber : IVoiceTranscriber
 
         return Refuse is { } permanent
             ? throw new VoiceTranscriptionException(permanent, permanent ? "Refused." : "Busy.")
-            : Task.FromResult(Words);
+            : Task.FromResult(new VoiceWords(Words, Seconds));
     }
 }

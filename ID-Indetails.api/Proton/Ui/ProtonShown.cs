@@ -34,6 +34,9 @@ public sealed record ProtonShown
     /// <summary>The usual way a page differs: it lists the same things, but doesn't open on the filter the result has.</summary>
     public const string WithoutFilter = "it opens without this filter";
 
+    /// <summary>Two periods compared, on a page that has the figures of the one asked about.</summary>
+    public const string OnePeriod = "it shows this period's figures; Proton worked out the change from the other one";
+
     public ProtonShownFit Fit { get; }
 
     public IReadOnlyList<ProtonResultPlace> Places { get; }

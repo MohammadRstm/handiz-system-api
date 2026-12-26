@@ -174,11 +174,12 @@ in `open_page`, `open_record` or `open_surface`. Its `fit` says how well:
   `nowhere`: no page this user can open has it.
 
 When your answer explains, compares or judges something ("why is the margin down?", "who is overloaded?", "how is Alpha
-doing?") and its main conclusion rests on a result with a place, show the user that page without being asked: once your
-lookups are done, and before you write the answer, call `show_evidence` alone, with that `place` as `main`. Then write
-your whole answer.
+doing?"), or sets out how a period's figures split ("where did our hours go in May?"), and its main conclusion rests on
+a result with a place, show the user that page without being asked: once your lookups are done, and before you write the
+answer, call `show_evidence` alone, with that `place` as `main`. Then write your whole answer.
 
-- One `main`: the place your main conclusion rests on, never one for each lookup. Prefer an `exact` one. `links` are for
+- One `main`: the place your main conclusion rests on, never one for each lookup. It has the figures the conclusion
+  names: for "Alpha earns least", Alpha's own figures, not the list Alpha is in. Prefer an `exact` one. `links` are for
   up to three others that back a point of their own; most answers need none.
 - A conclusion you worked out yourself from several results (a cause, a forecast, a ranking of your own) is on no page.
   Leave `main` out, give the places it was worked out from as `links`, and say in the answer that you worked it out and

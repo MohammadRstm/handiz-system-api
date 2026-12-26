@@ -145,8 +145,15 @@ public class ProtonShownFiguresTests(ProtonApiFactory api) : IClassFixture<Proto
         (opened.Id, opened.Section, opened.Spot).ShouldBe((project.Id, ProtonProjectSection.Financials, ProtonSpot.ProjectProfit));
         money["agreed_revenue"]!.GetValue<decimal>().ShouldBe(9_000);
 
-        // compared or grouped here, so on no page: the place has what it came from
-        (_, fit, opened) = await LookThenOpenAsync(superAdmin, "compare_money", new { domain = "design" }, InMarch);
+        // the page has the compared period's own figures, without the change
+        (var compared, fit, opened) = await LookThenOpenAsync(superAdmin, "compare_money", new { domain = "design" }, InMarch);
+        fit.ShouldBe("near");
+        Days(opened).ShouldBe(March);
+        compared["received"]!["current"]!.GetValue<decimal>().ShouldBe(summary["revenue"]!.GetValue<decimal>());
+        compared["cost"]!["current"]!.GetValue<decimal>().ShouldBe(summary["cost"]!["total"]!.GetValue<decimal>());
+
+        // grouped here, so on no page: the place has what it came from
+        (_, fit, opened) = await LookThenOpenAsync(superAdmin, "analyze_money", new { domain = "design" }, InMarch);
         fit.ShouldBe("sources");
         Days(opened).ShouldBe(March);
     }

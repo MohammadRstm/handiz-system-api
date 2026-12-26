@@ -723,7 +723,7 @@ public sealed class ProtonChatAgent(
                     turn.Messages.Add(new MessageParam { Role = Role.User, Content = results });
                     budget.EndRound();
                     // the answer comes next, so its page can open while it is written; beside a lookup it waits for the reply
-                    if (listener is not null && !turn.EvidenceTold && run.All(t => ButtonTools.Contains(t.Name)) && EvidenceOf(turn, tools.Context) is { } evidence)
+                    if (listener is not null && !turn.EvidenceTold && run.All(t => LooksNothingUp(t.Name)) && EvidenceOf(turn, tools.Context) is { } evidence)
                     {
                         turn.EvidenceTold = true;
                         await listener.EvidenceAsync(evidence, cancellationToken);
@@ -1049,6 +1049,9 @@ public sealed class ProtonChatAgent(
     {
         "save_to_memory", "forget_from_memory", "keep_follow_up", "change_follow_up", "close_follow_up",
     };
+
+    /// <summary>A call that finds nothing out, so the answer can follow it: something added to the answer, a note, or a sum over what is already there.</summary>
+    private static bool LooksNothingUp(string tool) => ButtonTools.Contains(tool) || NoteTools.Contains(tool) || tool == "calculate";
 
     /// <summary>Text at least this long beside a note or a lookup may be the answer, not a line on the way to it ("I'll remember that").</summary>
     private const int AnswerLength = 200;

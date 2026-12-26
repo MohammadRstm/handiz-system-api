@@ -6,7 +6,7 @@ namespace ID_Indetails.api.Proton.Tools;
 
 public sealed record ShowEvidenceInput
 {
-    [Description("The place whose page shows what your main conclusion rests on: a shown.place from a result in this conversation, such as s3. " +
+    [Description("The place whose page has the figures your main conclusion names: a shown.place from a result in this conversation, such as s3. " +
         "Leave it out when you worked the conclusion out yourself and no page shows it.")]
     public string? Main { get; init; }
 
@@ -25,7 +25,7 @@ public sealed class ShowEvidenceTool : ProtonTool<ShowEvidenceInput>
 
     public override string Description =>
         "Show the user the page behind your answer. Call it once, alone, when your lookups are done and just before you write an answer that explains, " +
-        "compares or judges something: main is the one place your main conclusion rests on, links are up to 3 others. The app opens the main page beside " +
+        "compares or judges something, or sets out how a period's figures split: main is the one place your main conclusion rests on, links are up to 3 others. The app opens the main page beside " +
         "the chat, or offers it as a button when the user is in the middle of something. Not for a single fact, a how-to, a change, or when the user " +
         "asked you to open something (use the open tools).";
 

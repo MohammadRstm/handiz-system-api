@@ -101,9 +101,9 @@ public class ProtonEvidenceTests(ProtonApiFactory api) : IClassFixture<ProtonApi
     {
         var (superAdmin, _) = await StartAsync();
         api.Anthropic.Reply(
-            FakeAnthropic.ToolUse("compare_money", InMarch),
+            FakeAnthropic.ToolUse("analyze_money", InMarch),
             FakeAnthropic.ToolUse("show_evidence", new { main = "s1" }),
-            FakeAnthropic.Text("I worked it out from March and February."));
+            FakeAnthropic.Text("I grouped March's money by client."));
 
         var evidence = (await AskAsync(superAdmin)).Evidence.ShouldNotBeNull();
 
@@ -111,6 +111,25 @@ public class ProtonEvidenceTests(ProtonApiFactory api) : IClassFixture<ProtonApi
         var link = evidence.Links.ShouldHaveSingleItem();
         link.Fit.ShouldBe(ProtonShownFit.Sources);
         link.Differs.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task A_comparison_shows_its_own_period_and_a_sum_beside_it_doesnt_hold_the_page_back()
+    {
+        var (superAdmin, _) = await StartAsync();
+        api.Anthropic.Reply(
+            FakeAnthropic.ToolUse("compare_money", InMarch),
+            FakeAnthropic.Blocks("tool_use",
+                new { type = "tool_use", id = "toolu_1", name = "calculate", input = new { label = "difference", expression = "3 - 2" } },
+                new { type = "tool_use", id = "toolu_2", name = "show_evidence", input = new { main = "s1" } }),
+            FakeAnthropic.Text("March cost more than February."));
+
+        var events = await StreamAsync(superAdmin);
+
+        events.FindIndex(e => e.Name == "evidence").ShouldBeInRange(0, events.FindIndex(e => e.Name == "delta") - 1);
+        var main = events[^1].Data.Deserialize<ProtonReplyResponse>(Json)!.Evidence!.Main!;
+        (main.Fit, main.Differs).ShouldBe((ProtonShownFit.Near, ProtonShown.OnePeriod));
+        (main.Opens.Page, main.Opens.From, main.Opens.To).ShouldBe((ProtonPage.Financials, new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)));
     }
 
     [Fact]

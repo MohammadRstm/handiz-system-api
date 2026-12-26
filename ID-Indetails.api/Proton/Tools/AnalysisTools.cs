@@ -201,10 +201,10 @@ public sealed class CompareWorkTool(ProtonAnalysisService analysis) : ProtonRead
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<ReportsController>(nameof(ReportsController.Work));
 
     protected override ProtonShown ShownOf(CompareWorkInput input, ProtonToolOutput output, ProtonToolContext context)
-        => ProtonShown.Sources(
-            "the change is worked out here; the report has one period at a time",
-            ProtonResultPlace.ForDays(
-                ProtonPage.Reports, output.Period, tab: ProtonPageTab.Overview, spot: ProtonSpot.ReportsBreakdown, projectId: input.ProjectId, personId: input.PersonId));
+        => ProtonShown.On(ProtonResultPlace.ForDays(
+                ProtonPage.Reports, output.Period, tab: ProtonPageTab.Overview, spot: ProtonSpot.ReportsBreakdown, projectId: input.ProjectId, personId: input.PersonId))
+            .NearWhen(input.ClientId is not null, ProtonShown.WithoutFilter)
+            .NearWhen(input.CompareWith != ProtonComparison.None, ProtonShown.OnePeriod);
 
     protected override async Task<ProtonToolOutput> RunAsync(CompareWorkInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {
@@ -419,9 +419,9 @@ public sealed class CompareMoneyTool(ProtonAnalysisService analysis) : ProtonRea
     public override ProtonEndpoint Endpoint { get; } = ProtonEndpoint.Of<FinanceController>(nameof(FinanceController.Summary));
 
     protected override ProtonShown ShownOf(CompareMoneyInput input, ProtonToolOutput output, ProtonToolContext context)
-        => ProtonShown.Sources(
-            "the change is worked out here; the page has one period at a time",
-            ProtonShown.EachBusiness(input.Domain, context, d => ProtonResultPlace.ForDays(ProtonPage.Financials, output.Period, d, spot: ProtonSpot.FinancialsFigures)));
+        => ProtonShown.On(
+                ProtonShown.EachBusiness(input.Domain, context, d => ProtonResultPlace.ForDays(ProtonPage.Financials, output.Period, d, spot: ProtonSpot.FinancialsFigures)))
+            .NearWhen(input.CompareWith != ProtonComparison.None, ProtonShown.OnePeriod);
 
     protected override async Task<ProtonToolOutput> RunAsync(CompareMoneyInput input, ProtonToolContext context, CancellationToken cancellationToken)
     {

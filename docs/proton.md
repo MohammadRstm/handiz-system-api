@@ -836,8 +836,8 @@ page behind it and never by a page that shows something else. What Proton does w
   | `fit` | What it means | Example |
   |---|---|---|
   | `exact` | the page has the same figures, for the same days | `get_domain_finance`: Financials on those days |
-  | `near` | the same kind, but not quite these; `why` says how they differ | `list_payments` over a month: the page lists only the latest |
-  | `sources` | the tool worked the result out and no page has it; the place has what it came from | `compare_work`: the work report, one period at a time |
+  | `near` | the same kind, but not quite these; `why` says how they differ | `compare_money`: Financials on the days asked about, without the change |
+  | `sources` | the tool worked the result out and no page has it; the place has what it came from | `compare_projects`: the table lists them one by one |
   | `nowhere` | no page has it, nor what it came from | `simulate_business_scenario` |
 
   A filter the page doesn't open on turns `exact` into `near` (`NearWhen`), and a result over both businesses on a page
@@ -857,9 +857,9 @@ page behind it and never by a page that shows something else. What Proton does w
 
 ### Showing the page behind an answer (26 December 2026)
 
-When an answer explains, compares or judges something, Proton shows the page its main conclusion rests on, without being
-asked: the app opens it beside the chat while the answer is written, scrolls to the part and lights it up, or offers it
-as a button. Up to three other pages behind the answer are links under it.
+When an answer explains, compares or judges something, or sets out how a period's figures split, Proton shows the page
+its main conclusion rests on, without being asked: the app opens it beside the chat while the answer is written, scrolls
+to the part and lights it up, or offers it as a button. Up to three other pages behind the answer are links under it.
 
 - **Proton chooses, from what its lookups gave it.** `show_evidence` (`main`, `links`) takes only `place` ids from
   results in the chat, so it can't name a page that shows something else. The prompt (`navigation.md`, "The page behind
@@ -871,7 +871,8 @@ as a button. Up to three other pages behind the answer are links under it.
   out from (`sources`), or a window over a page, is a link. So is everything while a card waits for an answer, or when
   the app already goes somewhere they asked for or fills a form.
 - **Once a question.** The stream sends `evidence` before the answer's first word, and the reply has the same in
-  `evidence`: `{main, links}`, each `{opens, fit, differs}`. `opens` is the same command as for "open …".
+  `evidence`: `{main, links}`, each `{opens, fit, differs}`. `opens` is the same command as for "open …". Asked for
+  beside another lookup it comes only with the reply, as more may follow; a sum or a note beside it doesn't count.
 - **The app decides whether to move them** (the client's `proton/guidance`). It opens the page only when that takes
   nothing from the person: the chat stays beside the page (not a phone, not Proton's own page), no window is open,
   nothing they typed is still in a field, and they haven't clicked, scrolled or typed on the page since they asked.

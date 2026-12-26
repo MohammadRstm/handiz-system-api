@@ -363,8 +363,8 @@ public sealed class GetCompanySummaryTool(
     public override ProtonEndpoint Endpoint { get; } = ProtonAnalysisService.ProjectList;
 
     protected override ProtonShown ShownOf(CompanySummaryInput input, ProtonToolOutput output, ProtonToolContext context)
-        => ProtonShown.Sources(
-            "drawn from several pages",
+        => ProtonShown.Near(
+            "it has the period's main figures; Proton drew the rest from other pages",
             [
                 ProtonResultPlace.ForDays(ProtonPage.CompanyOverview, output.Period),
                 .. ProtonShown.EachBusiness(null, context, d => ProtonResultPlace.ForDays(ProtonPage.Dashboard, output.Period, d)),

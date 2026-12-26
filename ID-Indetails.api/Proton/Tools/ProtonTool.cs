@@ -144,6 +144,9 @@ public sealed record ProtonToolOutput(object Data, IReadOnlyList<ProtonRef> Refs
     /// <summary>Set by present_data: the chart, table or figures shown with the answer.</summary>
     public Ui.ProtonBlock? Block { get; init; }
 
+    /// <summary>Set by show_evidence: the places the answer rests on. The toolbox opens them for the user once the tool has returned.</summary>
+    public Ui.ProtonEvidenceAsked? Evidence { get; init; }
+
     /// <summary>Set by read_project_file: what the model looks at itself (pictures, a PDF's pages), after the data.</summary>
     public IReadOnlyList<ProtonAttachment>? Attachments { get; init; }
 

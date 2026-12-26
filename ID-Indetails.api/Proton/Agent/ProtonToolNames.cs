@@ -71,8 +71,8 @@ public static class ProtonToolNames
         ["suggest_social_boosts"] = "Boost ideas",
     };
 
-    /// <summary>Only add buttons under the answer: nothing was looked up, so nothing is named.</summary>
-    private static readonly HashSet<string> Unnamed = new(StringComparer.Ordinal) { "suggest_replies", "offer_choices" };
+    /// <summary>Only add buttons under the answer, or the page behind it: nothing was looked up, so nothing is named.</summary>
+    private static readonly HashSet<string> Unnamed = new(StringComparer.Ordinal) { "suggest_replies", "offer_choices", "show_evidence" };
 
     private static readonly string[] Verbs = ["get_", "list_", "read_", "analyze_", "look_at_"];
 

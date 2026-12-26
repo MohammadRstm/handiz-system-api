@@ -78,6 +78,9 @@ public sealed record ProtonShown
 /// </summary>
 public sealed record ProtonShownNote(ProtonShownFit Fit)
 {
+    /// <summary>The place's id in this chat, which show_evidence takes; none when it shows nowhere.</summary>
+    public string? Place { get; init; }
+
     public OpenRecordInput? OpenRecord { get; init; }
 
     public OpenPageInput? OpenPage { get; init; }
@@ -87,6 +90,15 @@ public sealed record ProtonShownNote(ProtonShownFit Fit)
     public string? Why { get; init; }
 
     private const string OtherDays = "the page can't open on this period, so it opens on its own";
+
+    /// <summary>The place this note names, for the open tools; null when it shows nowhere.</summary>
+    internal ProtonResultPlace? Where() => this switch
+    {
+        { OpenRecord: { } record } => new ProtonResultPlace.Record(record),
+        { OpenPage: { } page } => new ProtonResultPlace.Page(page),
+        { OpenSurface: { } surface } => new ProtonResultPlace.Surface(surface),
+        _ => null,
+    };
 
     /// <summary>
     /// The first place this user can open, of what <paramref name="reach"/> says is theirs: a part they don't have is

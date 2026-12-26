@@ -510,6 +510,7 @@ Proton has no browser, DOM, script or screenshot control. Design and decisions:
 | `open_page` | Opens one page from a fixed list: dashboard, projects (optionally one client's), clients, people, financials (optionally a tab: `overview`, `projects`, `clients`, `billing`, `costs` or `insights`, the domain's Financial Intelligence: its risks and spending, and Design's labour), meetings, activity, reports (optionally its `utilization` tab), company overview, company expenses, in the Website area its projects, analytics, services, locations, contact, site and staff, in the Leads area its leads (one lead with `lead_id`), searches and setup, and in the Talent area `talent_jobs` and `talent_applicants` | Each page needs its endpoint's permission, e.g. financials needs `financial:view` (its `insights` tab also `GET /api/finance/insights/{domain}/risks`'s, `financial:view` too), reports `report:view` (its `utilization` tab also `GET /api/reports/utilization`'s, `report:view` too; a tab only on the page that has it, otherwise invalid), the Website pages `website:view` or `website:manage` (analytics `website_analytics:view`), and the Website area must be one the user sees; the Leads pages need `lead_search:view` and the Leads area, and `lead_id` is checked to be a lead and allowed only on `lead_search_leads`. The person's own pages (`my_work`, Design only, and `my_profile`) open only for employees; `calendar` (the meetings they see and what Proton keeps track of for them, by month, optionally on a `year` and `month`) opens for everyone in Design or Execution since 16 Dec 2026. Site staff (Execution employees) have no projects or meetings page: they work from `my_sites` and `daily_log`, which open for them, as `pocket` (`financial:view`) and `site_logs` (`site_log:view_all`) open for admins in Execution. |
 | `offer_choices` | Shows 2–6 matches as buttons when a name is ambiguous, or 2–6 fixed answers to Proton's question (`replies`: a period, `design` / `execution`, `yes` / `no`) | Only records a tool returned in the conversation, and only businesses the user can see; labels come from the records or the app, not from the model. No yes/no while a card is pending |
 | `suggest_replies` | Offers up to 3 short next things the user might say (60 characters each, one line) | None while a card is pending; a tap sends only its place in the list. Added before any answer is written, they are refused, twice at most, and then the model is given no tools so it can only write; an answer never opens by pointing at something "above", and one written again after the buttons is shown once (`ProtonAnswerRules`) |
+| `show_evidence` | Shows the page behind an answer that explains something: one main page and up to 3 links ([below](#showing-the-page-behind-an-answer-26-december-2026)) | Only places this chat's lookups gave, opened through the open tools for this person. The app decides whether the page opens or is offered |
 | `open_surface` | Opens a form, dialog or tab on its own page (Stage 5, Phase 4); a project file to look at (`view_project_file`, `item_id`); new project, new client, invite, a project's or client's details, the project report, a project's payment, expense or site pricing, a new invoice, record payment, a new meeting, a company expense, a chat with someone, log work, Contact the developer, a settings section (Contact included), a company overview tab, the company calendar (`holidays`); the new and edit website project forms and the Website's invite form; a file's comments (`item_id`), the discussion with the client (optionally one file's thread, `item_id`) and the client's view of the portal draft | The endpoint it saves through (`Proton/Ui/ProtonSurfaces.cs`); a record it is for must be visible. A file's comments read through the comments endpoint, so a file of another project is `not_found`; the discussion opens only for those taking part in it; the preview only on a Design client project. Opening fills and saves nothing. The invites and the bug report email someone, so they open only on a typed turn. One-click confirm dialogs (complete, void, delete, deactivate, top-up) aren't on the list. The add expense form is Design only (a site records its costs in its expenses list), and site staff get no new meeting form: they add one on the site's Meetings tab. On an Execution client site, `view_boq` opens a BOQ in its editor (`item_id` from `list_boqs`, refused for another site's BOQ), and `to_pocket` and `ask_pocket` open the pocket money windows; the settings section `labels` holds the account labels |
 | `set_preference` | Light or dark theme; message sounds on or off | Sounds only on a turn in the user's own words |
 | `refresh_page` | Reloads the current page's data | — |
@@ -824,8 +825,7 @@ This is the first stage of Proton showing what it explains; Proton doesn't yet c
 ### Where an answer's figures show (26 December 2026)
 
 Every lookup now says where what it found shows in the app, or that nothing does, so an answer can be backed by the
-page behind it and never by a page that shows something else. This is the second stage of Proton showing what it
-explains. It changes what Proton knows, not what it does: nothing opens because of it.
+page behind it and never by a page that shows something else. What Proton does with it is the next section.
 
 - **Declared by the tool.** A tool that looks something up derives from `ProtonReadTool<TInput>` and has to implement
   `ShownOf(input, output, context)`: the place, from the question and the result alone, with the days, the filters and
@@ -846,14 +846,43 @@ explains. It changes what Proton knows, not what it does: nothing opens because 
   the open tools), leaves out a part of it they don't have, and drops a period the page can't open on, said so. The
   period is judged by the open tools' own check (`OpenPageTool.OpensOn`), not a second one. With none of the places
   open to them, the answer is `nowhere`.
-- **In the result.** The toolbox puts it before the data: `"shown": {"fit": "near", "open_page": {"page":
-  "financials", ...}, "why": "..."}`, ready to be the open tool's input. The prompt has Proton use it when someone asks
-  to see the figures, say how a `near` or `sources` page differs, and never open anything because a result has it.
+- **In the result.** The toolbox puts it before the data: `"shown": {"place": "s3", "fit": "near", "open_page": {"page":
+  "financials", ...}, "why": "..."}`, ready to be the open tool's input when someone asks to see the figures. `place` is
+  the id `show_evidence` takes, counted per chat and never reused; a chat keeps its last 40, in memory only.
 - **A new lookup** derives from `ProtonReadTool`, and gets a case in `ShownCases`: a tool that looks something up and
   doesn't say where fails `ProtonShownTests`.
 - **Tests.** `ProtonShownTests`: a case for every lookup, every place one the open tools take, and nobody told of a
   place they can't open. `ProtonShownFiguresTests` runs lookups through the API, opens the place each one gives, and
   compares their key figures with the page's own endpoint for the days it opened on.
+
+### Showing the page behind an answer (26 December 2026)
+
+When an answer explains, compares or judges something, Proton shows the page its main conclusion rests on, without being
+asked: the app opens it beside the chat while the answer is written, scrolls to the part and lights it up, or offers it
+as a button. Up to three other pages behind the answer are links under it.
+
+- **Proton chooses, from what its lookups gave it.** `show_evidence` (`main`, `links`) takes only `place` ids from
+  results in the chat, so it can't name a page that shows something else. The prompt (`navigation.md`, "The page behind
+  your answer") says when: not for a single fact, a how-to, a change, or when they asked to open something. It is called
+  once the lookups are done and before the answer is written, which costs one short model call and none of the lookups.
+- **Code decides what may open** (`ProtonEvidenceRules`, `EvidenceOf` in the chat agent). Each place goes through its
+  open tool, with that tool's own checks for this person now; one that doesn't open is left out, and never named. Only a
+  page or a tab with the figures (`exact`, `near`) can be the main one. A page with only what a conclusion was worked
+  out from (`sources`), or a window over a page, is a link. So is everything while a card waits for an answer, or when
+  the app already goes somewhere they asked for or fills a form.
+- **Once a question.** The stream sends `evidence` before the answer's first word, and the reply has the same in
+  `evidence`: `{main, links}`, each `{opens, fit, differs}`. `opens` is the same command as for "open …".
+- **The app decides whether to move them** (the client's `proton/guidance`). It opens the page only when that takes
+  nothing from the person: the chat stays beside the page (not a phone, not Proton's own page), no window is open,
+  nothing they typed is still in a field, and they haven't clicked, scrolled or typed on the page since they asked.
+  Otherwise the page is a button under the answer. After a move, "Go back" returns them to the page and the place on it.
+- **Their choice.** Settings, "Let Proton open the page it is explaining" (and Proton's options menu), on by default and
+  kept in the browser. Off, Proton only offers the page.
+- **The panel makes room** when it covers the part it points at, for every part Proton scrolls to: it goes to the other
+  side of the window, or under a part as wide as the page when there is room for the answer there. It has its own height
+  back with the next question, and its own side when they close it or move it.
+- **Said aloud.** In a voice session the page opens in the same way, and the voice is told what is on screen.
+- **Not kept:** a chat opened again from the saved ones doesn't have its pages or links.
 
 ## How Proton talks (Stage 5)
 
@@ -953,6 +982,8 @@ submits or sends anything itself.
     (`ProtonToolNames.cs`: "Projects", "Web search", "Card: send invoice"), never its input or data. `tool` is null for
     the tools that only add buttons. The provider's own web search and page reading are named too. A new tool takes a
     name from its code name; give it one in `ProtonToolNames` when that reads badly.
+  - `evidence` `{main, links}`: the [page behind the answer](#showing-the-page-behind-an-answer-26-december-2026), at
+    most once, before the answer is written.
   - `delta` `{trip, text}`: the answer as the model writes it. `trip` is the model call: a later call's text replaces
     an earlier one's (text written before a tool call is often superseded). When the earlier text is the answer itself,
     and the call after it only added buttons or a chart, the later call's text starts with it.
@@ -1004,7 +1035,8 @@ work past an ordinary limit, and what the question says ("investigate", "in dept
   both without anything new (the same call again, or failures), and it has cost less than `QuestionHoldUsd`.
 - An investigation ends its lookups at its own limits, after two rounds with nothing new, or once it has cost
   `QuestionHoldUsd` (what a question holds of the month's budget; more with the [analysis model](#which-model-answers)).
-- Buttons, choices and charts under an answer (`suggest_replies`, `offer_choices`, `present_data`) aren't lookups.
+- Buttons, choices, charts and the page behind an answer (`suggest_replies`, `offer_choices`, `present_data`,
+  `show_evidence`) aren't lookups.
 - **Sums aren't lookups either** (24 December 2026). A tool that only works figures out (`IProtonTool.Computes`:
   `calculate`, `add_up`) reads nothing from the database, so it uses none of the lookups and has a limit of its own,
   `MaxCalculationsPerQuestion`, which only ends a loop. Sums still take model calls, time and money like anything else,

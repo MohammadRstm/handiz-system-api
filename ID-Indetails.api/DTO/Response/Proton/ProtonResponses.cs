@@ -47,6 +47,12 @@ public sealed record ProtonReplyResponse(
     /// under the answer, with a way to take it back.
     /// </summary>
     public IReadOnlyList<ProtonCommitmentChange> Commitments { get; init; } = [];
+
+    /// <summary>
+    /// Where the answer's figures show: the page its main conclusion is on, for the app to open beside the chat or offer,
+    /// and others behind it. Null for an answer that points at none.
+    /// </summary>
+    public ID_Indetails.api.Proton.Ui.ProtonEvidence? Evidence { get; init; }
 }
 
 /// <summary>

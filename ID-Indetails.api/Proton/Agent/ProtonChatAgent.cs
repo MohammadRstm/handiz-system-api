@@ -113,6 +113,7 @@ public sealed class ProtonChatAgent(
                 caller, userId, new ProtonOrigin(conversation.Id, options.Value.Model, ProtonPrompts.ChatVersion), cancellationToken);
             tools.Context.Remember(conversation.Known.Values);
             tools.Context.Hold(conversation.Datasets, conversation.NextDataset);
+            tools.Context.HoldPlaces(conversation.Places, conversation.NextPlace);
             // from the database, so a card still waits after a restart or a chat picked up from the saved ones
             var inChat = await actions.InConversationAsync(userId, conversation.Id, cancellationToken);
             var waiting = Actions.ProtonActionService.Waiting(inChat, clock.UtcNow);
@@ -234,6 +235,7 @@ public sealed class ProtonChatAgent(
         }
 
         conversation.Keep(tools.Context.NewDatasets, tools.Context.NextDataset);
+        conversation.KeepPlaces(tools.Context.NewPlaces, tools.Context.NextPlace);
         foreach (var known in tools.Context.Known)
         {
             conversation.Known[(known.Type, known.Id)] = known;
@@ -285,6 +287,7 @@ public sealed class ProtonChatAgent(
             Decided = decided,
             Memory = memory,
             Commitments = tracked,
+            Evidence = EvidenceOf(turn, tools.Context),
         };
         if (question.Background is null)
         {
@@ -719,6 +722,13 @@ public sealed class ProtonChatAgent(
 
                     turn.Messages.Add(new MessageParam { Role = Role.User, Content = results });
                     budget.EndRound();
+                    // the answer comes next, so its page can open while it is written; beside a lookup it waits for the reply
+                    if (listener is not null && !turn.EvidenceTold && run.All(t => ButtonTools.Contains(t.Name)) && EvidenceOf(turn, tools.Context) is { } evidence)
+                    {
+                        turn.EvidenceTold = true;
+                        await listener.EvidenceAsync(evidence, cancellationToken);
+                    }
+
                     if (finder is not null && turn.SearchRounds < ProtonToolSearch.FreeRounds && toolUses.All(t => t.Name == ProtonToolSearch.Name))
                     {
                         turn.SearchRounds++;
@@ -1012,8 +1022,27 @@ public sealed class ProtonChatAgent(
         return message.ToMessage();
     }
 
-    /// <summary>Tools that only add something under the answer (buttons, a chart, a table): the text before them is part of the answer.</summary>
-    private static readonly IReadOnlySet<string> ButtonTools = new HashSet<string>(StringComparer.Ordinal) { "suggest_replies", "offer_choices", "present_data" };
+    /// <summary>Tools that only add something to the answer (buttons, a chart, a table, its page): the text before them is part of it.</summary>
+    private static readonly IReadOnlySet<string> ButtonTools = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "suggest_replies", "offer_choices", "present_data", "show_evidence",
+    };
+
+    /// <summary>
+    /// The page behind the answer so far, the last one chosen. It is only offered when the app is already going
+    /// somewhere they asked for or fills a form, and while a card waits for their answer.
+    /// </summary>
+    private static ProtonEvidence? EvidenceOf(ProtonTurn turn, ProtonToolContext context)
+    {
+        var ok = turn.ToolCalls.Where(t => t.Status == ProtonToolStatus.Ok).ToList();
+        if (ok.LastOrDefault(t => t.Evidence is not null)?.Evidence is not { } evidence)
+        {
+            return null;
+        }
+
+        var goes = ok.Any(t => t.UiCommand is { } c && (c.Navigates || c.Type is ProtonUiCommandType.ShowSpot or ProtonUiCommandType.FillForm));
+        return goes || context.ActionPending ? ProtonEvidenceRules.OnlyOffered(evidence) : evidence;
+    }
 
     /// <summary>Tools for Proton's own upkeep, called beside an answer: what it notes about the user and keeps track of for them.</summary>
     private static readonly IReadOnlySet<string> NoteTools = new HashSet<string>(StringComparer.Ordinal)
@@ -1361,6 +1390,9 @@ internal sealed class ProtonTurn(string everyday)
     public List<MessageParam> Messages { get; } = [];
 
     public List<ProtonToolResult> ToolCalls { get; } = [];
+
+    /// <summary>The app was told the page behind the answer: once a question, so the person is moved once at most.</summary>
+    public bool EvidenceTold { get; set; }
 
     /// <summary>What each search for tools found, by name: they aren't lookups, so they stand apart from <see cref="ToolCalls"/>.</summary>
     public List<IReadOnlyList<string>> ToolSearches { get; } = [];

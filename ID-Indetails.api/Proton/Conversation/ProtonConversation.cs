@@ -239,6 +239,28 @@ public sealed class ProtonConversation(Guid id, long userId, string accessFinger
         NextDataset = Math.Max(NextDataset, next);
     }
 
+    /// <summary>Places a conversation keeps: what the last few answers' lookups show on.</summary>
+    public const int MaxPlaces = 40;
+
+    private readonly List<Ui.ProtonHeldPlace> _places = [];
+
+    /// <summary>Where this chat's lookups show in the app, newest last, so an answer can rest on one from an earlier question. Kept as the datasets are.</summary>
+    public IReadOnlyList<Ui.ProtonHeldPlace> Places => _places;
+
+    /// <summary>The number the next place's id takes, so ids are never reused in a chat.</summary>
+    public int NextPlace { get; private set; } = 1;
+
+    public void KeepPlaces(IEnumerable<Ui.ProtonHeldPlace> places, int next)
+    {
+        _places.AddRange(places);
+        if (_places.Count > MaxPlaces)
+        {
+            _places.RemoveRange(0, _places.Count - MaxPlaces);
+        }
+
+        NextPlace = Math.Max(NextPlace, next);
+    }
+
     /// <summary>The last few questions and answers, shortened: what a new voice session starts from.</summary>
     public IReadOnlyList<(string Question, string Answer)> Exchanges
         => [.. _exchanges.TakeLast(VoiceExchanges).Select(e => (ProtonText.Cut(e.Question, VoiceTextLength)!, ProtonText.Cut(e.Answer, VoiceTextLength)!))];

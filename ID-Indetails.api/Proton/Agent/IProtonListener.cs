@@ -11,6 +11,9 @@ public interface IProtonListener
 
     /// <param name="trip">Which model call wrote it: text from an earlier call is replaced by a later one's.</param>
     Task DeltaAsync(int trip, string text, CancellationToken cancellationToken);
+
+    /// <summary>The page behind the answer, once a question, as soon as it is chosen: the app can open it while the answer is written. The reply has it too.</summary>
+    Task EvidenceAsync(Ui.ProtonEvidence evidence, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -62,6 +65,7 @@ public static class ProtonStatus
         ["suggest_replies"] = "Thinking of next steps…",
         ["refresh_page"] = "Refreshing the page…",
         ["show_spot"] = "Finding it on the page…",
+        ["show_evidence"] = "Finding the page that shows it…",
         ["present_data"] = "Laying out the figures…",
         ["calculate"] = "Doing the sums…",
         ["add_up"] = "Doing the sums…",

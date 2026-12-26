@@ -804,7 +804,7 @@ Phase 1 of [proton-stage-5-plan.md](proton-stage-5-plan.md) (E1–E3, G6).
   so questions asked at once can't together spend past the budget. Voice sessions see the budget less those holds.
   The holds live in the API's memory, like the permission cache: one API instance.
 - **Turn origin** (decision 33). The server sets each turn's origin from the request's shape: `typed`, `spoken`,
-  `choice` (a pick or a quick reply) or `suggestion`. Typed and spoken turns are the user's **own words**
+  `voice note`, `choice` (a pick or a quick reply) or `suggestion`. The first three are the user's **own words**
   (`ProtonToolContext.OwnWords`). On any other turn the toolbox refuses any proposal in a gated family (Deletes,
   Access, CompanyRules, PayRules, Money, Messaging, Website, or a tool with no coverage entry), with the tool list
   unchanged.
@@ -1674,7 +1674,7 @@ are typed, and only the card's button confirms":
   what they typed (`ProtonToolContext.UserWords`; the conversation keeps the last 30 such questions). Buttons (a
   choice, a quick reply, a suggestion) are still not the user's words: they start no gated change and answer no card.
   - On a **typed** turn a value must appear in the user's words exactly as before.
-  - On a **spoken** turn a transcript writes things its own way ("four thousand", a name spelled differently), so a
+  - On a **spoken** turn, or in a [voice note](#voice-notes-26-december-2026), a transcript writes things its own way ("four thousand", a name spelled differently), so a
     value that isn't in it as written still reaches the card (`ProtonToolContext.FromUser`). The proposal's result
     then lists what was only heard, the model reads each back exactly (spelling an address), and such a proposal never
     runs at once. Nothing is done until the yes.
@@ -2042,13 +2042,15 @@ person's name or an amount, and `NoSearch` cases check that a question about how
 
 | `POST /api/proton/voice/sessions` | `proton:use` | `{conversationId?, sdp}` → `{sessionId, sdp, conversationId, endsAt}`: starts a voice session with the browser's WebRTC offer; rate policy `proton` |
 | `POST /api/proton/voice/sessions/{sessionId}/end` | `proton:use` | ends the caller's session (204, also when it already ended) |
+| `POST /api/proton/voice-notes` | `proton:use` | a recording (multipart `file`: WebM, Ogg or MP4 audio, up to 10 MB) → `{text}`, its words, to ask with `voiceNote: true`; the recording isn't kept; rate policy `proton`. See [Voice notes](#voice-notes-26-december-2026) |
 
 Errors use the uniform contract: `503 proton_unavailable` (switched off, or the model failed), `422 proton_budget_used`,
 `422 proton_allowance_used`, `409 proton_busy` (a question is still being answered in that conversation),
 `404 proton_conversation_ended`, `422 proton_choice_invalid` (a pick, quick reply or suggestion that wasn't offered, or a record no longer visible), `429 too_many_requests`.
 Voice adds `503 proton_voice_unavailable` (switched off or refused by the provider; `404` for a spoken question in a session
 that isn't running, or isn't the caller's), `409 proton_voice_busy` (the caller already has a session open) and
-`409 proton_voice_repeated` (a spoken question delivered twice).
+`409 proton_voice_repeated` (a spoken question delivered twice). A voice note adds `422 proton_voice_note_unclear` (nothing
+was heard, the provider couldn't read it, or it is too long for one question) and `422 file_type_not_allowed`.
 
 ## Planning runs
 
@@ -2118,7 +2120,7 @@ one question per campaign, in the background, as the person who started the run:
 | `Visuals` | on, 3 a reply, 15 minutes | `Enabled` (off: `present_data` stays listed but refuses), `MaxBlocksPerAnswer`, `DatasetMinutes` |
 | `Forecast` | Lebanon; 6 and 3 months; 0.7, 0.4; 90 days | `Country`, `ReceiptsMonths`, `CostMonths`, `CautiousIncome`, `WorseIncome`, `CautiousOverdueDays`: the cash forecast's settings ([finance.md](finance.md#the-companys-cash-forecast)) |
 | `Web` | off | `Enabled`, `MaxSearchesPerQuestion` (5, 1–20), `MaxFetchesPerQuestion` (3, 0–20): see [Looking things up online](#looking-things-up-online) |
-| `Voice` | off | `Enabled`, `ApiKey` (an OpenAI project key: user secrets locally, `Proton__Voice__ApiKey` / `PROTON_VOICE_API_KEY` in production; required when enabled), `Model` (`gpt-live-1`), `Voice` (`marin`), `BaseUrl` (`https://api.openai.com/v1/`), `PricePerMinuteUsd` (0.05), `MaxSessionMinutes` (10), `CloseWaitSeconds` (15). The same key writes daily logs' voice notes out when the company allows it, `Enabled` or not: `TranscriptionModel` (`gpt-4o-transcribe`), `TranscriptWorkerEnabled` (`true`), `TranscriptMaxAgeDays` (7) |
+| `Voice` | off | `Enabled`, `ApiKey` (an OpenAI project key: user secrets locally, `Proton__Voice__ApiKey` / `PROTON_VOICE_API_KEY` in production; required when enabled), `Model` (`gpt-live-1`), `Voice` (`marin`), `BaseUrl` (`https://api.openai.com/v1/`), `PricePerMinuteUsd` (0.05), `MaxSessionMinutes` (10), `CloseWaitSeconds` (15). The same key writes voice notes out in words: the ones sent to Proton while `Enabled`, and daily logs' when the company allows it, `Enabled` or not: `TranscriptionModel` (`gpt-transcribe`; the `gpt-4o-transcribe` used until 26 December 2026 closes on 26 February 2027), `TranscriptionPricePerMinuteUsd` (0.0045), `NoteHoldUsd` (0.05, held of the month's budget while a note to Proton is written out), `TranscriptWorkerEnabled` (`true`), `TranscriptMaxAgeDays` (7) |
 
 `RateLimiting:ProtonPermitsPerMinute` (default 10) limits questions per person per minute.
 
@@ -2167,6 +2169,27 @@ People can talk to Proton through OpenAI's GPT-Live (`gpt-live-1`). It is one as
   minutes and cost on their own.
 - **Production.** Set `PROTON_VOICE_ENABLED` and `PROTON_VOICE_API_KEY`; the web server's
   `Permissions-Policy` allows the microphone on the app's own origin.
+
+### Voice notes (26 December 2026)
+
+A third way to ask, between typing and a live conversation: the person records a voice note in the chat (up to 5
+minutes), it is written out in words, and Proton answers it in the chat like a typed question. It is offered wherever
+talking is (`voiceAvailable`), and live conversations stay as they are.
+
+- **Two calls.** `POST /api/proton/voice-notes` (`ProtonVoiceNoteService`) returns the words, and the app asks them at
+  once on `POST /api/proton/messages/stream` with `voiceNote: true`. The person sees what was heard as their own message.
+- **The recording isn't kept,** by Hourline or in its logs. Only the recording is sent to the provider (`TranscriptionModel`,
+  with the voice key), under a name of its own: no person, page or words. Its type is read from its first bytes.
+- **Answered like a typed question** (`ProtonTurnOrigin.VoiceNote`): in full, with the longer time, and by the
+  [analysis model](#which-model-answers) when it needs it, which a live conversation never gets. The question may be up to
+  6,000 characters instead of 2,000.
+- **Heard, so checked.** The words are the user's own, so they can ask for a change or answer a waiting card. As in a live
+  conversation they may be misheard: a value the transcript wrote another way still reaches the card, a change with an
+  amount, a name or an address never runs at once, and Proton asks the person to check what was heard on the card.
+- **Usage.** A note is a `proton_usage` row like a session's (`channel = voice`, the transcription model, `voice_seconds`,
+  the estimated cost), with no conversation, no words and no question counted: the question is the one asked with it, an
+  ordinary row whose run log says `voice_note`. Someone out of questions, or a company out of budget, is refused before the
+  recording is sent. The budget's `voice` counts them as `notes`; their time and cost are in its totals.
 
 ## Logs
 

@@ -157,9 +157,13 @@ public sealed record ProtonBudgetResponse(
     IReadOnlyList<ProtonConversationUsageResponse> TopConversations,
     ProtonVoiceUsageResponse Voice);
 
-/// <summary>This month's voice sessions: their time and estimated cost, apart from the questions asked in them (counted as questions).</summary>
+/// <summary>This month's voice: the time and estimated cost of voice sessions and voice notes, apart from the questions asked in them (counted as questions).</summary>
 /// <param name="Estimated">Sessions whose time the provider never reported, so it was estimated from how long they were open.</param>
-public sealed record ProtonVoiceUsageResponse(string Model, int Sessions, decimal Minutes, decimal CostUsd, int Estimated);
+/// <param name="Notes">Voice notes written out, which are no sessions.</param>
+public sealed record ProtonVoiceUsageResponse(string Model, int Sessions, decimal Minutes, decimal CostUsd, int Estimated, int Notes);
+
+/// <summary>A voice note, written out in words; it may have misheard some.</summary>
+public sealed record ProtonVoiceNoteResponse(string Text);
 
 /// <summary>A voice session the browser connects to: the provider's WebRTC answer and the ids to use with it. No key.</summary>
 /// <param name="Sdp">The provider's answer to the browser's offer.</param>

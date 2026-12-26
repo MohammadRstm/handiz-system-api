@@ -12,7 +12,8 @@ public sealed record ProtonTurnRow(long UserId, string? Domain, Guid Conversatio
 
 /// <param name="Seconds">Voice time as recorded, reported or estimated.</param>
 /// <param name="Estimated">Sessions whose final time the provider never reported.</param>
-public sealed record ProtonVoiceTotals(int Sessions, int Seconds, decimal CostUsd, int Estimated);
+/// <param name="Notes">Voice notes written out, whose time and cost are in the totals.</param>
+public sealed record ProtonVoiceTotals(int Sessions, int Seconds, decimal CostUsd, int Estimated, int Notes);
 
 public sealed record ProtonTopUpRow(long Id, decimal AmountUsd, string? Note, string AddedBy, DateTime AddedAt);
 

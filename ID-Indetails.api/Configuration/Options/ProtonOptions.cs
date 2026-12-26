@@ -417,11 +417,19 @@ public sealed class ProtonVoiceOptions
     public bool IsOn => Enabled && !string.IsNullOrWhiteSpace(ApiKey);
 
     /// <summary>
-    /// The model that writes daily logs' voice notes out in words (<c>POST {BaseUrl}audio/transcriptions</c>), with the
-    /// same key, while the company allows it (<c>company_settings.voice_transcripts</c>).
+    /// The model that writes voice notes out in words (<c>POST {BaseUrl}audio/transcriptions</c>), with the same key: the
+    /// ones people send Proton, and daily logs' while the company allows it (<c>company_settings.voice_transcripts</c>).
     /// </summary>
     [Required]
-    public string TranscriptionModel { get; init; } = "gpt-4o-transcribe";
+    public string TranscriptionModel { get; init; } = "gpt-transcribe";
+
+    /// <summary>The provider's price per minute written out, to estimate cost.</summary>
+    [Range(0, 100)]
+    public decimal TranscriptionPricePerMinuteUsd { get; init; } = 0.0045m;
+
+    /// <summary>What a voice note sent to Proton holds of the month's budget while it is written out: more than the longest costs.</summary>
+    [Range(0, 10)]
+    public decimal NoteHoldUsd { get; init; } = 0.05m;
 
     /// <summary>Off in tests, which run the transcripts themselves.</summary>
     public bool TranscriptWorkerEnabled { get; init; } = true;

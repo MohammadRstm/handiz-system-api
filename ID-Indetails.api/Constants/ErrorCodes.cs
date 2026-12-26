@@ -441,6 +441,9 @@ public static class ErrorCodes
     /// <summary>A spoken question that was already asked in this session: it isn't asked twice.</summary>
     public const string ProtonVoiceRepeated = "proton_voice_repeated";
 
+    /// <summary>422. A voice note no question could be made of: nothing was heard in it, the provider couldn't read it, or it is too long.</summary>
+    public const string ProtonVoiceNoteUnclear = "proton_voice_note_unclear";
+
     /// <summary>Not something Proton may remember: not the person's own words, a full list, or not a preference.</summary>
     public const string ProtonMemoryRefused = "proton_memory_refused";
     public const string ProtonCompanyFactRefused = "proton_company_fact_refused";

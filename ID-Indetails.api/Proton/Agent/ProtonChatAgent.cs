@@ -126,6 +126,7 @@ public sealed class ProtonChatAgent(
                 { Choice: not null } or { Reply: not null } => ProtonTurnOrigin.Choice,
                 { Suggestion: not null } => ProtonTurnOrigin.Suggestion,
                 { Voice: not null } => ProtonTurnOrigin.Spoken,
+                { VoiceNote: true } => ProtonTurnOrigin.VoiceNote,
                 _ => ProtonTurnOrigin.Typed,
             };
             if (request.Voice is { } spoken)
@@ -153,7 +154,7 @@ public sealed class ProtonChatAgent(
                 tools.Context.Turn == ProtonTurnOrigin.Spoken,
                 tools.Context.OwnWords ? ProtonVisualRequest.Detect(text) : null)
             {
-                Waiting = waiting, OwnWords = tools.Context.OwnWords, JustMade = JustMade(inChat),
+                Waiting = waiting, OwnWords = tools.Context.OwnWords, VoiceNote = tools.Context.Turn == ProtonTurnOrigin.VoiceNote, JustMade = JustMade(inChat),
                 DecidedBefore = conversation.Past.Count > 0 ? DecidedBefore(inChat) : null,
                 CompanyFacts = await companyFacts.NoteAsync(access, cancellationToken),
                 MemoryFile = await memoryFile.NoteAsync(access, cancellationToken),
@@ -207,7 +208,7 @@ public sealed class ProtonChatAgent(
 
         var channel = tools.Context.Turn == ProtonTurnOrigin.Spoken ? ProtonChannel.Voice : ProtonChannel.Text;
         var record = turn.Record(question.UserId, conversation.Id, text, clock.UtcNow, channel);
-        record.Diagnostics = ProtonRunLog.Diagnostics(turn, budget, record, models, conversation, question.RolledOver);
+        record.Diagnostics = ProtonRunLog.Diagnostics(turn, budget, record, models, conversation, question);
         await usage.RecordAsync(record, CancellationToken.None);
         question.CostUsd = record.CostUsd;
         // what a question costs in time and money, to measure before Proton grows (no question or answer text)
@@ -311,7 +312,7 @@ public sealed class ProtonChatAgent(
         {
             ProtonTurnOrigin.Choice => ProtonMessageOrigin.Choice,
             ProtonTurnOrigin.Suggestion => ProtonMessageOrigin.Suggestion,
-            ProtonTurnOrigin.Spoken => ProtonMessageOrigin.Spoken,
+            ProtonTurnOrigin.Spoken or ProtonTurnOrigin.VoiceNote => ProtonMessageOrigin.Spoken,
             _ => ProtonMessageOrigin.Typed,
         };
         try
@@ -1245,6 +1246,13 @@ public sealed class ProtonChatAgent(
                 + "ask whether to go ahead. Their spoken yes confirms it.";
         }
 
+        if (notes.VoiceNote)
+        {
+            note += "\nThe user sent this as a voice note: it is a transcript and may have misheard words, names and numbers above all. "
+                + "They read your answer in the chat, so answer it as you would a typed question. When a name or number in it is "
+                + "unclear or matches nothing, say what you took it for, or ask.";
+        }
+
         if (notes.Waiting is { Count: > 0 } waiting)
         {
             note += "\nCards waiting for the user's answer: "
@@ -1285,6 +1293,9 @@ public sealed class ProtonChatAgent(
 /// <param name="Visual">The chart or table the user asked for in their own words, if any.</param>
 internal sealed record ProtonNotes(string? Page, string? Company, bool Suggested = false, string? Memories = null, bool Spoken = false, ProtonVisualAsk? Visual = null)
 {
+    /// <summary>The question is a voice note, written out.</summary>
+    public bool VoiceNote { get; init; }
+
     /// <summary>The cards still waiting for the user's yes or no when the question arrived.</summary>
     public IReadOnlyList<Actions.ProtonPendingAction> Waiting { get; init; } = [];
 

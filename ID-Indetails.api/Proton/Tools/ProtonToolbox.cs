@@ -528,6 +528,10 @@ public sealed class ProtonToolbox(
         {
             note += " They are speaking, so read the card back to them (what it does, to what, each amount, name and address) and ask whether to go ahead.";
         }
+        else if (session.Context.Turn == ProtonTurnOrigin.VoiceNote)
+        {
+            note += " They sent a voice note, so ask them to check what was heard on the card: each amount, name and address.";
+        }
 
         if (session.Context.Heard.Count > 0)
         {

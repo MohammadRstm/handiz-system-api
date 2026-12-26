@@ -138,10 +138,12 @@ public class ProtonMoneyTests
     /// A transcript writes numbers its own way ("four thousand"), so a spoken amount that isn't in it as digits still
     /// reaches a card. The card is then read back and never runs at once, and the amount is named as only heard.
     /// </summary>
-    [Fact]
-    public void A_spoken_amount_reaches_the_card_and_is_read_back()
+    [Theory]
+    [InlineData(ProtonTurnOrigin.Spoken)]
+    [InlineData(ProtonTurnOrigin.VoiceNote)]
+    public void A_spoken_amount_reaches_the_card_and_is_read_back(ProtonTurnOrigin turn)
     {
-        var context = Context(ProtonTurnOrigin.Spoken, "Record Karim's payment of four thousand for the kitchen invoice");
+        var context = Context(turn, "Record Karim's payment of four thousand for the kitchen invoice");
 
         Should.NotThrow(() => MoneyText.RequireGiven(context, 4000m));
         context.ReadBack.ShouldBeTrue();

@@ -64,7 +64,7 @@ public sealed class VoiceTranscriptRunner(
         {
             try
             {
-                var words = (await transcriber.TranscribeAsync(new VoiceRecording(data, file.MimeType, file.OriginalName), cancellationToken)).Trim();
+                var words = (await transcriber.TranscribeAsync(new VoiceRecording(data, file.MimeType, file.OriginalName), cancellationToken)).Text.Trim();
                 transcript = words.Length == 0 ? null : words[..Math.Min(words.Length, SiteTeamRules.MaxTranscriptLength)];
             }
             catch (VoiceTranscriptionException exception) when (!exception.Permanent)

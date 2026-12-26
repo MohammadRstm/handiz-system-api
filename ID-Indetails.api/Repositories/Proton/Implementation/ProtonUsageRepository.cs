@@ -49,19 +49,21 @@ public sealed class ProtonUsageRepository(IdIndetailsDbContext db) : IProtonUsag
 
     public async Task<ProtonVoiceTotals> VoiceAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
     {
-        var sessions = db.ProtonUsage.AsNoTracking()
+        var voice = db.ProtonUsage.AsNoTracking()
             .Where(u => u.OccurredAt >= fromUtc && u.OccurredAt < toUtc && u.VoiceSeconds != null);
-        var totals = await sessions
+        var totals = await voice
             .GroupBy(_ => 1)
             .Select(g => new
             {
-                Sessions = g.Count(),
+                // a session belongs to its conversation; a voice note is written out before it is asked in one
+                Sessions = g.Count(u => u.ConversationId != Guid.Empty),
+                Notes = g.Count(u => u.ConversationId == Guid.Empty),
                 Seconds = g.Sum(u => u.VoiceSeconds ?? 0),
                 Cost = g.Sum(u => u.CostUsd),
                 Estimated = g.Count(u => u.Outcome == Enums.ProtonOutcome.Failed),
             })
             .FirstOrDefaultAsync(cancellationToken);
-        return totals is null ? new ProtonVoiceTotals(0, 0, 0m, 0) : new ProtonVoiceTotals(totals.Sessions, totals.Seconds, totals.Cost, totals.Estimated);
+        return totals is null ? new ProtonVoiceTotals(0, 0, 0m, 0, 0) : new ProtonVoiceTotals(totals.Sessions, totals.Seconds, totals.Cost, totals.Estimated, totals.Notes);
     }
 
     public async Task<IReadOnlyList<ProtonUserUsage>> ByUserAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)

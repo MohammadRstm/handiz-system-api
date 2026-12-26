@@ -10,7 +10,7 @@ namespace ID_Indetails.api.Proton.Tools;
 
 /// <summary>
 /// Who wrote the question, as the server knows it: the user gave it, picked one of the options, tapped a reply
-/// Proton suggested, or said it in a voice session. Only the user's own words, typed or said, may start the gated
+/// Proton suggested, said it in a voice session, or sent it as a voice note. Only the user's own words, typed or said, may start the gated
 /// kinds of change (see ProtonCoverage.NeedsOwnWords) or confirm a card. A transcript can mishear an amount, a name
 /// or an address, so what a spoken turn puts on a card is read back before anything runs.
 /// </summary>
@@ -22,6 +22,9 @@ public enum ProtonTurnOrigin
     Suggestion,
     Typed,
     Spoken,
+
+    /// <summary>Said, like <see cref="Spoken"/>, but answered in the chat: the user reads the answer, so it is limited and written like a typed one's.</summary>
+    VoiceNote,
 }
 
 /// <summary>
@@ -78,7 +81,10 @@ public sealed class ProtonToolContext(
     public DTO.Request.Proton.ProtonPageContext? Page { get; set; }
 
     /// <summary>The user asked in their own words, typed or said aloud: not a button, which text in the data could have steered.</summary>
-    public bool OwnWords => Turn is ProtonTurnOrigin.Typed or ProtonTurnOrigin.Spoken;
+    public bool OwnWords => Turn == ProtonTurnOrigin.Typed || Transcribed;
+
+    /// <summary>The words are a transcript of what the user said, in a voice session or a voice note: any of them may be misheard.</summary>
+    public bool Transcribed => Turn is ProtonTurnOrigin.Spoken or ProtonTurnOrigin.VoiceNote;
 
     /// <summary>
     /// What the user typed or said in this conversation, this turn included: an amount, an email address or a
@@ -124,13 +130,13 @@ public sealed class ProtonToolContext(
 
     /// <summary>
     /// Whether a value Proton is about to put on a card (an amount, a name, an address) may be used: it must be in the
-    /// user's own words (<paramref name="found"/>). On a spoken turn a transcript writes numbers, names and addresses
+    /// user's own words (<paramref name="found"/>). A transcript writes numbers, names and addresses
     /// its own way, so a value it doesn't show isn't refused: it goes on the card, marked to be read back exactly and
     /// agreed to before anything runs.
     /// </summary>
     public bool FromUser(bool found, string value)
     {
-        if (Turn != ProtonTurnOrigin.Spoken)
+        if (!Transcribed)
         {
             return found;
         }

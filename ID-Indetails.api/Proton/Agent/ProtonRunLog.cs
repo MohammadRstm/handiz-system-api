@@ -25,7 +25,7 @@ internal sealed record ProtonModelCall(string Model, string Stop, bool Tools, in
 internal static class ProtonRunLog
 {
     /// <summary>What the usage row's own columns don't say.</summary>
-    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, ProtonModelPicker models, ProtonConversation conversation, bool rolledOver)
+    public static string Diagnostics(ProtonTurn turn, ProtonExecutionBudget budget, ProtonUsage record, ProtonModelPicker models, ProtonConversation conversation, ProtonQuestion question)
     {
         var limits = budget.Limits;
         var calls = turn.ToolCalls;
@@ -90,7 +90,9 @@ internal static class ProtonRunLog
             figures = Figures(turn, conversation),
             // the second look at an analytical answer, which the tokens and cost of the row include; null when it had none
             second_look = turn.Look,
-            rolled_over = rolledOver,
+            rolled_over = question.RolledOver,
+            // said in a voice note, and otherwise answered like a typed question
+            voice_note = question.Request.VoiceNote ? true : (bool?)null,
             first_reply_ms = turn.FirstReplyMs,
             ms = turn.ElapsedMs,
         });

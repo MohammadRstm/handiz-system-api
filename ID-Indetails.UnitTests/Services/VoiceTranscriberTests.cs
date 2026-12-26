@@ -42,17 +42,28 @@ public class VoiceTranscriberTests
     [Fact]
     public async Task A_recording_is_sent_alone_with_the_model_and_comes_back_as_words()
     {
-        var provider = new Provider(HttpStatusCode.OK, "{\"text\":\"The slab was poured.\"}");
+        var provider = new Provider(HttpStatusCode.OK, "{\"text\":\"The slab was poured.\",\"usage\":{\"type\":\"duration\",\"seconds\":6}}");
 
-        (await Transcriber(provider).TranscribeAsync(Recording, CancellationToken.None)).ShouldBe("The slab was poured.");
+        (await Transcriber(provider).TranscribeAsync(Recording, CancellationToken.None)).ShouldBe(new VoiceWords("The slab was poured.", 6));
 
         provider.Asked!.RequestUri!.ToString().ShouldBe("https://voice.test/v1/audio/transcriptions");
         provider.Asked.Headers.Authorization!.Scheme.ShouldBe("Bearer");
         var body = provider.Body.ShouldNotBeNull();
-        body.ShouldContain("gpt-4o-transcribe");
+        body.ShouldContain("gpt-transcribe");
         // the file goes under a name of its own, never the person's file name
         body.ShouldContain("voice-note.webm");
         body.ShouldNotContain("Rami");
+    }
+
+    [Theory]
+    [InlineData("{\"text\":\"Hello.\"}")]
+    [InlineData("{\"text\":\"Hello.\",\"usage\":{\"type\":\"tokens\",\"input_tokens\":14}}")]
+    public async Task Without_a_time_from_the_provider_it_is_estimated_from_the_recorders_rate(string answer)
+    {
+        // 9,000 bytes at 4,000 a second
+        var recording = Recording with { Data = new byte[9_000] };
+
+        (await Transcriber(new Provider(HttpStatusCode.OK, answer)).TranscribeAsync(recording, CancellationToken.None)).ShouldBe(new VoiceWords("Hello.", 3));
     }
 
     [Theory]

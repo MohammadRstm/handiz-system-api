@@ -522,6 +522,13 @@ what it says the person can see. Whatever tool would open a page, record or form
 the words to pass on, and the briefing and the offers leave it out. This hides, it doesn't guard: the endpoints and the
 person's permissions are as they were, and company-wide totals still count it.
 
+**A part of the app its client doesn't show** (`HiddenPermissions`, 27 Dec 2026): the demo hides a Design project's BOA tab, so
+its Proton doesn't know of the BOA at all. The setting names permissions (`boa:manage`), and whatever needs one is
+left out for everyone who asks, super admins included: the tools, tabs and windows whose endpoint asks for it are
+neither offered nor said to be closed, an opening is refused with the words to pass on, and `get_permissions`,
+`get_my_permissions` and `propose_permissions` treat the permission as one there isn't. Unlike a hidden business, no line
+in the question mentions it. This too hides and doesn't guard. Off by default, where the BOA works as described below.
+
 ### Opening everything (16 December 2026)
 
 A live test showed Proton refusing "open the campaign X" and "open the post Y". It had no target for one campaign or
@@ -2213,6 +2220,7 @@ one question per campaign, in the background, as the person who started the run:
 | `MonthlyBudgetUsd`, `MonthlyQuestionsPerUser` | 50, 300 | |
 | `DeferToolsAbove` | 55 | past this many tools for a person, all but the core set (`ProtonToolSearch.Core`: find, the overviews, moving around, options, the invoice and payment lists with `add_up`, `calculate`, `get_project_financial_summary` and `forecast_company_cash`) are sent with `defer_loading` and loaded through Proton's own `search_tools`, with their names in the prompt ([Finding a tool](#finding-a-tool)). The list is the same on every call of a conversation, so it stays cached |
 | `HiddenDomains` | none | domain codes of the businesses the app doesn't show ([Navigation](#navigation-stage-4)); `execution` on the demo |
+| `HiddenPermissions` | none | codes of the permissions whose part of the app its client doesn't show ([Navigation](#navigation-stage-4)); `boa:manage` on the demo |
 | `MaxHeavyToolCallsPerQuestion` | 4 | analyses that load every project's money, in an ordinary question |
 | `MemoryFile:Enabled`, `MemoryFile:RootPath` | `true`, empty | the [memory file](#the-memory-file-14-december-2026) Proton keeps for people with `proton_memory:use`; an empty path is a `proton-memory` folder inside `FileStorage:RootPath` |
 | `Context` | 25,000; on | `MaxChatTokens` (5,000–500,000): the chat's own tokens, past which its older questions are [summarised](#what-a-chat-remembers); `Summaries` (off: it starts afresh from a recap instead). They replace `MaxConversationInputTokens` and `MaxQuestionsPerConversation`, which are ignored if still set |

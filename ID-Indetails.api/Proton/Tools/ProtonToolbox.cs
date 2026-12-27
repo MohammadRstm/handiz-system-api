@@ -125,7 +125,8 @@ public sealed class ProtonToolbox(
             services,
             clock.CompanyToday,
             settings.WeekStart == 0 ? DayOfWeek.Sunday : DayOfWeek.Monday,
-            options.Value.HiddenDomains);
+            options.Value.HiddenDomains,
+            options.Value.HiddenPermissions);
 
         var available = new List<IProtonTool>();
         var closed = new List<IProtonTool>();
@@ -136,7 +137,7 @@ public sealed class ProtonToolbox(
                 available.Add(tool);
             }
             // what a super admin lacks is an employee's own, which more access wouldn't give them
-            else if (!access.IsSuperAdmin && context.Shows(Agent.ProtonToolList.DomainOf(tool)))
+            else if (!access.IsSuperAdmin && context.Shows(Agent.ProtonToolList.DomainOf(tool)) && context.ShowsEndpoint(tool.Endpoint))
             {
                 closed.Add(tool);
             }

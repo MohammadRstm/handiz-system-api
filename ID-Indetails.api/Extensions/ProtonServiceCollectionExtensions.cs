@@ -44,6 +44,7 @@ public static class ProtonServiceCollectionExtensions
                 "Proton:Analysis is out of range, or its Model or Effort isn't one.")
             .Validate(o => o.Context.MaxChatTokens is >= 5_000 and <= 500_000, "Proton:Context:MaxChatTokens must be between 5,000 and 500,000.")
             .Validate(o => o.HiddenDomains.All(DomainCodes.All.Contains), "Proton:HiddenDomains must hold domain codes.")
+            .Validate(o => o.HiddenPermissions.All(code => PermissionCatalog.Definitions.Any(d => d.Code == code)), "Proton:HiddenPermissions must hold permission codes.")
             .ValidateOnStart();
 
         // One client for the app: it holds the HTTP connection pool. The SDK's own retry covers one transient failure.

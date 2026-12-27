@@ -56,6 +56,7 @@ public sealed class GetPermissionsTool(IPermissionManagementService permissions)
     {
         var words = (input.Search ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var rows = (await permissions.GetCatalogAsync(cancellationToken))
+            .Where(p => context.ShowsPermission(p.Code))
             .Where(p => words.All(w => p.Code.Contains(w, StringComparison.OrdinalIgnoreCase) || p.Description.Contains(w, StringComparison.OrdinalIgnoreCase)))
             .Select(p => new PermissionRow(p.Code, p.Description, p.Domain, p.DefaultFor))
             .ToList();
@@ -65,9 +66,9 @@ public sealed class GetPermissionsTool(IPermissionManagementService permissions)
         {
             var held = await permissions.GetForUserAsync(userId, cancellationToken);
             person = new PersonPermissionsCard(
-                held.Role, held.Domain, held.IsJoker, held.Permissions,
-                held.Overrides.Where(o => o.Effect == PermissionEffect.Grant).Select(o => o.Code).ToList(),
-                held.Overrides.Where(o => o.Effect == PermissionEffect.Revoke).Select(o => o.Code).ToList());
+                held.Role, held.Domain, held.IsJoker, held.Permissions.Where(context.ShowsPermission).ToList(),
+                held.Overrides.Where(o => o.Effect == PermissionEffect.Grant).Select(o => o.Code).Where(context.ShowsPermission).ToList(),
+                held.Overrides.Where(o => o.Effect == PermissionEffect.Revoke).Select(o => o.Code).Where(context.ShowsPermission).ToList());
         }
 
         return ProtonToolOutput.Of(new PermissionsResult(rows, person));
@@ -141,7 +142,7 @@ public sealed class GetMyPermissionsTool(IPermissionManagementService permission
             });
         }
 
-        var held = (await permissions.GetMineAsync(cancellationToken)).Where(p => context.Shows(DomainOf(p.Code))).ToLookup(p => p.Source, p => p.Description);
+        var held = (await permissions.GetMineAsync(cancellationToken)).Where(p => context.Shows(DomainOf(p.Code)) && context.ShowsPermission(p.Code)).ToLookup(p => p.Source, p => p.Description);
         return ProtonToolOutput.Of(mine with
         {
             Holds = [.. held[PermissionSource.Role], .. held[PermissionSource.Granted]],
@@ -150,12 +151,12 @@ public sealed class GetMyPermissionsTool(IPermissionManagementService permission
         });
     }
 
-    /// <summary>The permissions with the most of these words in them, held or not; one of a business this app doesn't show is left out.</summary>
+    /// <summary>The permissions with the most of these words in them, held or not; one for something this app doesn't show is left out.</summary>
     private static List<MyPermissionRow> Matching(string query, ProtonToolContext context)
     {
         var words = ProtonToolIndex.Words(query).ToHashSet();
         var scored = PermissionCatalog.Definitions
-            .Where(d => context.Shows(d.DomainCode))
+            .Where(d => context.Shows(d.DomainCode) && context.ShowsPermission(d.Code))
             .Select(d => (Definition: d, Score: Score(d)))
             .Where(d => d.Score > 0)
             .OrderByDescending(d => d.Score)

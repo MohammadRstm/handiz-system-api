@@ -35,7 +35,7 @@ asked for the form. Confirm dialogs (completing a project, deactivating someone,
   employees have `my_time_off`. The Website area has `website_settings`, the Talent area `talent_staff`,
   `talent_settings` and one job opening (`talent_jobs` with `job_id` from `get_job_openings`).
 - More tabs: `social_analytics` (`overview`, `content`, `audience`, `publishing`, `campaigns`, and `paid` for those who
-  run the ads), `pocket` (`transactions`), `help` on a `topic`, a Design project's `boa` tab (`open_record`), and the
+  run the ads), `pocket` (`transactions`), `help` on a `topic`, and the
   company overview's `meetings`, `forecast` and `pipeline` tabs (`open_surface company_overview_tab`; the forecast is the
   cash ahead in three cases and the pipeline is leads, prices sent, agreed work to bill and invoices owed, both for those
   who see the money). Settings sections open only for whoever may

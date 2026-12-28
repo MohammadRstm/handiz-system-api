@@ -171,7 +171,7 @@ public sealed class OpportunityService(
         var opportunity = await FindAsync(id, forUpdate: false, cancellationToken);
         if (request.ContactMade)
         {
-            OpportunityRules.CheckContact(opportunity.Stage, opportunity.Source).ThrowIfDenied();
+            await CheckContactAsync(opportunity, cancellationToken);
         }
 
         // a note changes nothing about the opportunity itself, so a change proposed before it still stands
@@ -188,7 +188,7 @@ public sealed class OpportunityService(
         // taking someone's details off is always allowed
         if ((name ?? role ?? email ?? phone) is not null)
         {
-            OpportunityRules.CheckContact(opportunity.Stage, opportunity.Source).ThrowIfDenied();
+            await CheckContactAsync(opportunity, cancellationToken);
         }
 
         (opportunity.ContactName, opportunity.ContactRole, opportunity.ContactEmail, opportunity.ContactPhone) = (name, role, email, phone);
@@ -307,6 +307,16 @@ public sealed class OpportunityService(
         o.Id, o.Name, o.Organisation, o.Service, o.Market, o.City, o.Source, o.Stage, o.StageSince, Person(names, o.OwnerId), o.NextStep, o.NextStepOn,
         OpportunityRules.IsLate(o.Stage, o.NextStepOn, today), o.LostReason, o.ClosedAt);
 
+    private async Task CheckContactAsync(Opportunity o, CancellationToken cancellationToken)
+    {
+        var lostFrom = o.Stage == OpportunityStage.Lost ? LostFrom(await opportunities.HistoryAsync(o.Id, cancellationToken)) : null;
+        OpportunityRules.CheckContact(o.Stage, lostFrom, o.Source).ThrowIfDenied();
+    }
+
+    /// <summary>The stage it was last lost from, in a history that is newest first.</summary>
+    private static OpportunityStage? LostFrom(IReadOnlyList<OpportunityEvent> history)
+        => history.FirstOrDefault(e => e.ToStage == OpportunityStage.Lost)?.FromStage;
+
     private async Task<OpportunityResponse> DescribeAsync(UserAccess actor, Opportunity o, CancellationToken cancellationToken)
     {
         var history = await opportunities.HistoryAsync(o.Id, cancellationToken);
@@ -319,7 +329,7 @@ public sealed class OpportunityService(
             (o.ContactName ?? o.ContactRole ?? o.ContactEmail ?? o.ContactPhone) is null
                 ? null
                 : new OpportunityContactResponse(o.ContactName, o.ContactRole, o.ContactEmail, o.ContactPhone),
-            OpportunityRules.CheckContact(o.Stage, o.Source) is null,
+            OpportunityRules.CheckContact(o.Stage, LostFrom(history), o.Source) is null,
             await ClientAsync(actor, o, cancellationToken),
             sameCompany.Select(s => new OpportunityRefResponse(s.Id, s.Name, s.Stage)).ToList(),
             history.Select(e => new OpportunityEventResponse(e.Id, e.Kind, e.FromStage, e.ToStage, e.Text, Person(names, e.ById), e.CreatedAt)).ToList(),

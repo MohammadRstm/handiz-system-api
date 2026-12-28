@@ -51,11 +51,21 @@ public sealed class OpportunityRulesTests
     [Fact]
     public void A_contact_is_kept_once_someone_was_contacted_or_when_they_wrote_first()
     {
-        OpportunityRules.CheckContact(Research, OpportunitySource.LeadSearch)!.Code.ShouldBe(ErrorCodes.OpportunityContactTooEarly);
-        OpportunityRules.CheckContact(Research, OpportunitySource.Referral)!.Code.ShouldBe(ErrorCodes.OpportunityContactTooEarly);
-        OpportunityRules.CheckContact(Contacted, OpportunitySource.LeadSearch).ShouldBeNull();
-        OpportunityRules.CheckContact(Research, OpportunitySource.Enquiry).ShouldBeNull();
-        OpportunityRules.CheckContact(Research, OpportunitySource.LeadAd).ShouldBeNull();
+        OpportunityRules.CheckContact(Research, null, OpportunitySource.LeadSearch)!.Code.ShouldBe(ErrorCodes.OpportunityContactTooEarly);
+        OpportunityRules.CheckContact(Research, null, OpportunitySource.Referral)!.Code.ShouldBe(ErrorCodes.OpportunityContactTooEarly);
+        OpportunityRules.CheckContact(Contacted, null, OpportunitySource.LeadSearch).ShouldBeNull();
+        OpportunityRules.CheckContact(Research, null, OpportunitySource.Enquiry).ShouldBeNull();
+        OpportunityRules.CheckContact(Research, null, OpportunitySource.LeadAd).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_lost_one_keeps_a_contact_only_if_someone_was_contacted_before_it_was_lost()
+    {
+        OpportunityRules.CheckContact(Lost, Research, OpportunitySource.LeadSearch)!.Code.ShouldBe(ErrorCodes.OpportunityContactTooEarly);
+        OpportunityRules.CheckContact(Lost, Contacted, OpportunitySource.LeadSearch).ShouldBeNull();
+        OpportunityRules.CheckContact(Lost, Research, OpportunitySource.Enquiry).ShouldBeNull();
+        // opened again and moved on since, so where it was once lost from no longer matters
+        OpportunityRules.CheckContact(Meeting, Research, OpportunitySource.LeadSearch).ShouldBeNull();
     }
 
     [Fact]

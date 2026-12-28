@@ -67,11 +67,17 @@ public static class OpportunityRules
 
     public static RuleDenial? CheckWin(OpportunityStage from) => IsOpen(from) ? null : Refused("Open it again first.");
 
-    /// <summary>A person's details, or a contact made, only once someone has been contacted, unless they wrote first.</summary>
-    public static RuleDenial? CheckContact(OpportunityStage stage, OpportunitySource source)
-        => stage != OpportunityStage.Research || TheyWroteFirst(source)
+    /// <summary>
+    /// A person's details, or a contact made, only once someone has been contacted, unless they wrote first. A lost one
+    /// counts as the stage it was lost from: lost straight from Research, nobody was in touch.
+    /// </summary>
+    public static RuleDenial? CheckContact(OpportunityStage stage, OpportunityStage? lostFrom, OpportunitySource source)
+        => (stage == OpportunityStage.Lost ? lostFrom : stage) is not (null or OpportunityStage.Research) || TheyWroteFirst(source)
             ? null
-            : RuleDenial.BusinessRule(ErrorCodes.OpportunityContactTooEarly, "Move it to Contacted first: nobody has been in touch with them yet.");
+            : ContactTooEarly;
+
+    public static RuleDenial ContactTooEarly
+        => RuleDenial.BusinessRule(ErrorCodes.OpportunityContactTooEarly, "Move it to Contacted first: nobody has been in touch with them yet.");
 
     public static RuleDenial? CheckNextStep(OpportunityStage stage)
         => IsOpen(stage) ? null : RuleDenial.BusinessRule(ErrorCodes.OpportunityClosed, "It is closed: open it again to set a next step.");

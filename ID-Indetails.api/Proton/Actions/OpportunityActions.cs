@@ -410,9 +410,9 @@ public sealed class ProposeOpportunityNoteTool(IOpportunityService opportunities
     {
         var current = await opportunities.GetAsync(input.OpportunityId, cancellationToken);
         var now = current.Summary;
-        if (input.ContactMade)
+        if (input.ContactMade && !current.CanKeepContact)
         {
-            OpportunityRules.CheckContact(now.Stage, now.Source).ThrowIfDenied();
+            OpportunityRules.ContactTooEarly.ThrowIfDenied();
         }
 
         return (new OpportunityNoteArgs(now.Id, new AddOpportunityNoteRequest { Text = input.Text.Trim(), ContactMade = input.ContactMade }, current.UpdatedAt),

@@ -237,6 +237,21 @@ public class OpportunityTests : IClassFixture<ProtonApiFactory>
         (await OkAsync<OpportunityResponse>(Client.PutJsonAsync($"{Board}/{id}/contact", new { }, superAdmin.AccessToken))).Contact.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task One_lost_straight_from_research_keeps_nobodys_details()
+    {
+        var superAdmin = await SuperAdminAsync();
+        var id = (await ByHandAsync(superAdmin)).Summary.Id;
+        var contact = new { name = "Rania", email = "rania@example.com" };
+
+        (await MoveAsync(superAdmin, id, new { stage = "lost", lostReason = "cancelled" })).CanKeepContact.ShouldBeFalse();
+        await (await Client.PutJsonAsync($"{Board}/{id}/contact", contact, superAdmin.AccessToken)).ShouldFailWithAsync(422, ErrorCodes.OpportunityContactTooEarly);
+
+        await MoveAsync(superAdmin, id, new { stage = "contacted" });
+        (await MoveAsync(superAdmin, id, new { stage = "lost", lostReason = "no_reply" })).CanKeepContact.ShouldBeTrue();
+        (await OkAsync<OpportunityResponse>(Client.PutJsonAsync($"{Board}/{id}/contact", contact, superAdmin.AccessToken))).Contact!.Name.ShouldBe("Rania");
+    }
+
     // ---- from a record ----
 
     [Fact]

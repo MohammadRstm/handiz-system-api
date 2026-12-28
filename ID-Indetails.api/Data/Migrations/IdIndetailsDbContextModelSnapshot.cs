@@ -3549,6 +3549,248 @@ namespace ID_Indetails.api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ID_Indetails.api.Models.Opportunity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("City")
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)")
+                        .HasColumnName("city");
+
+                    b.Property<long?>("ClientId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("closed_at");
+
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("varchar(254)")
+                        .HasColumnName("contact_email");
+
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("contact_name");
+
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("contact_phone");
+
+                    b.Property<string>("ContactRole")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)")
+                        .HasColumnName("contact_role");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("created_by_id");
+
+                    b.Property<string>("IntroducedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)")
+                        .HasColumnName("introduced_by");
+
+                    b.Property<long?>("LeadId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("lead_id");
+
+                    b.Property<string>("LostReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("lost_reason");
+
+                    b.Property<string>("Market")
+                        .HasMaxLength(2)
+                        .HasColumnType("char(2)")
+                        .HasColumnName("market")
+                        .IsFixedLength();
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("varchar(160)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NextStep")
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("next_step");
+
+                    b.Property<DateOnly?>("NextStepOn")
+                        .HasColumnType("date")
+                        .HasColumnName("next_step_on");
+
+                    b.Property<string>("Organisation")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("organisation");
+
+                    b.Property<long>("OwnerId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Service")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("service");
+
+                    b.Property<long?>("SocialLeadId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("social_lead_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("stage");
+
+                    b.Property<DateTime>("StageSince")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("stage_since");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long?>("WebsiteEnquiryId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("website_enquiry_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_opportunities");
+
+                    b.HasIndex("ClientId")
+                        .HasDatabaseName("ix_opportunities_client_id");
+
+                    b.HasIndex("CreatedById")
+                        .HasDatabaseName("ix_opportunities_created_by_id");
+
+                    b.HasIndex("LeadId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_opportunities_lead_id");
+
+                    b.HasIndex("SocialLeadId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_opportunities_social_lead_id");
+
+                    b.HasIndex("WebsiteEnquiryId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_opportunities_website_enquiry_id");
+
+                    b.HasIndex("OwnerId", "Stage")
+                        .HasDatabaseName("ix_opportunities_owner_id_stage");
+
+                    b.HasIndex("Stage", "NextStepOn")
+                        .HasDatabaseName("ix_opportunities_stage_next_step_on");
+
+                    b.ToTable("opportunities", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_opportunities_closed_with_date", "(`stage` IN ('won', 'lost')) = (`closed_at` IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_opportunities_date_with_step", "`next_step_on` IS NULL OR `next_step` IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_opportunities_lost_reason", "`lost_reason` IN ('architect_appointed', 'price', 'no_reply', 'not_a_fit', 'cancelled', 'other')");
+
+                            t.HasCheckConstraint("ck_opportunities_lost_with_reason", "(`stage` = 'lost') = (`lost_reason` IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_opportunities_service", "`service` IN ('architecture', 'interior', 'landscape', 'construction', 'supervision', 'renovation', 'consultancy', 'other')");
+
+                            t.HasCheckConstraint("ck_opportunities_source", "`source` IN ('lead_search', 'enquiry', 'lead_ad', 'referral', 'past_client', 'partner', 'event', 'other')");
+
+                            t.HasCheckConstraint("ck_opportunities_stage", "`stage` IN ('research', 'contacted', 'meeting', 'proposal', 'won', 'lost')");
+                        });
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.OpportunityEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("by_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FromStage")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("from_stage");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("OpportunityId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("opportunity_id");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("text");
+
+                    b.Property<string>("ToStage")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("to_stage");
+
+                    b.HasKey("Id")
+                        .HasName("pk_opportunity_events");
+
+                    b.HasIndex("ById")
+                        .HasDatabaseName("ix_opportunity_events_by_id");
+
+                    b.HasIndex("OpportunityId", "CreatedAt")
+                        .HasDatabaseName("ix_opportunity_events_opportunity_id_created_at");
+
+                    b.HasIndex("ToStage", "CreatedAt")
+                        .HasDatabaseName("ix_opportunity_events_to_stage_created_at");
+
+                    b.ToTable("opportunity_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_opportunity_events_from_stage", "`from_stage` IN ('research', 'contacted', 'meeting', 'proposal', 'won', 'lost')");
+
+                            t.HasCheckConstraint("ck_opportunity_events_kind", "`kind` IN ('created', 'moved', 'owner', 'next_step', 'contact_made', 'note')");
+
+                            t.HasCheckConstraint("ck_opportunity_events_to_stage", "`to_stage` IN ('research', 'contacted', 'meeting', 'proposal', 'won', 'lost')");
+                        });
+                });
+
             modelBuilder.Entity("ID_Indetails.api.Models.OverheadAmount", b =>
                 {
                     b.Property<long>("Id")
@@ -4420,6 +4662,18 @@ namespace ID_Indetails.api.Data.Migrations
                         {
                             Code = "lead_search:run",
                             Description = "Start lead searches and deeper looks, which spend money; edit the search profile and objectives; decide on leads",
+                            DomainCode = "leads"
+                        },
+                        new
+                        {
+                            Code = "opportunity:view",
+                            Description = "See the opportunity board: the work the company is trying to win, its contacts and history",
+                            DomainCode = "leads"
+                        },
+                        new
+                        {
+                            Code = "opportunity:manage",
+                            Description = "Add, change, move, win, lose and delete opportunities",
                             DomainCode = "leads"
                         },
                         new
@@ -8149,6 +8403,16 @@ namespace ID_Indetails.api.Data.Migrations
                         {
                             RoleCode = "super_admin",
                             PermissionCode = "lead_search:run"
+                        },
+                        new
+                        {
+                            RoleCode = "super_admin",
+                            PermissionCode = "opportunity:view"
+                        },
+                        new
+                        {
+                            RoleCode = "super_admin",
+                            PermissionCode = "opportunity:manage"
                         },
                         new
                         {
@@ -13391,6 +13655,64 @@ namespace ID_Indetails.api.Data.Migrations
                     b.Navigation("Group");
                 });
 
+            modelBuilder.Entity("ID_Indetails.api.Models.Opportunity", b =>
+                {
+                    b.HasOne("ID_Indetails.api.Models.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_opportunities_clients_client_id");
+
+                    b.HasOne("ID_Indetails.api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opportunities_users_created_by_id");
+
+                    b.HasOne("ID_Indetails.api.Models.Lead", null)
+                        .WithMany()
+                        .HasForeignKey("LeadId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_opportunities_leads_lead_id");
+
+                    b.HasOne("ID_Indetails.api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opportunities_users_owner_id");
+
+                    b.HasOne("ID_Indetails.api.Models.SocialLead", null)
+                        .WithMany()
+                        .HasForeignKey("SocialLeadId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_opportunities_social_leads_social_lead_id");
+
+                    b.HasOne("ID_Indetails.api.Models.WebsiteEnquiry", null)
+                        .WithMany()
+                        .HasForeignKey("WebsiteEnquiryId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_opportunities_website_enquiries_website_enquiry_id");
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.OpportunityEvent", b =>
+                {
+                    b.HasOne("ID_Indetails.api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("ById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opportunity_events_users_by_id");
+
+                    b.HasOne("ID_Indetails.api.Models.Opportunity", null)
+                        .WithMany("Events")
+                        .HasForeignKey("OpportunityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_opportunity_events_opportunities_opportunity_id");
+                });
+
             modelBuilder.Entity("ID_Indetails.api.Models.OverheadAmount", b =>
                 {
                     b.HasOne("ID_Indetails.api.Models.User", null)
@@ -15356,6 +15678,11 @@ namespace ID_Indetails.api.Data.Migrations
                     b.Navigation("Attachments");
 
                     b.Navigation("Mentions");
+                });
+
+            modelBuilder.Entity("ID_Indetails.api.Models.Opportunity", b =>
+                {
+                    b.Navigation("Events");
                 });
 
             modelBuilder.Entity("ID_Indetails.api.Models.OverheadItem", b =>

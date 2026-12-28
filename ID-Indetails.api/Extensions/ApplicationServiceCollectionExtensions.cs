@@ -64,6 +64,10 @@ using ID_Indetails.api.Repositories.Requirements.Abstraction;
 using ID_Indetails.api.Repositories.Requirements.Implementation;
 using ID_Indetails.api.Repositories.LeadSearch.Abstraction;
 using ID_Indetails.api.Repositories.LeadSearch.Implementation;
+using ID_Indetails.api.Repositories.Opportunities.Abstraction;
+using ID_Indetails.api.Repositories.Opportunities.Implementation;
+using ID_Indetails.api.Services.Opportunities.Abstraction;
+using ID_Indetails.api.Services.Opportunities.Implementation;
 using ID_Indetails.api.Repositories.Research.Abstraction;
 using ID_Indetails.api.Repositories.Research.Implementation;
 using ID_Indetails.api.Repositories.Settings.Abstraction;
@@ -462,6 +466,12 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<ILeadSearchRunService, LeadSearchRunService>();
         services.AddScoped<ILeadSearchSetupService, LeadSearchSetupService>();
         services.AddHostedService<LeadSearchJob>();
+
+        // the opportunity board: the work the company is trying to win (docs/lead-search.md, "Opportunities")
+        services.AddScoped<IOpportunityRepository, OpportunityRepository>();
+        services.AddScoped<OpportunityOrigins>();
+        services.AddScoped<IOpportunityService, OpportunityService>();
+
         services.AddScoped<WebsitePlaceResolver>();
         services.AddSingleton<IPlaceDirectory, GeoNamesDirectory>();
         services.AddOptions<GeocodingOptions>().BindConfiguration(GeocodingOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();

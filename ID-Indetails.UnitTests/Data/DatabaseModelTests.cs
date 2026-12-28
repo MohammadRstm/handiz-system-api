@@ -20,7 +20,7 @@ public class DatabaseModelTests
     {
         var tables = Model.GetEntityTypes().Select(e => e.GetTableName()!).ToList();
 
-        tables.Count.ShouldBe(159);
+        tables.Count.ShouldBe(161);
         tables.ShouldAllBe(t => t == t.ToLowerInvariant() && !t.Contains(' '));
     }
 
@@ -57,6 +57,8 @@ public class DatabaseModelTests
             "social_plan_run_campaigns",
             // a lead's quotes, and what found it, are part of it
             "lead_evidence", "lead_hits",
+            // an opportunity's history is part of it
+            "opportunity_events",
             // a job's requirements are part of it, and a person's applications go with them when they are deleted
             "job_requirements", "job_applications",
             // a daily log's photos are part of it (the files stay until cleanup finds them unused)

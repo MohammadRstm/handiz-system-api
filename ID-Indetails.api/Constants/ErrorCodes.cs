@@ -640,6 +640,18 @@ public static class ErrorCodes
     /// <summary>422. The profile leaves out a market that active objectives still search.</summary>
     public const string LeadSearchMarketInUse = "lead_search_market_in_use";
 
+    /// <summary>409. This lead, enquiry or ad lead already has an opportunity: each makes one.</summary>
+    public const string OpportunityExists = "opportunity_exists";
+
+    /// <summary>422. The opportunity can't move there: it is there already, it is closed, or it is won only with its client.</summary>
+    public const string OpportunityMoveRefused = "opportunity_move_refused";
+
+    /// <summary>422. The opportunity is won or lost, so it has no next step until it is opened again.</summary>
+    public const string OpportunityClosed = "opportunity_closed";
+
+    /// <summary>422. Nobody has been contacted yet, so a contact's details or a contact made can't be kept.</summary>
+    public const string OpportunityContactTooEarly = "opportunity_contact_too_early";
+
     /// <summary>422. A job can't open yet: it needs a must-have requirement and a closing day still ahead.</summary>
     public const string JobNotReady = "job_not_ready";
 

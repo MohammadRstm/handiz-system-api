@@ -13,6 +13,9 @@ schedule: every search is started by a person.
 Not in Stage 1: scheduled searches, tender feeds, social media listening, Proton acting on leads, outreach, the phone
 app, and Talent Search.
 
+The same area holds the **opportunity board** (28 December 2026): the work the company decided to try to win, whether a
+search found it or not ([Opportunities](#opportunities)).
+
 ## The Lead Search domain
 
 Lead Search is a service like the website and social media: the domain `leads` ("Lead Search"). Its staff are admins
@@ -165,6 +168,62 @@ unless the filter asks for them (`includeHidden`). Someone with `lead_search:run
 write a note (`PATCH /api/lead-search/leads/{id}`). The decision keeps who made it and when. Nothing is ever sent to
 anyone a lead names: contacting them is the team's own decision, outside Hourline.
 
+## Opportunities
+
+A lead is something a search found. An **opportunity** is a piece of work the company decided to try to win: who it is
+for, what stage it is at, who owns it and what happens next. It lives in the Leads area, under two permissions of its
+own, apart from `lead_search:run` because that one spends money:
+
+| Permission | What it allows | Held by default |
+|---|---|---|
+| `opportunity:view` | See the board, each opportunity's contact and its history | Super admins |
+| `opportunity:manage` | Add, change, move, win, lose and delete opportunities, and type a contact's details | Super admins |
+
+It holds no money: no fee, value or chance of winning. Nothing on the board contacts anyone or spends anything.
+
+**Stages.** `research` (nobody contacted yet), `contacted`, `meeting`, `proposal`, then `won` or `lost`.
+- An open one moves to any other open stage, forward or back. A closed one is opened again first
+  (`422 opportunity_move_refused`).
+- Lost needs a reason: an architect was appointed, price, no reply, not a fit, cancelled or other.
+- Won needs the client it became, one the person can see, so it has its own endpoint. The enquiry or ad lead it came from
+  is marked `became_client`, and the client's source is filled in only when it is empty.
+- Closing one clears its next step, and a closed one takes none (`422 opportunity_closed`). Opening it again clears the
+  reason and the client.
+
+**Where it comes from.** By hand (a referral, a past client, a partner, an event or other), or from one record: a lead, a
+website enquiry or an ad lead. Each record makes one opportunity (`409 opportunity_exists`; `GET /api/opportunities` with
+`leadId`, `websiteEnquiryId` or `socialLeadId` finds it, open or closed).
+- From a lead needs `lead_search:view` and shortlists the lead. A private person's lead has no name stored, so one is typed.
+- From an enquiry needs `social_enquiries:view`, from an ad lead `social_leads:view`, and the name, email and phone they
+  sent are copied over. Someone without that permission sees where it came from, not which record.
+- Enquiries are deleted after 12 months: the opportunity stays, without the link.
+
+**A person's details.** A name, role, email and phone are kept only once someone was contacted, or when the person wrote
+first (`422 opportunity_contact_too_early`). They can always be taken off. `opportunity:view` shows them, so give it with care.
+
+**The owner** is an active person who can see the board. **The next step** is one line with an optional day; an open one
+whose day has passed is late. Another open opportunity for the same company is pointed out, never refused.
+
+**The history** (`opportunity_events`) is only added to: the start, moves, new owners, next steps, contacts made and
+notes. The board's "reached this month" is counted from it: each opportunity once for each stage it moved forward to
+since the 1st. Moving back or opening again counts nothing.
+
+| Endpoint | Permission | What it does |
+|---|---|---|
+| `GET /api/opportunities` | view | The open ones, the soonest next step first; by stage, source, owner, late, no next step or words; closed or all when asked |
+| `GET /api/opportunities/summary` | view | Open by stage, late, without a next step, and what reached each stage this month |
+| `GET /api/opportunities/owners` | view | Who may own one |
+| `GET /api/opportunities/{id}` | view | One, with its contact, history and other open ones for the same company |
+| `POST /api/opportunities` | manage | Adds one, by hand or from a record |
+| `PATCH /api/opportunities/{id}` | manage | Its details, owner or next step, each whole when given |
+| `POST /api/opportunities/{id}/move` | manage | Moves it, loses it with a reason, or opens it again |
+| `POST /api/opportunities/{id}/notes` | manage | A note, or that someone was in touch with them |
+| `PUT /api/opportunities/{id}/contact` | manage | The contact, whole each time; empty takes it off |
+| `POST /api/opportunities/{id}/win` | manage | Won, with its client |
+| `DELETE /api/opportunities/{id}` | manage | Deletes it with its history, for good |
+
+Not built yet: a reminder when a next step is due, and deleting a contact's details 12 months after an opportunity is lost.
+
 ## The profile and objectives
 
 The profile and the objectives are the only things a search is given. Someone with `lead_search:run` edits them on the
@@ -227,6 +286,17 @@ What Proton changes:
   a lead whose status or note changed since the card is refused. It spends nothing.
 - Starting and cancelling searches, deeper looks, and the profile and objectives are `Open` entries in
   `ProtonCoverage`, so Proton sends the person to the page.
+
+**The opportunity board** (28 December 2026):
+- `get_opportunities` reads the board with its figures, or one opportunity with its history, for holders of
+  `opportunity:view`. It gives a contact's name and role and whether an email and phone are on file, never the email or
+  phone themselves.
+- `propose_opportunity` (by hand or from a lead), `propose_opportunity_change` (details, owner, next step),
+  `propose_opportunity_move` and `propose_opportunity_note` are everyday cards, for holders of `opportunity:manage`. A card
+  for an opportunity that changed since is refused.
+- Typing a contact, winning one and deleting one are `Open`: a person does them on its page. One from an enquiry or an ad
+  lead is made on that record's page, which keeps the contact they sent.
+- It opens the board (`opportunities`) and one opportunity (`open_record` `opportunity`), and `find` finds one by name.
 
 Its instructions are `Proton/Prompts/leads.md`.
 

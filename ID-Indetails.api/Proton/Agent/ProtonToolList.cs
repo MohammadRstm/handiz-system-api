@@ -26,7 +26,7 @@ public static class ProtonToolList
         new("The user's own app, chats and notifications", "Profile Devices NotificationSettings Notifications Messages BoardLayouts BugReports"),
         new("The public website", "Website WebsiteAnalytics", DomainCodes.Website),
         new("Social media", "Social SocialAds SocialAnalytics SocialAssets SocialCampaigns SocialEnquiries SocialGenerations SocialLeads SocialLinks SocialPlanRuns SocialPosts", DomainCodes.Social),
-        new("New business (Lead Search)", "Leads LeadSearches LeadSearchSetup", DomainCodes.Leads),
+        new("New business (opportunities, Lead Search)", "Opportunities Leads LeadSearches LeadSearchSetup", DomainCodes.Leads),
         new("Hiring", "Talent", DomainCodes.Talent),
         new("Proton itself", "Proton"),
     ];
@@ -58,6 +58,7 @@ public static class ProtonToolList
         ["get_billing_overview"] = "what clients owe, by age",
         ["get_blocked_change"] = "a change refused because it would end a project's profit",
         ["read_pipeline"] = "from leads to money owed",
+        ["get_opportunities"] = "the work the company is trying to win, by stage, with owners and next steps",
         ["list_exchange_rates"] = "the Lebanese pound against the dollar",
         ["list_overhead"] = "rent, software and the company's other running costs",
         ["analyze_employee_utilization"] = "hours logged against hours expected, person by person",

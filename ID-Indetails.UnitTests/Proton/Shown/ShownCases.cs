@@ -217,6 +217,9 @@ internal static class ShownCases
         new("get_lead_searches", new { search_id = 2 }, "exact type=lead_search_run id=2"),
         new("get_lead_searches", new { estimate = true }, "exact surface=start_lead_search"),
         new("get_lead_search_setup", new { }, "exact page=lead_search_setup"),
+        new("get_opportunities", new { }, "exact page=opportunities"),
+        new("get_opportunities", new { opportunity_id = 9 }, "exact type=opportunity id=9"),
+        new("get_opportunities", new { late = true }, "near page=opportunities"),
         new("get_job_openings", new { }, "exact page=talent_jobs spot=jobs_list"),
         new("get_job_opening", new { job_id = 8 }, "exact type=talent_job id=8 spot=job_careers_page"),
 

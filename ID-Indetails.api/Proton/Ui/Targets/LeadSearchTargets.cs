@@ -1,23 +1,28 @@
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Controllers;
 using ID_Indetails.api.DTO.Request.LeadSearch;
+using ID_Indetails.api.DTO.Request.Opportunities;
+using ID_Indetails.api.Enums;
 using ID_Indetails.api.Exceptions.Base;
 using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Services.LeadSearch.Abstraction;
+using ID_Indetails.api.Services.Opportunities.Abstraction;
 
 namespace ID_Indetails.api.Proton.Ui.Targets;
 
 /// <summary>
-/// The Leads area (Lead Search): companies and people who may need the company's work, found by search runs. A
-/// service, so nothing here carries a business. Opening never starts a search or spends anything.
+/// The Leads area: the opportunity board, and Lead Search's companies and people who may need the company's work, found
+/// by search runs. A service, so nothing here carries a business. Opening never starts a search or spends anything.
 /// </summary>
 public static class LeadSearchTargets
 {
     public static readonly ProtonTargetArea Area = new(
         "Leads",
-        "Lead Search: finds prospective clients on the web",
+        "the opportunity board, and Lead Search, which finds prospective clients on the web",
         new Dictionary<ProtonPage, ProtonPageSpec>
         {
+            [ProtonPage.Opportunities] = new("the opportunity board", "work the company is trying to win, by stage; not found leads",
+                ProtonEndpoint.Of<OpportunitiesController>(nameof(OpportunitiesController.List)), DomainCodes.Leads, Company: true),
             [ProtonPage.LeadSearchLeads] = new("the leads", "the leads Lead Search found, not ad leads (lead_id for one)",
                 ProtonEndpoint.Of<LeadsController>(nameof(LeadsController.List)), DomainCodes.Leads, Company: true),
             [ProtonPage.LeadSearchSearches] = new("the lead searches", "each search run and what it cost",
@@ -46,14 +51,19 @@ public static class LeadSearchTargets
             [ProtonRefType.LeadSearchObjective] = new("search objective", "one kind of lead searches look for, not a goal",
                 ProtonEndpoint.Of<LeadSearchSetupController>(nameof(LeadSearchSetupController.ListObjectives)),
                 IdsFrom: "get_lead_search_setup", Area: DomainCodes.Leads),
+            [ProtonRefType.Opportunity] = new("opportunity", "one piece of work on the opportunity board, with its history",
+                ProtonEndpoint.Of<OpportunitiesController>(nameof(OpportunitiesController.Get)),
+                ProtonEndpoint.Of<OpportunitiesController>(nameof(OpportunitiesController.List)), Area: DomainCodes.Leads),
         });
 }
 
 /// <summary>
-/// Reads Lead Search's leads, searches and objectives through their services, as their pages do. Reading starts
-/// nothing and spends nothing. A lead is found by organisation or address in the list the page shows.
+/// Reads Lead Search's leads, searches and objectives and the board's opportunities through their services, as their
+/// pages do. Reading starts nothing and spends nothing. A lead is found by organisation or address in the list the page
+/// shows, an opportunity by the board's own search, closed ones too.
 /// </summary>
-public sealed class LeadSearchRecordReader(ILeadService leads, ILeadSearchRunService runs, ILeadSearchSetupService setup) : IProtonRecordReader
+public sealed class LeadSearchRecordReader(
+    ILeadService leads, ILeadSearchRunService runs, ILeadSearchSetupService setup, IOpportunityService opportunities) : IProtonRecordReader
 {
     /// <summary>The most one page of the leads list holds.</summary>
     private const int LeadsPageSize = 100;
@@ -68,7 +78,8 @@ public sealed class LeadSearchRecordReader(ILeadService leads, ILeadSearchRunSer
             ProtonRefType.LeadSearchRun => RunName((await runs.GetAsync(id, cancellationToken)).Run),
             ProtonRefType.LeadSearchObjective => (await setup.ListObjectivesAsync(cancellationToken)).Items.FirstOrDefault(o => o.Id == id)?.Code
                 ?? throw new NotFoundException("That objective doesn't exist."),
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a Lead Search record."),
+            ProtonRefType.Opportunity => (await opportunities.GetAsync(id, cancellationToken)).Summary.Name,
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a record of the Leads area."),
         };
         var record = new ProtonRef(type, id, name, DomainCodes.Leads);
         return new ProtonOpenable(record, ProtonUiCommand.Open(record));
@@ -77,6 +88,14 @@ public sealed class LeadSearchRecordReader(ILeadService leads, ILeadSearchRunSer
     public async Task<IReadOnlyList<FoundRecord>> SearchAsync(
         ProtonRefType type, string text, int max, ProtonToolContext context, CancellationToken cancellationToken)
     {
+        if (type == ProtonRefType.Opportunity)
+        {
+            var query = new OpportunitiesQuery { Show = OpportunityShow.All, Search = text, PageSize = max };
+            return (await opportunities.ListAsync(query, cancellationToken)).Items
+                .Select(o => new FoundRecord(ProtonRefType.Opportunity, o.Id, $"{o.Name} ({o.Organisation})", DomainCodes.Leads, o.Stage.ToString()))
+                .ToList();
+        }
+
         if (type != ProtonRefType.LeadSearchLead)
         {
             return [];

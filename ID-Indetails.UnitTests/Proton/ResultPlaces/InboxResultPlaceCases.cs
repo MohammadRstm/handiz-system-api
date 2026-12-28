@@ -1,5 +1,6 @@
 using ID_Indetails.api.DTO.Request.LeadSearch;
 using ID_Indetails.api.DTO.Request.Messaging;
+using ID_Indetails.api.DTO.Request.Opportunities;
 using ID_Indetails.api.DTO.Request.Support;
 using ID_Indetails.api.Enums;
 using ID_Indetails.api.Proton.Actions;
@@ -25,6 +26,13 @@ public sealed class InboxResultPlaceCases : IResultPlaceCases
         new("propose_delete_job", new DeleteJobArgs(5, DateTime.UnixEpoch), Done("job", 5), ProtonResultPlace.OnPage(ProtonPage.TalentJobs)),
         new("propose_lead_decision", new LeadDecisionArgs(7, new UpdateLeadRequest(), default, null), Done("lead", 7),
             new ProtonResultPlace.Page(new OpenPageInput { Page = ProtonPage.LeadSearchLeads, LeadId = 7 })),
+        new("propose_opportunity", new NewOpportunityArgs(new CreateOpportunityRequest()), Done("opportunity", 9), ProtonResultPlace.Of(ProtonRefType.Opportunity, 9)),
+        new("propose_opportunity_change", new OpportunityChangeArgs(9, new UpdateOpportunityRequest(), default), Done("opportunity", 9),
+            ProtonResultPlace.Of(ProtonRefType.Opportunity, 9)),
+        new("propose_opportunity_move", new OpportunityMoveArgs(9, new MoveOpportunityRequest(), default), Done("opportunity", 9),
+            ProtonResultPlace.Of(ProtonRefType.Opportunity, 9)),
+        new("propose_opportunity_note", new OpportunityNoteArgs(9, new AddOpportunityNoteRequest(), default), Done("opportunity", 9),
+            ProtonResultPlace.Of(ProtonRefType.Opportunity, 9)),
         new("propose_send_message", new SendMessageArgs(3, null, new SendMessageRequest { Body = "Hi" }), Done("message", 1),
             ProtonResultPlace.OnSurface(ProtonSurface.MessagePerson, 3), "a direct message"),
         new("propose_send_message", new SendMessageArgs(null, 4, new SendMessageRequest { Body = "Hi" }), Done("message", 1),

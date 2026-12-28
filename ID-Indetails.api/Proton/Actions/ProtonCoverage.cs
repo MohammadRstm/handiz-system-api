@@ -570,6 +570,15 @@ public static class ProtonCoverage
         Open("LeadSearchSetup.CreateObjective", "objectives are added on Lead Search's setup page: their queries are sent to the providers"),
         Open("LeadSearchSetup.UpdateObjective", "objectives are changed on Lead Search's setup page: their queries are sent to the providers"),
 
+        // the opportunity board: everyday changes that contact nobody and spend nothing
+        Action("Opportunities.Create", "propose_opportunity", T1),
+        Action("Opportunities.Update", "propose_opportunity_change", T1),
+        Action("Opportunities.Move", "propose_opportunity_move", T1),
+        Action("Opportunities.AddNote", "propose_opportunity_note", T1),
+        Open("Opportunities.SetContact", "a contact's name, email and phone are typed by a person on the opportunity's page, and Proton never reads the last two"),
+        Open("Opportunities.Win", "winning one picks or makes its client: a person does it on the opportunity's page"),
+        Open("Opportunities.Delete", "deleting one takes its history with it: a person does it on the opportunity's page"),
+
         // Proton itself
         Own("Proton.Ask"),
         Own("Proton.SuggestReply"),

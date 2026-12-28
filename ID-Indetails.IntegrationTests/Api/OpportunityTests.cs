@@ -384,10 +384,11 @@ public class OpportunityTests : IClassFixture<ProtonApiFactory>
 
     // ---- Proton ----
 
-    private async Task<(ProtonReplyResponse Reply, JsonNode Result)> AskAsync(AuthResponse who, string tool, object input, string said = "Please make that change.")
+    private async Task<(ProtonReplyResponse Reply, JsonNode Result)> AskAsync(
+        AuthResponse who, string tool, object input, string said = "Please make that change.", string answer = "Here it is.")
     {
         _api.Anthropic.Reset();
-        _api.Anthropic.Reply(FakeAnthropic.ToolUse(tool, input), FakeAnthropic.Text("Here it is."));
+        _api.Anthropic.Reply(FakeAnthropic.ToolUse(tool, input), FakeAnthropic.Text(answer));
         var reply = await OkAsync<ProtonReplyResponse>(Client.PostJsonAsync("/api/proton/messages", new { text = said }, who.AccessToken));
         return (reply, JsonNode.Parse(_api.Anthropic.ToolResults(1).Single()["content"]!.GetValue<string>())!);
     }
@@ -402,7 +403,8 @@ public class OpportunityTests : IClassFixture<ProtonApiFactory>
         var enquiry = await EnquiryAsync();
         var made = await AddAsync(superAdmin, new { details = FromRecord(Unique("House above Batroun")), websiteEnquiryId = enquiry.Id });
 
-        var (one, detail) = await AskAsync(superAdmin, "get_opportunities", new { opportunity_id = made.Summary.Id }, "How is that house going?");
+        var (one, detail) = await AskAsync(superAdmin, "get_opportunities", new { opportunity_id = made.Summary.Id }, "How is that house going?",
+            $"{made.Summary.Name} is still at research.");
         detail["status"]!.GetValue<string>().ShouldBe("ok", detail.ToJsonString());
         detail["data"]!["contact"]!["name"]!.GetValue<string>().ShouldBe(enquiry.Name);
         detail["data"]!["contact"]!["contact_details"]!.GetValue<string>().ShouldBe("email and phone on file, on its page");
@@ -414,6 +416,7 @@ public class OpportunityTests : IClassFixture<ProtonApiFactory>
             text.ShouldNotContain("111 111");
         }
 
+        // an answer links the records it names
         one.Refs.ShouldContain(r => r.Type == ProtonRefType.Opportunity && r.Id == made.Summary.Id);
         var outsider = await GrantedAsync(superAdmin, PermissionCodes.ProtonUse);
         (await AskAsync(outsider, "get_opportunities", new { }, "What are we trying to win?")).Result["status"]!.GetValue<string>().ShouldBe("forbidden");

@@ -94,6 +94,8 @@ public enum ProtonPage
     LeadSearchLeads,
     LeadSearchSearches,
     LeadSearchSetup,
+    /// <summary>The Leads area's opportunity board: the work the company is trying to win.</summary>
+    Opportunities,
     // the Talent area: the company's job openings and the people who applied, for those who may see it
     TalentJobs,
     TalentApplicants,

@@ -113,6 +113,9 @@ public static class PermissionCatalog
         new(P.LeadSearchView, "See the leads Lead Search found, their quotes, the searches and what they cost", DomainCodes.Leads),
         new(P.LeadSearchRun, "Start lead searches and deeper looks, which spend money; edit the search profile and objectives; decide on leads",
             DomainCodes.Leads, PermissionSensitivity.Money),
+        // the opportunity board: apart from lead_search:run on purpose, since that one spends money
+        new(P.OpportunityView, "See the opportunity board: the work the company is trying to win, its contacts and history", DomainCodes.Leads),
+        new(P.OpportunityManage, "Add, change, move, win, lose and delete opportunities", DomainCodes.Leads),
         // talent's own: its staff post job openings and review applicants, and anyone given one reaches the Talent area
         new(P.TalentView, "View the company's job openings, the people who applied and their CVs", DomainCodes.Talent),
         new(P.TalentManage, "Post and close job openings, and move applicants through hiring", DomainCodes.Talent),
@@ -163,9 +166,10 @@ public static class PermissionCatalog
 
     /// <summary>
     /// Lead Search spends money on outside providers and reads the web, so it is the super admins' alone until they grant
-    /// it to someone (8 Dec 2026). Not even Lead Search's own admins hold it by default.
+    /// it to someone (8 Dec 2026). Not even Lead Search's own admins hold it by default. So is the opportunity board, which
+    /// holds people's contact details (28 Dec 2026).
     /// </summary>
-    private static readonly string[] LeadSearchAccess = [P.LeadSearchView, P.LeadSearchRun];
+    private static readonly string[] LeadSearchAccess = [P.LeadSearchView, P.LeadSearchRun, P.OpportunityView, P.OpportunityManage];
 
     /// <summary>
     /// What a service's own staff (its admins) hold by default besides the service's permissions. Social media's staff

@@ -43,8 +43,8 @@ public class ServicesTargetsTests
     [Fact]
     public void The_lead_search_reader_reads_the_lead_the_run_and_the_objective()
     {
-        Kinds(new LeadSearchRecordReader(null!, null!, null!)).ShouldBe(
-            [ProtonRefType.LeadSearchLead, ProtonRefType.LeadSearchRun, ProtonRefType.LeadSearchObjective], ignoreOrder: true);
+        Kinds(new LeadSearchRecordReader(null!, null!, null!, null!)).ShouldBe(
+            [ProtonRefType.LeadSearchLead, ProtonRefType.LeadSearchRun, ProtonRefType.LeadSearchObjective, ProtonRefType.Opportunity], ignoreOrder: true);
     }
 
     [Fact]

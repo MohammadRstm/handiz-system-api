@@ -71,5 +71,7 @@ and open a normal PR in ID-Indetails-api.
   `3d5b4b2f`, `88253019`, `fe99321c`, `26c52f4c`, `343b068e`. Tried on ID's `8a15e76a`: in the code only one line has to go,
   twice, the check on `HiddenDomains` in `ProtonServiceCollectionExtensions.cs`, which is the demo's. The docs conflict too:
   keep ID's and bring over the sections named above.
+- The opportunity board (28 Dec 2026, [lead-search.md](lead-search.md#opportunities)) is here only until the owner has tried it.
+  Nothing in it depends on demo mode. Sent to ID, its `Opportunities` migration goes as it is, never generated again there.
 - BAD's public website is its own repository, `bad-website`, published to the demo server by its own Publish workflow
   from commit `1929e6b` (the version that reads this API's public website endpoints).

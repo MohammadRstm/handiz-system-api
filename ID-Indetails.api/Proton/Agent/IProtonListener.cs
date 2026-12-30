@@ -56,6 +56,7 @@ public static class ProtonStatus
         ["get_project_budget"] = "Checking the budget against the cost so far…",
         ["get_budget_overview"] = "Checking every project's budget…",
         ["list_domain_expenses"] = "Going through the expenses…",
+        ["get_opportunities"] = "Looking at the opportunity board…",
         ["get_leads"] = "Going through the leads…",
         ["get_lead_searches"] = "Checking the lead searches…",
         ["get_my_permissions"] = "Checking what your access includes…",

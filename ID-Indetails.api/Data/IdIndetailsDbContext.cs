@@ -216,6 +216,10 @@ public class IdIndetailsDbContext(DbContextOptions<IdIndetailsDbContext> options
     public DbSet<LeadEvidence> LeadEvidence => Set<LeadEvidence>();
     public DbSet<LeadHit> LeadHits => Set<LeadHit>();
 
+    // the opportunity board: the work the company is trying to win
+    public DbSet<Opportunity> Opportunities => Set<Opportunity>();
+    public DbSet<OpportunityEvent> OpportunityEvents => Set<OpportunityEvent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(IdIndetailsDbContext).Assembly);
@@ -326,6 +330,10 @@ public class IdIndetailsDbContext(DbContextOptions<IdIndetailsDbContext> options
         StoreAsSnakeCase<LeadClientMatch>(configurationBuilder);
         StoreAsSnakeCase<LeadEvidenceSource>(configurationBuilder);
         StoreAsSnakeCase<LeadApproach>(configurationBuilder);
+        StoreAsSnakeCase<OpportunityStage>(configurationBuilder);
+        StoreAsSnakeCase<OpportunitySource>(configurationBuilder);
+        StoreAsSnakeCase<OpportunityLostReason>(configurationBuilder);
+        StoreAsSnakeCase<OpportunityEventKind>(configurationBuilder);
         StoreAsSnakeCase<JobPositionStatus>(configurationBuilder);
         StoreAsSnakeCase<JobWorkplace>(configurationBuilder);
         StoreAsSnakeCase<JobContractType>(configurationBuilder);

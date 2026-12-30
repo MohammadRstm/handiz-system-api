@@ -27,7 +27,7 @@ A permission limited to a domain (for example `material:create` for Execution) i
 
 `higgsfield_budget:manage` (15 Dec 2026, Money sensitivity) is a company permission, limited to no domain: it shows what Higgsfield spends making media for social posts and sets its monthly cap, and only super admins hold it by default. Making media still needs `social:manage` ([social-media.md](social-media.md#spending-and-the-cap)).
 
-**Lead Search** is a service too (`leads`). `lead_search:view` and `lead_search:run` (Money sensitivity: it pays outside providers) are limited to it, and only super admins hold them by default (`PermissionCatalog.LeadSearchAccess`): not even Lead Search's own admins do until a super admin grants them ([lead-search.md](lead-search.md#the-lead-search-domain)).
+**Lead Search** is a service too (`leads`). `lead_search:view` and `lead_search:run` (Money sensitivity: it pays outside providers) are limited to it, and only super admins hold them by default (`PermissionCatalog.LeadSearchAccess`): not even Lead Search's own admins do until a super admin grants them ([lead-search.md](lead-search.md#the-lead-search-domain)). The opportunity board's `opportunity:view` and `opportunity:manage` (28 Dec 2026) are limited to it too, held by super admins only, and apart from `lead_search:run` because that one spends money. `opportunity:view` shows people's contact details ([lead-search.md](lead-search.md#opportunities)).
 
 **Talent** is a service too. `talent:view` and `talent:manage` are limited to it. Its own staff (admins whose home domain is `talent`) hold both by default and nothing else, not even `proton:use`; super admins hold both ([talent.md](talent.md#the-talent-domain)).
 

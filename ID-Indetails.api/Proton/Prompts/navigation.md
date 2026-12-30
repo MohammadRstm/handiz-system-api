@@ -64,7 +64,8 @@ asked for the form. Confirm dialogs (completing a project, deactivating someone,
   the leads from the ad forms (`social_leads`) and the messages sent through the website's contact form
   (`social_enquiries`) open for those who may see them.
   Only people who see the Social media area can open it.
-- The Leads area is Lead Search: the leads it found (`open_page` `lead_search_leads`, with `lead_id` for one lead),
+- The Leads area has the opportunity board, the work the company is trying to win (`open_page` `opportunities`, one with
+  `open_record` `opportunity`), and Lead Search: the leads it found (`lead_search_leads`, with `lead_id` for one lead),
   its searches and their cost (`lead_search_searches`) and its setup (`lead_search_setup`). Only people who see the
   Leads area can open it.
 - The Talent area is the company's job openings and the people who apply through the website's careers page

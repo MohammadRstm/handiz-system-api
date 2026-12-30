@@ -117,6 +117,10 @@ public static class PermissionCodes
     public const string LeadSearchView = "lead_search:view";
     public const string LeadSearchRun = "lead_search:run";
 
+    // the opportunity board, in the same area: the work the company is trying to win
+    public const string OpportunityView = "opportunity:view";
+    public const string OpportunityManage = "opportunity:manage";
+
     // Talent: the company's job openings and the people who apply
     public const string TalentView = "talent:view";
     public const string TalentManage = "talent:manage";

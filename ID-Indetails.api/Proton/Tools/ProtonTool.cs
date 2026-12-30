@@ -222,6 +222,8 @@ public enum ProtonRefType
     /// <summary>One run of Lead Search: a search or a deeper look, with what it cost.</summary>
     LeadSearchRun,
     LeadSearchObjective,
+    /// <summary>A piece of work the company is trying to win, on the opportunity board.</summary>
+    Opportunity,
 
     // Design and Execution
     /// <summary>One logged work entry (its person in ParentId).</summary>

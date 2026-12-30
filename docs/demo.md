@@ -128,6 +128,7 @@ December's hours with clearly different loads, the company area (running costs, 
 excused hours, salary advances, budgets), Proton's own data (company facts, follow-ups, memory, handed-out work),
 social media (analytics history, boosts and their leads, website visits and enquiries, Higgsfield prompts and past
 media), chats, meetings and comments, Talent (jobs and applicants with real CVs), Lead Search, and real Proton chats.
+The opportunity board has no samples yet. Everyone with the access code sees the demo, so never put a real opportunity on it.
 
 ```bash
 node deploy/demo-seed/seed-demo.mjs            # every part, in order (or name parts: hours company proton ...)

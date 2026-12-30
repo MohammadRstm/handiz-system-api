@@ -264,6 +264,8 @@ public static class ProtonServiceCollectionExtensions
         services.AddScoped<IProtonTool, GetLeadsTool>();
         services.AddScoped<IProtonTool, GetLeadSearchesTool>();
         services.AddScoped<IProtonTool, GetLeadSearchSetupTool>();
+        // the opportunity board: never a contact's email or phone.
+        services.AddScoped<IProtonTool, GetOpportunitiesTool>();
         // Talent: the job openings and how many applied, never who.
         services.AddScoped<IProtonTool, GetJobOpeningsTool>();
         services.AddScoped<IProtonTool, GetJobOpeningTool>();
@@ -462,6 +464,12 @@ public static class ProtonServiceCollectionExtensions
 
         // Lead Search: a lead shortlisted, dismissed or noted. Strong, in Money: lead_search:run spends money elsewhere.
         services.AddScoped<IProtonTool, ProposeLeadDecisionTool>();
+
+        // The opportunity board's everyday changes. A contact's details, winning and deleting stay on its page.
+        services.AddScoped<IProtonTool, ProposeOpportunityTool>();
+        services.AddScoped<IProtonTool, ProposeOpportunityChangeTool>();
+        services.AddScoped<IProtonTool, ProposeOpportunityMoveTool>();
+        services.AddScoped<IProtonTool, ProposeOpportunityNoteTool>();
 
         // Social media: drafts only, typed turns only, in the Social family (off by default).
         services.AddScoped<SocialDrafts>();

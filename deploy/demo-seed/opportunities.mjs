@@ -6,7 +6,7 @@ import { as, at, day, q, rows, sql, step } from "./lib.mjs";
 const KARIM = 1;
 
 // from: the record it was made from (a lead by its organisation, an enquiry by its email, an ad lead by its status), or by hand.
-// mine: Karim's; the others go to another super admin when the demo has one.
+// mine: Karim's; the others go to someone else who can see the board, when the demo has anyone.
 // happened: [days ago, what, with], oldest first; the first is what it was added with.
 const OPPORTUNITIES = [
     {
@@ -102,7 +102,7 @@ const OPPORTUNITIES = [
             [32, "add", {}],
             [31, "move", { stage: "contacted", note: "Sent our interiors portfolio." }],
             [24, "move", { stage: "proposal", note: "Fee sent for the whole apartment." }],
-            [14, "move", { stage: "lost", lostReason: "price", note: "They went with a contractor who draws it himself." }],
+            [14, "move", { stage: "lost", lostReason: "price", note: "They went with a contractor who does the drawings too." }],
         ],
     },
     {

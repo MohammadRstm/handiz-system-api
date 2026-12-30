@@ -146,7 +146,7 @@ exists (so the app's rules hold), and with SQL for history no endpoint can date 
 password are read on the server each time and never printed. Each step skips what is already there. Back the database
 up first, and afterwards run `./demo-reset.sh save` (`docker compose run --rm demo-reset save`) so the nightly reset
 keeps the new data. Its dates follow the day it runs: run it again in a later month for that month's hours. The board's
-next steps fall due over the three weeks after that day and are late from then on.
+next steps fall due over the few weeks after that day, and are late once it has passed.
 
 The demo's Facebook Page id in `docker-compose.demo.yml` (`100000000000077`) must stay the one in the lead's data, or
 the API marks the lead's Page disconnected and makes an empty one.

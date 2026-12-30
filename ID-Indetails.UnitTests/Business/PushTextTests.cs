@@ -31,9 +31,9 @@ public class PushTextTests
         """).RootElement;
 
     [Fact]
-    public void There_are_101_notification_kinds_and_each_has_its_own_text()
+    public void There_are_102_notification_kinds_and_each_has_its_own_text()
     {
-        AllKinds.Count.ShouldBe(101);
+        AllKinds.Count.ShouldBe(102);
         foreach (var kind in AllKinds)
         {
             var text = PushText.ForNotification(kind, "Rana Haddad", "Villa Haddad", Revealing, 2);
@@ -41,6 +41,15 @@ public class PushTextTests
             text.Body.ShouldNotBeNullOrWhiteSpace(kind);
             text.Body.ShouldNotBe("You have a new notification.", kind);
         }
+    }
+
+    [Fact]
+    public void An_opportunitys_next_step_names_nothing_on_a_lock_screen()
+    {
+        var payload = JsonDocument.Parse("""{ "name": "Villa Haddad", "organisation": "Haddad Holdings", "step": "Call Sami Khoury" }""").RootElement;
+        var text = PushText.ForNotification(NotificationKinds.OpportunityStepDue, null, null, payload, 1);
+        text.ShouldBe(PushText.ForNotification(NotificationKinds.OpportunityStepDue, null, null, null, 1));
+        text.Title.ShouldBe("Next step due");
     }
 
     [Theory]

@@ -44,6 +44,7 @@ public static class NotificationAccess
         [NotificationKinds.SocialAdFinished] = PermissionCodes.SocialAdsManage,
         [NotificationKinds.SocialAdCapReached] = PermissionCodes.SocialAdsManage,
         [NotificationKinds.SocialLeadReceived] = PermissionCodes.SocialLeadsView,
+        [NotificationKinds.OpportunityStepDue] = PermissionCodes.OpportunityView,
         [NotificationKinds.TalentApplications] = PermissionCodes.TalentView,
         [NotificationKinds.ProtonFollowUp] = PermissionCodes.ProtonUse,
         [NotificationKinds.ProtonScheduledChange] = PermissionCodes.ProtonUse,

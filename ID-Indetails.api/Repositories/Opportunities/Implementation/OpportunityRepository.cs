@@ -72,6 +72,22 @@ public sealed class OpportunityRepository(IdIndetailsDbContext db) : IOpportunit
                 g.Key, g.Count(), g.Count(o => o.NextStepOn != null && o.NextStepOn < today), g.Count(o => o.NextStep == null)))
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Opportunity>> StepsOnAsync(DateOnly day, CancellationToken cancellationToken = default)
+        => await db.Opportunities.AsNoTracking()
+            .Where(o => !Closed.Contains(o.Stage) && o.NextStepOn == day)
+            .OrderBy(o => o.Id)
+            .ToListAsync(cancellationToken);
+
+    public Task<int> DeleteContactsLostBeforeAsync(DateTime before, CancellationToken cancellationToken = default)
+        => db.Opportunities
+            .Where(o => o.Stage == OpportunityStage.Lost && o.ClosedAt < before
+                && (o.ContactName != null || o.ContactRole != null || o.ContactEmail != null || o.ContactPhone != null))
+            .ExecuteUpdateAsync(o => o
+                .SetProperty(x => x.ContactName, (string?)null)
+                .SetProperty(x => x.ContactRole, (string?)null)
+                .SetProperty(x => x.ContactEmail, (string?)null)
+                .SetProperty(x => x.ContactPhone, (string?)null), cancellationToken);
+
     public async Task<IReadOnlyList<OpportunityMove>> MovesSinceAsync(DateTime fromUtc, CancellationToken cancellationToken = default)
         => await db.OpportunityEvents.AsNoTracking()
             .Where(e => e.ToStage != null && e.CreatedAt >= fromUtc)

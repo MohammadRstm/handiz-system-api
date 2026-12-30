@@ -40,6 +40,15 @@ public interface IOpportunityRepository
 
     Task<IReadOnlyList<OpportunityStageCount>> OpenCountsAsync(DateOnly today, CancellationToken cancellationToken = default);
 
+    /// <summary>The open ones whose next step is on <paramref name="day"/>. Untracked.</summary>
+    Task<IReadOnlyList<Opportunity>> StepsOnAsync(DateOnly day, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the contact of every opportunity lost before <paramref name="before"/>, at once, and says how many had
+    /// one. The opportunity and its history stay.
+    /// </summary>
+    Task<int> DeleteContactsLostBeforeAsync(DateTime before, CancellationToken cancellationToken = default);
+
     /// <summary>Every start and move since <paramref name="fromUtc"/>.</summary>
     Task<IReadOnlyList<OpportunityMove>> MovesSinceAsync(DateTime fromUtc, CancellationToken cancellationToken = default);
 }

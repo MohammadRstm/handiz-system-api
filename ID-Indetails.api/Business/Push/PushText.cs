@@ -161,6 +161,8 @@ public static class PushText
                     : $"A new lead{FromCampaign(payload)}."),
             // lead search: how it ended and how many leads qualified, never a lead's name
             NotificationKinds.LeadSearchFinished => LeadSearchFinished(payload),
+            // an opportunity: never the company, the work or the step, which can hold a person's name
+            NotificationKinds.OpportunityStepDue => new("Next step due", "An opportunity's next step is due today. Open ID InDetails to see it."),
 
             // time off: who and when, never why or whether it is paid
             NotificationKinds.TimeOffRequested => new("Time off", $"{Named(Text(payload, "name"), Someone)} asks for time off{From(payload)}."),

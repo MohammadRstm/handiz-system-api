@@ -471,6 +471,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IOpportunityRepository, OpportunityRepository>();
         services.AddScoped<OpportunityOrigins>();
         services.AddScoped<IOpportunityService, OpportunityService>();
+        services.AddScoped<IOpportunityUpkeep, OpportunityUpkeep>();
+        services.AddHostedService<OpportunityCleanupJob>();
 
         services.AddScoped<WebsitePlaceResolver>();
         services.AddSingleton<IPlaceDirectory, GeoNamesDirectory>();

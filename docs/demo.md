@@ -127,8 +127,12 @@ clean copy (`demo_clean`: `db.sql`, `files/`, `portal-content/`). It puts the da
 December's hours with clearly different loads, the company area (running costs, holidays, working weeks, time off,
 excused hours, salary advances, budgets), Proton's own data (company facts, follow-ups, memory, handed-out work),
 social media (analytics history, boosts and their leads, website visits and enquiries, Higgsfield prompts and past
-media), chats, meetings and comments, Talent (jobs and applicants with real CVs), Lead Search, and real Proton chats.
-The opportunity board has no samples yet. Everyone with the access code sees the demo, so never put a real opportunity on it.
+media), chats, meetings and comments, Talent (jobs and applicants with real CVs), Lead Search, the opportunity board
+(twelve made-up opportunities in every stage, some late; the part `opportunities`, after `leads` and `social`), and real
+Proton chats. Everyone with the access code sees the demo, so never put a real opportunity on its board.
+
+The Opportunities, Lead Search, social analytics and website analytics pages say **Sample data** beside their title on the
+demo (the client's `useDemo()`), so nobody takes their companies or figures for real ones.
 
 ```bash
 node deploy/demo-seed/seed-demo.mjs            # every part, in order (or name parts: hours company proton ...)
@@ -139,7 +143,8 @@ It runs from the owner's PC over `ssh handiz-demo`: through the demo's API as th
 exists (so the app's rules hold), and with SQL for history no endpoint can date back. The access code and the database
 password are read on the server each time and never printed. Each step skips what is already there. Back the database
 up first, and afterwards run `./demo-reset.sh save` (`docker compose run --rm demo-reset save`) so the nightly reset
-keeps the new data. Its dates follow the day it runs: run it again in a later month for that month's hours.
+keeps the new data. Its dates follow the day it runs: run it again in a later month for that month's hours. The board's
+next steps fall due over the three weeks after that day and are late from then on.
 
 The demo's Facebook Page id in `docker-compose.demo.yml` (`100000000000077`) must stay the one in the lead's data, or
 the API marks the lead's Page disconnected and makes an empty one.

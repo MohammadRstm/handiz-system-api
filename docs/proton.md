@@ -2406,16 +2406,17 @@ answer text never go to the logs.
 ## The pipeline (15 December 2026)
 
 Roadmap item 6: `read_pipeline` (`GET /api/finance/insights/company/pipeline`, `financial:view` and `company:view`,
-heavy, not in the core set) follows the work from its first sign to the money owed: leads worth a look, prices
-sent and not agreed, open sites with no price, agreed work not yet invoiced and invoices not yet paid
+heavy, not in the core set) follows the work from its first sign to the money owed: leads worth a look, open
+opportunities by stage (30 December 2026, counts only), prices sent and not agreed, open sites with no price, agreed work not yet invoiced and invoices not yet paid
 ([finance.md](finance.md#the-pipeline)). The app shows it on the company overview's Pipeline tab, which Proton opens with
 `open_surface company_overview_tab` and `tab: pipeline` (refused without `financial:view`).
 
-- **How Proton answers** (`insights.md`, "The pipeline"): it keeps the stages apart. A lead has no money, and a quote
+- **How Proton answers** (`insights.md`, "The pipeline"): it keeps the stages apart. A lead and an opportunity have no money, and a quote
   is a price sent, not work won: never added to money expected or to the forecast. It says whether a figure has TVA in
   it (quoted `revenue` hasn't; what is billed has). Asked what to do, it recommends one next step (the quote to chase,
   the invoice to follow up, the lead to answer before its deadline) as its other advice.
-- **Privacy:** leads only for those who see Lead Search, and a lead's existing client only as "an existing client".
+- **Privacy:** leads only for those who see Lead Search, opportunities only for those who see the board, and a lead's
+  existing client only as "an existing client".
 
 Not built yet: Design quotes (its price is typed in); a lead linked to the client or project it became; a value on a
 lead; and the chance a quote is agreed.

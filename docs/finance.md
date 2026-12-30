@@ -103,7 +103,7 @@ Judgements and simulations on one project or a whole domain, kept apart from the
 | `GET /api/finance/insights/{domain}/expenses?months=12` | `financial:view` | The domain's spending by category, month by month in USD, and what the owner's rules call unusual in it |
 | `GET /api/finance/insights/{domain}/labour?months=12` | `financial:view` | Design's labour cost and hours by month, project and department, with the part logged outside the agreed scope. Never a person |
 | `GET /api/finance/insights/company/forecast?months=3` | `financial:view` and `company:view` | The company's cash this month and the next 1 to 6 months, in three cases, and what clients owe. The salary total only for `salary:view` |
-| `GET /api/finance/insights/company/pipeline` | `financial:view` and `company:view` | The company's pipeline: leads worth a look (with `lead_search:view`), prices sent and not agreed, open client sites with no price, agreed work not yet invoiced and invoices not yet paid, for each business the caller sees |
+| `GET /api/finance/insights/company/pipeline` | `financial:view` and `company:view` | The company's pipeline: leads worth a look (with `lead_search:view`), open opportunities by stage (with `opportunity:view`), prices sent and not agreed, open client sites with no price, agreed work not yet invoiced and invoices not yet paid, for each business the caller sees |
 
 - Without `financial:view` every one answers `403`; the services check it again.
 - A project in a domain the caller can't see answers `404`, like one that doesn't exist.
@@ -380,6 +380,10 @@ nothing is saved and nothing needs a new table.
   `qualified_indirect`, leaving out the expired, the dismissed and those whose deadline has passed. `deadlineSoon`
   counts those due within the due-soon days. `top` lists them shortlisted first, then the soonest deadline, then the
   best score. A lead says only whether it is an existing client, never which. Leads carry no money.
+- **Opportunities** (`opportunities`, 30 December 2026, null without `opportunity:view` or without seeing Lead Search) are
+  the open ones on the opportunity board ([lead-search.md](lead-search.md#opportunities)): how many in all, at each stage,
+  late and without a next step, as the board counts them. Counts only: an opportunity carries no money. One made from a
+  lead can be among the leads too, so the two are never added up.
 - **Quoted** (`quoted`, Execution only: Design has no quotes, its price is typed in) is each client BOQ or VO that is
   still a draft and was sent at least once (a delivery recorded) on an open client site. A site with its client BOQ
   agreed, or priced by hand before BOQs existed, has no client draft waiting; a site with none agreed counts only its
@@ -393,7 +397,7 @@ nothing is saved and nothing needs a new table.
   `outstanding`, `overdue` and `overdueCount` over every open invoice of the business (a completed project can still be
   owed), `dueSoon` (open invoices not overdue due within the due-soon days), and the projects with most left to bill.
 - **Totals** add up the businesses shown. A business the caller can't see is left out and named in `basis.leftOut`,
-  as are invoices with no exchange rate and, without Lead Search, the leads.
+  as are invoices with no exchange rate and, for those who can't see them, the leads and the opportunities.
 
 The settings are in `Proton:Insights`: `PipelineDueSoonDays` (30, 1 to 120), `PipelineChaseQuoteDays` (21, 1 to 365)
 and `PipelineTopItems` (10, 1 to 50).

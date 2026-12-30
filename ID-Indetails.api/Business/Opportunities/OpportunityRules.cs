@@ -25,6 +25,12 @@ public static class OpportunityRules
     public const int MaxContactEmailLength = 254;
     public const int MaxContactPhoneLength = 50;
 
+    /// <summary>A next step's reminder goes out from this hour of its day, company time.</summary>
+    public const int RemindFromHour = 9;
+
+    /// <summary>A lost opportunity's contact is deleted this long after it was lost, as an enquiry is.</summary>
+    public const int KeepLostContactMonths = 12;
+
     public static bool IsOpen(OpportunityStage stage) => stage is not (OpportunityStage.Won or OpportunityStage.Lost);
 
     /// <summary>It was made from a record in Hourline, so how it was found is known and never typed.</summary>
@@ -81,6 +87,19 @@ public static class OpportunityRules
 
     public static RuleDenial? CheckNextStep(OpportunityStage stage)
         => IsOpen(stage) ? null : RuleDenial.BusinessRule(ErrorCodes.OpportunityClosed, "It is closed: open it again to set a next step.");
+
+    /// <summary>The day whose next steps are reminded of now: today once the morning has come, none before.</summary>
+    public static DateOnly? DayToRemind(DateTime companyNow) => companyNow.Hour >= RemindFromHour ? DateOnly.FromDateTime(companyNow) : null;
+
+    /// <summary>Once per opportunity and day, whatever the step says; a step moved to another day is reminded of again.</summary>
+    public static string ReminderKey(long id, DateOnly on) => $"opportunity-step-{id}-{on:yyyy-MM-dd}";
+
+    /// <summary>When its contact is deleted: only a lost one's is. A won one's became a client's, and an open one's is in use.</summary>
+    public static DateTime? ContactDeletedAt(OpportunityStage stage, DateTime? closedAt)
+        => stage == OpportunityStage.Lost ? closedAt?.AddMonths(KeepLostContactMonths) : null;
+
+    /// <summary>One lost before this has had its contact kept long enough.</summary>
+    public static DateTime DeleteContactsLostBefore(DateTime now) => now.AddMonths(-KeepLostContactMonths);
 
     /// <summary>
     /// How many opportunities reached each stage among <paramref name="moves"/>: each counts once a stage, and only for

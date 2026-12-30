@@ -374,6 +374,13 @@ public static class NotificationKinds
     /// </summary>
     public const string LeadSearchFinished = "lead_search_finished";
 
+    /// <summary>
+    /// An opportunity's next step is due today (subject: the opportunity, <c>opportunity</c>). Scheduled, from 09:00
+    /// company time, once per person, opportunity and day. To its owner only. Payload: <c>name</c>, <c>organisation</c>,
+    /// <c>step</c>. Never its contact.
+    /// </summary>
+    public const string OpportunityStepDue = "opportunity_step_due";
+
     // Talent (subject: the job, or none for the general pool). The payload names the job, never the applicant.
 
     /// <summary>

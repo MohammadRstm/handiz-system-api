@@ -64,6 +64,7 @@ public class PrivilegeRulesTests
         hidden.ShouldContain(NotificationKinds.WorkLogged);
         hidden.ShouldContain(NotificationKinds.HoursShort);
         hidden.ShouldContain(NotificationKinds.HoursMissedList);
+        hidden.ShouldContain(NotificationKinds.OpportunityStepDue);
         hidden.ShouldNotContain(NotificationKinds.HoursMissed);
         hidden.ShouldNotContain(NotificationKinds.InvoiceIssued);
         hidden.ShouldNotContain(NotificationKinds.RequirementAssigned);

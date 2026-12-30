@@ -36,7 +36,8 @@ public sealed record OpportunitySummaryResponse(
 /// <summary>The lead, enquiry or ad lead it was made from, given only to someone who may see that record.</summary>
 public sealed record OpportunityOriginResponse(OpportunitySource Kind, long Id);
 
-public sealed record OpportunityContactResponse(string? Name, string? Role, string? Email, string? Phone);
+/// <summary>The person to talk to. <paramref name="DeletedOn"/> is the day a lost opportunity's contact is deleted; null while it is kept.</summary>
+public sealed record OpportunityContactResponse(string? Name, string? Role, string? Email, string? Phone, DateOnly? DeletedOn);
 
 /// <summary>Another open opportunity for the same company.</summary>
 public sealed record OpportunityRefResponse(long Id, string Name, OpportunityStage Stage);

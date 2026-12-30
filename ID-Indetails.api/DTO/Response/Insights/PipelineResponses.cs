@@ -1,4 +1,5 @@
 using ID_Indetails.api.Business.Finance.Intelligence;
+using ID_Indetails.api.DTO.Response.Opportunities;
 using ID_Indetails.api.Enums;
 
 namespace ID_Indetails.api.DTO.Response.Insights;
@@ -75,19 +76,33 @@ public sealed record PipelineLeadsResponse(int Shortlisted, int NewQualified, in
     public static PipelineLeadsResponse Of(PipelineRules.Leads l) => new(l.Shortlisted, l.NewQualified, l.DeadlineSoon, l.Top.Select(PipelineLeadResponse.Of).ToList());
 }
 
+/// <summary>
+/// The open opportunities by the stage they are at, and how many are late or have no next step. Counts only: the board
+/// holds no money.
+/// </summary>
+public sealed record PipelineOpportunitiesResponse(int Open, int Research, int Contacted, int Meeting, int Proposal, int Late, int WithoutNextStep)
+{
+    public static PipelineOpportunitiesResponse Of(OpportunitySummaryResponse board)
+    {
+        var at = board.Open;
+        return new(at.Research + at.Contacted + at.Meeting + at.Proposal, at.Research, at.Contacted, at.Meeting, at.Proposal, board.Late, board.WithoutNextStep);
+    }
+}
+
 /// <summary>The pipeline's totals over the businesses shown, in USD.</summary>
 public sealed record PipelineTotalsResponse(decimal QuotedRevenue, decimal QuotedClientTotal, int QuotesToChase, decimal ToBill, decimal Outstanding,
     decimal Overdue, decimal DueSoon);
 
 /// <summary>
-/// The company's pipeline today: the leads (only for holders of lead_search:view, otherwise null), then each business the
-/// caller sees, from prices sent to money owed.
+/// The company's pipeline today: the leads (only for holders of lead_search:view, otherwise null), the open opportunities
+/// (only for holders of opportunity:view, otherwise null), then each business the caller sees, from prices sent to money owed.
 /// </summary>
 public sealed record PipelineResponse(
     DateOnly Today,
     int DueSoonDays,
     int ChaseQuoteDays,
     PipelineLeadsResponse? Leads,
+    PipelineOpportunitiesResponse? Opportunities,
     IReadOnlyList<PipelineBusinessResponse> Businesses,
     PipelineTotalsResponse Totals,
     InsightBasisResponse Basis);

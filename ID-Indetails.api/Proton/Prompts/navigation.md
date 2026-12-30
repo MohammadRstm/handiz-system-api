@@ -37,8 +37,8 @@ asked for the form. Confirm dialogs (completing a project, deactivating someone,
 - More tabs: `social_analytics` (`overview`, `content`, `audience`, `publishing`, `campaigns`, and `paid` for those who
   run the ads), `pocket` (`transactions`), `help` on a `topic`, and the
   company overview's `meetings`, `forecast` and `pipeline` tabs (`open_surface company_overview_tab`; the forecast is the
-  cash ahead in three cases and the pipeline is leads, prices sent, agreed work to bill and invoices owed, both for those
-  who see the money). Settings sections open only for whoever may
+  cash ahead in three cases and the pipeline is leads, open opportunities, prices sent, agreed work to bill and
+  invoices owed, both for those who see the money). Settings sections open only for whoever may
   change something in them: `types` and `labels` are company-wide, `media` is the Social media area's. Those who
   reach the company overview manage departments on its `teams` tab; a business's admins, who don't, manage them in
   settings (`settings_section` `teams`). If one way is refused, try the other. "The company settings" is the page

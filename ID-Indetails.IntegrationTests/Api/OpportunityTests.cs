@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.Data;
 using ID_Indetails.api.DTO.Response.Auth;
+using ID_Indetails.api.DTO.Response.Common;
+using ID_Indetails.api.DTO.Response.Notifications;
 using ID_Indetails.api.DTO.Response.Opportunities;
 using ID_Indetails.api.DTO.Response.Proton;
 using ID_Indetails.api.Enums;
@@ -10,6 +12,10 @@ using ID_Indetails.api.Models;
 using ID_Indetails.api.Proton.Actions;
 using ID_Indetails.api.Proton.Tools;
 using ID_Indetails.api.Proton.Ui;
+using ID_Indetails.api.Repositories.Opportunities.Abstraction;
+using ID_Indetails.api.Services.Common.Abstraction;
+using ID_Indetails.api.Services.Notifications.Abstraction;
+using ID_Indetails.api.Services.Opportunities.Implementation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -18,7 +24,7 @@ namespace ID_Indetails.IntegrationTests.Api;
 
 /// <summary>
 /// The opportunity board (docs/lead-search.md, "Opportunities"): who may use it, one made by hand and from each kind of
-/// record, its moves, contact and history, winning it, and Proton's reading and cards. Every test class shares one
+/// record, its moves, contact and history, winning it, its reminders and clean-up, and Proton's reading and cards. Every test class shares one
 /// database, so each test follows its own rows and the board's figures are compared before and after.
 /// </summary>
 public class OpportunityTests : IClassFixture<ProtonApiFactory>
@@ -231,7 +237,7 @@ public class OpportunityTests : IClassFixture<ProtonApiFactory>
 
         await MoveAsync(superAdmin, id, new { stage = "contacted" });
         var kept = await OkAsync<OpportunityResponse>(Client.PutJsonAsync($"{Board}/{id}/contact", contact, superAdmin.AccessToken));
-        kept.Contact.ShouldBe(new OpportunityContactResponse("Rania", "Owner", "rania@example.com", "+961 3 000 000"));
+        kept.Contact.ShouldBe(new OpportunityContactResponse("Rania", "Owner", "rania@example.com", "+961 3 000 000", null));
 
         await MoveAsync(superAdmin, id, new { stage = "research" });
         (await OkAsync<OpportunityResponse>(Client.PutJsonAsync($"{Board}/{id}/contact", new { }, superAdmin.AccessToken))).Contact.ShouldBeNull();
@@ -292,10 +298,10 @@ public class OpportunityTests : IClassFixture<ProtonApiFactory>
         (await TryAddAsync(manager, new { details = FromRecord(), socialLeadId = adLead.Id })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         var fromEnquiry = await AddAsync(superAdmin, new { details = FromRecord(), websiteEnquiryId = enquiry.Id });
-        fromEnquiry.Contact.ShouldBe(new OpportunityContactResponse(enquiry.Name, null, enquiry.Email, enquiry.Phone));
+        fromEnquiry.Contact.ShouldBe(new OpportunityContactResponse(enquiry.Name, null, enquiry.Email, enquiry.Phone, null));
         fromEnquiry.CanKeepContact.ShouldBeTrue();
         var fromAd = await AddAsync(superAdmin, new { details = FromRecord(), socialLeadId = adLead.Id });
-        fromAd.Contact.ShouldBe(new OpportunityContactResponse(adLead.FullName, null, adLead.Email, adLead.Phone));
+        fromAd.Contact.ShouldBe(new OpportunityContactResponse(adLead.FullName, null, adLead.Email, adLead.Phone, null));
 
         var projects = new ProjectTestSteps(_steps);
         foreach (var (made, source) in new[] { (fromEnquiry, ClientSource.Instagram), (fromAd, ClientSource.LeadAd) })
@@ -395,6 +401,124 @@ public class OpportunityTests : IClassFixture<ProtonApiFactory>
         (after.ReachedThisMonth.Contacted - before.ReachedThisMonth.Contacted).ShouldBeGreaterThanOrEqualTo(2);
         (after.Open.Research - before.Open.Research).ShouldBeGreaterThanOrEqualTo(2);
         (after.Late - before.Late).ShouldBeGreaterThanOrEqualTo(1);
+    }
+
+    // ---- on its own ----
+
+    /// <summary>The board's own work at a time of the test's choosing, then saved as the scheduled check saves it.</summary>
+    private async Task UpkeepAsync(DateTime now, Func<OpportunityUpkeep, Task> work)
+    {
+        using var scope = _api.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        await work(new OpportunityUpkeep(services.GetRequiredService<IOpportunityRepository>(), services.GetRequiredService<INotificationSender>(),
+            new ClockAt(services.GetRequiredService<IClock>(), now)));
+        await services.GetRequiredService<IdIndetailsDbContext>().SaveChangesAsync();
+    }
+
+    private async Task<List<NotificationResponse>> RemindersAsync(AuthResponse who)
+        => (await OkAsync<PagedResponse<NotificationResponse>>(Client.GetAsync("/api/notifications?pageSize=100", who.AccessToken)))
+            .Items.Where(n => n.Kind == NotificationKinds.OpportunityStepDue).ToList();
+
+    [Fact]
+    public async Task Its_owner_is_reminded_once_on_the_morning_a_next_step_is_due()
+    {
+        var superAdmin = await SuperAdminAsync();
+        var clock = _api.Services.GetRequiredService<IClock>();
+        // days nobody else's opportunity uses
+        var day = new DateOnly(2040, 1, 1).AddDays(Random.Shared.Next(0, 20_000));
+        DateTime At(DateOnly on, int hour) => clock.FromCompanyTime(on, hour * 60);
+        Task DueAsync(long id, DateOnly on) => OkAsync<OpportunityResponse>(
+            Client.PatchJsonAsync($"{Board}/{id}", new { nextStep = new { text = "Send the profile", on } }, superAdmin.AccessToken));
+
+        var due = await ByHandAsync(superAdmin);
+        await DueAsync(due.Summary.Id, day);
+        var lost = await ByHandAsync(superAdmin);
+        await DueAsync(lost.Summary.Id, day);
+        await MoveAsync(superAdmin, lost.Summary.Id, new { stage = "lost", lostReason = "cancelled" });
+
+        await UpkeepAsync(At(day, 8), u => u.RemindAsync());
+        (await RemindersAsync(superAdmin)).ShouldBeEmpty();
+
+        await UpkeepAsync(At(day, 9), u => u.RemindAsync());
+        await UpkeepAsync(At(day, 15), u => u.RemindAsync());
+        var reminder = (await RemindersAsync(superAdmin)).ShouldHaveSingleItem();
+        reminder.SubjectType.ShouldBe("opportunity");
+        reminder.SubjectId.ShouldBe(due.Summary.Id);
+        var payload = reminder.Payload.ShouldNotBeNull();
+        payload.GetProperty("name").GetString().ShouldBe(due.Summary.Name);
+        payload.GetProperty("organisation").GetString().ShouldBe(due.Summary.Organisation);
+        payload.GetProperty("step").GetString().ShouldBe("Send the profile");
+
+        // late is the board's to say; moved to another day, it is reminded of again
+        await UpkeepAsync(At(day.AddDays(1), 9), u => u.RemindAsync());
+        (await RemindersAsync(superAdmin)).Count.ShouldBe(1);
+        await DueAsync(due.Summary.Id, day.AddDays(2));
+        await UpkeepAsync(At(day.AddDays(2), 9), u => u.RemindAsync());
+        (await RemindersAsync(superAdmin)).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task An_owner_who_can_no_longer_see_the_board_is_not_reminded()
+    {
+        var superAdmin = await SuperAdminAsync();
+        var owner = await GrantedAsync(superAdmin, PermissionCodes.OpportunityView, PermissionCodes.OpportunityManage);
+        var day = new DateOnly(2040, 1, 1).AddDays(Random.Shared.Next(0, 20_000));
+        var id = (await ByHandAsync(owner)).Summary.Id;
+        await OkAsync<OpportunityResponse>(Client.PatchJsonAsync($"{Board}/{id}", new { nextStep = new { text = "Call", on = day } }, owner.AccessToken));
+        (await Client.PutJsonAsync($"/api/users/{owner.User.Id}/permissions", new
+        {
+            changes = new[] { PermissionCodes.OpportunityManage, PermissionCodes.OpportunityView }.Select(code => new { code, action = "reset", reason = "Integration test" }),
+        }, superAdmin.AccessToken)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await UpkeepAsync(_api.Services.GetRequiredService<IClock>().FromCompanyTime(day, 9 * 60), u => u.RemindAsync());
+
+        using var scope = _api.Services.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<IdIndetailsDbContext>().Notifications
+            .AnyAsync(n => n.Kind == NotificationKinds.OpportunityStepDue && n.SubjectId == id)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_lost_ones_contact_is_deleted_twelve_months_later_and_the_rest_stays()
+    {
+        var superAdmin = await SuperAdminAsync();
+        async Task<long> ClosedAsync(DateTime closedAt, bool lost)
+        {
+            var id = (await ByHandAsync(superAdmin, stage: "contacted")).Summary.Id;
+            await OkAsync<OpportunityResponse>(Client.PutJsonAsync($"{Board}/{id}/contact", new { name = "Rania", phone = "+961 3 000 000" }, superAdmin.AccessToken));
+            if (lost) await MoveAsync(superAdmin, id, new { stage = "lost", lostReason = "no_reply", note = "They never answered." });
+            using var scope = _api.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<IdIndetailsDbContext>().Opportunities.Where(o => o.Id == id)
+                .ExecuteUpdateAsync(o => o.SetProperty(x => x.ClosedAt, lost ? closedAt : null));
+            return id;
+        }
+
+        var now = DateTime.UtcNow;
+        var old = await ClosedAsync(now.AddMonths(-12).AddDays(-1), lost: true);
+        var recent = await ClosedAsync(now.AddMonths(-12).AddDays(1), lost: true);
+        var open = await ClosedAsync(now, lost: false);
+        var clock = _api.Services.GetRequiredService<IClock>();
+        (await OfAsync(superAdmin, recent)).Contact!.DeletedOn.ShouldBe(clock.ToCompanyDate(now.AddMonths(-12).AddDays(1).AddMonths(12)));
+        (await OfAsync(superAdmin, open)).Contact!.DeletedOn.ShouldBeNull();
+
+        await UpkeepAsync(now, async u => (await u.DeleteOldContactsAsync()).ShouldBeGreaterThanOrEqualTo(1));
+
+        var kept = await OfAsync(superAdmin, old);
+        kept.Contact.ShouldBeNull();
+        kept.Summary.Stage.ShouldBe(OpportunityStage.Lost);
+        kept.History.ShouldContain(e => e.Text != null && e.Text.Contains("They never answered."));
+        (await OfAsync(superAdmin, recent)).Contact!.Phone.ShouldBe("+961 3 000 000");
+        (await OfAsync(superAdmin, open)).Contact!.Name.ShouldBe("Rania");
+    }
+
+    /// <summary>The company's clock, stopped at one instant.</summary>
+    private sealed class ClockAt(IClock company, DateTime now) : IClock
+    {
+        public DateTime UtcNow => now;
+        public DateOnly CompanyToday => company.ToCompanyDate(now);
+        public DateOnly ToCompanyDate(DateTime utc) => company.ToCompanyDate(utc);
+        public DateTime ToCompanyTime(DateTime utc) => company.ToCompanyTime(utc);
+        public DateTime CompanyDayStartUtc(DateOnly day) => company.CompanyDayStartUtc(day);
+        public DateTime FromCompanyTime(DateOnly day, int minutes) => company.FromCompanyTime(day, minutes);
     }
 
     // ---- Proton ----

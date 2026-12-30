@@ -171,7 +171,7 @@ public class ProtonPromptsTests
     }
 
     /// <summary>
-    /// The pipeline keeps its stages apart (a quote is no money expected, a lead has none), says whether TVA is in a
+    /// The pipeline keeps its stages apart (a quote is no money expected, a lead and an opportunity have none), says whether TVA is in a
     /// figure, and turns advice into one next step.
     /// </summary>
     [Fact]
@@ -179,7 +179,8 @@ public class ProtonPromptsTests
     {
         ProtonPrompts.Chat.ShouldContain("## The pipeline");
         ProtonPrompts.Chat.ShouldContain("`read_pipeline`");
-        ProtonPrompts.Chat.ShouldContain("a quote is a price sent, not work won");
+        ProtonPrompts.Chat.ShouldContain("A quote is a price sent, not work won");
+        ProtonPrompts.Chat.ShouldContain("one piece of work can be both: never add them");
         ProtonPrompts.Chat.ShouldContain("quoted `revenue` leaves TVA out");
         ProtonPrompts.Chat.ShouldContain("recommend one next step");
         ProtonPrompts.Chat.ShouldContain("tab `pipeline`");

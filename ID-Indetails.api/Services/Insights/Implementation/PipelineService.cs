@@ -16,13 +16,14 @@ using ID_Indetails.api.Services.Common.Abstraction;
 using ID_Indetails.api.Services.Insights.Abstraction;
 using ID_Indetails.api.Services.LeadSearch.Abstraction;
 using ID_Indetails.api.Services.MoneySummaries.Abstraction;
+using ID_Indetails.api.Services.Opportunities.Abstraction;
 using Microsoft.Extensions.Options;
 
 namespace ID_Indetails.api.Services.Insights.Implementation;
 
 /// <summary>
 /// The company's pipeline. Billing comes from each business's money rollup (the same figures as Financials), prices sent
-/// from the BOQs, leads from Lead Search, and the arithmetic from <see cref="PipelineRules"/>.
+/// from the BOQs, leads from Lead Search, opportunities from the board's own counts, and the arithmetic from <see cref="PipelineRules"/>.
 /// </summary>
 public sealed class PipelineService(
     ICurrentUser currentUser,
@@ -31,6 +32,7 @@ public sealed class PipelineService(
     IMoneyRollupService rollups,
     IBoqRepository boqs,
     ILeadService leads,
+    IOpportunityService opportunities,
     IClock clock,
     IOptions<ProtonOptions> options) : IPipelineService
 {
@@ -70,6 +72,16 @@ public sealed class PipelineService(
             leftOut.Add("Leads: only people who can see Lead Search get them.");
         }
 
+        PipelineOpportunitiesResponse? board = null;
+        if (access.Has(PermissionCodes.OpportunityView) && access.CanSee(DomainCodes.Leads))
+        {
+            board = PipelineOpportunitiesResponse.Of(await opportunities.SummaryAsync(cancellationToken));
+        }
+        else
+        {
+            leftOut.Add("Opportunities: only people who can see the opportunity board get them.");
+        }
+
         var totals = new PipelineTotalsResponse(
             businesses.Sum(b => b.Quoted.Revenue),
             businesses.Sum(b => b.Quoted.ClientTotal),
@@ -79,11 +91,12 @@ public sealed class PipelineService(
             businesses.Sum(b => b.Agreed.Overdue),
             businesses.Sum(b => b.Agreed.DueSoon));
 
-        return new PipelineResponse(today, settings.DueSoonDays, settings.ChaseQuoteDays, leadsPart, businesses, totals,
+        return new PipelineResponse(today, settings.DueSoonDays, settings.ChaseQuoteDays, leadsPart, board, businesses, totals,
             new InsightBasisResponse(
-                "Leads come from Lead Search. Quoted: Execution's client BOQs and VOs sent and not yet agreed, at the site's rates. " +
+                "Leads come from Lead Search, opportunities from the opportunity board. Quoted: Execution's client BOQs and VOs sent and not yet agreed, at the site's rates. " +
                 "Agreed: the open client projects' agreed amount not yet invoiced, and every open invoice not yet paid, as Financials counts them.",
                 [
+                    "Opportunities are the open ones, counted and never priced. One made from a lead can be among the leads too, so never add the two up.",
                     "A site with its client BOQ agreed has no client draft waiting; a site with none agreed counts only its latest sent client draft.",
                     "A draft counts at its total as it stands now, priced at the site's supervision and TVA rates.",
                     $"Due soon: an invoice due, or a lead's deadline, within {settings.DueSoonDays} days. A price is worth chasing after {settings.ChaseQuoteDays} days.",

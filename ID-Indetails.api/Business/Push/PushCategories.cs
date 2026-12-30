@@ -126,6 +126,7 @@ public static class PushCategories
         [NotificationKinds.SocialGenerationDone] = NotificationCategory.Social,
 
         [NotificationKinds.LeadSearchFinished] = NotificationCategory.Projects,
+        [NotificationKinds.OpportunityStepDue] = NotificationCategory.Projects,
         [NotificationKinds.TalentApplications] = NotificationCategory.People,
 
         // what a person asked Proton to bring back to them, and how a change they scheduled went

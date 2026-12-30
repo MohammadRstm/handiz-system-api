@@ -199,10 +199,17 @@ website enquiry or an ad lead. Each record makes one opportunity (`409 opportuni
 - Enquiries are deleted after 12 months: the opportunity stays, without the link.
 
 **A person's details.** A name, role, email and phone are kept only once someone was contacted, or when the person wrote
-first (`422 opportunity_contact_too_early`). A lost one counts as the stage it was lost from. They can always be taken off. `opportunity:view` shows them, so give it with care.
+first (`422 opportunity_contact_too_early`). A lost one counts as the stage it was lost from. They can always be taken
+off. `opportunity:view` shows them, so give it with care. Once it is lost they are deleted after 12 months
+(`OpportunityCleanupJob`, once a day); `contact.deletedOn` says on which day. The rest stays, its history too, so a
+person's details don't belong in a note.
 
 **The owner** is an active person who can see the board. **The next step** is one line with an optional day; an open one
 whose day has passed is late. Another open opportunity for the same company is pointed out, never refused.
+
+**The reminder.** On the morning a step is due, from 09:00 company time, its owner is told once (`opportunity_step_due`,
+[notifications.md](notifications.md#scheduled-notifications)). A step moved to another day is reminded of again. Nobody is
+reminded of one already late: the board marks it.
 
 **The history** (`opportunity_events`) is only added to: the start, moves, new owners, next steps, contacts made and
 notes. The board's "reached this month" is counted from it: each opportunity once for each stage it moved forward to
@@ -222,7 +229,7 @@ since the 1st. Moving back or opening again counts nothing.
 | `POST /api/opportunities/{id}/win` | manage | Won, with its client |
 | `DELETE /api/opportunities/{id}` | manage | Deletes it with its history, for good |
 
-Not built yet: a reminder when a next step is due, and deleting a contact's details 12 months after an opportunity is lost.
+The company's pipeline counts the open ones by stage ([finance.md](finance.md#the-pipeline)).
 
 ## The profile and objectives
 

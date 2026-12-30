@@ -91,6 +91,27 @@ public sealed class OpportunityRulesTests
     }
 
     [Fact]
+    public void A_next_step_is_reminded_of_on_its_morning_once_a_day()
+    {
+        OpportunityRules.DayToRemind(new DateTime(2026, 12, 30, 8, 59, 0)).ShouldBeNull();
+        OpportunityRules.DayToRemind(new DateTime(2026, 12, 30, 9, 0, 0)).ShouldBe(new DateOnly(2026, 12, 30));
+        OpportunityRules.DayToRemind(new DateTime(2026, 12, 30, 23, 30, 0)).ShouldBe(new DateOnly(2026, 12, 30));
+
+        OpportunityRules.ReminderKey(7, new DateOnly(2027, 1, 5)).ShouldBe("opportunity-step-7-2027-01-05");
+        OpportunityRules.ReminderKey(long.MaxValue, new DateOnly(2027, 1, 5)).Length.ShouldBeLessThanOrEqualTo(64);
+    }
+
+    [Fact]
+    public void Only_a_lost_ones_contact_is_deleted_twelve_months_after()
+    {
+        var closed = new DateTime(2026, 12, 30, 10, 0, 0, DateTimeKind.Utc);
+        OpportunityRules.ContactDeletedAt(Lost, closed).ShouldBe(new DateTime(2027, 12, 30, 10, 0, 0, DateTimeKind.Utc));
+        OpportunityRules.ContactDeletedAt(Won, closed).ShouldBeNull();
+        OpportunityRules.ContactDeletedAt(Meeting, null).ShouldBeNull();
+        OpportunityRules.DeleteContactsLostBefore(closed).ShouldBe(new DateTime(2025, 12, 30, 10, 0, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
     public void Each_opportunity_counts_once_for_each_stage_it_moved_forward_to()
     {
         var reached = OpportunityRules.Reached(

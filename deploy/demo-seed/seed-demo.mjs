@@ -14,6 +14,7 @@ import { seedSocial } from "./social.mjs";
 import { seedTeamwork } from "./teamwork.mjs";
 import { seedTalent } from "./talent.mjs";
 import { seedLeads } from "./leads.mjs";
+import { seedOpportunities } from "./opportunities.mjs";
 import { seedChats } from "./chats.mjs";
 
 const PARTS = {
@@ -24,6 +25,7 @@ const PARTS = {
     teamwork: seedTeamwork,
     talent: seedTalent,
     leads: seedLeads,
+    opportunities: seedOpportunities,
     // last: Proton is asked real questions about everything above
     chats: seedChats,
 };

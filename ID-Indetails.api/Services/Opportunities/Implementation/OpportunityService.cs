@@ -328,7 +328,8 @@ public sealed class OpportunityService(
             OpportunityOrigins.Of(o, actor),
             (o.ContactName ?? o.ContactRole ?? o.ContactEmail ?? o.ContactPhone) is null
                 ? null
-                : new OpportunityContactResponse(o.ContactName, o.ContactRole, o.ContactEmail, o.ContactPhone),
+                : new OpportunityContactResponse(o.ContactName, o.ContactRole, o.ContactEmail, o.ContactPhone,
+                    OpportunityRules.ContactDeletedAt(o.Stage, o.ClosedAt) is { } deletedAt ? clock.ToCompanyDate(deletedAt) : null),
             OpportunityRules.CheckContact(o.Stage, LostFrom(history), o.Source) is null,
             await ClientAsync(actor, o, cancellationToken),
             sameCompany.Select(s => new OpportunityRefResponse(s.Id, s.Name, s.Stage)).ToList(),

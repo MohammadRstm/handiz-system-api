@@ -74,5 +74,7 @@ and open a normal PR in ID-Indetails-api.
   keep ID's and bring over the sections named above.
 - The opportunity board (28 Dec 2026, [lead-search.md](lead-search.md#opportunities)) is here only until the owner has tried it.
   Nothing in it depends on demo mode. Sent to ID, its `Opportunities` migration goes as it is, never generated again there.
+  Its reminder, clean-up and pipeline counts (`MR-Opportunities-Reminders`, 30 Dec) go with it and add no migration; its
+  samples in `deploy/demo-seed` and the "Sample data" label are the demo's.
 - BAD's public website is its own repository, `bad-website`, published to the demo server by its own Publish workflow
   from commit `1929e6b` (the version that reads this API's public website endpoints).

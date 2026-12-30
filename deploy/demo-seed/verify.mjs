@@ -25,6 +25,7 @@ const CHECKS = [
     [1, "Talent: jobs", "/talent/jobs"],
     [1, "Talent: applicants", "/talent/applications"],
     [1, "Lead Search: searches", "/lead-search/searches"],
+    [1, "Lead Search: opportunities", "/opportunities?show=all"],
     [1, "Social: ads", "/social/ads"],
     [1, "Social: leads", "/social/leads"],
     [25, "Social: enquiries", "/social/enquiries"],

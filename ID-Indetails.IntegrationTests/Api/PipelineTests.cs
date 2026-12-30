@@ -14,7 +14,7 @@ namespace ID_Indetails.IntegrationTests.Api;
 /// <summary>
 /// The company's pipeline: a site's price sent and not agreed is quoted, agreeing it moves it to what is left to bill,
 /// a site with nothing sent is unpriced; only those who see the money and the company read it, leads only with Lead
-/// Search, and Proton reads it and opens its tab. The classes share one database, so each test follows its own site
+/// Search and opportunities only with the board, and Proton reads it and opens its tab. The classes share one database, so each test follows its own site
 /// and asserts no total.
 /// </summary>
 public class PipelineTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactory>
@@ -67,6 +67,7 @@ public class PipelineTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactor
         quote.Chase.ShouldBeFalse();
         Execution(quoted).Unpriced.ShouldNotContain(u => u.ProjectId == site.Id);
         quoted.Leads.ShouldNotBeNull();
+        quoted.Opportunities.ShouldNotBeNull();
         quoted.Businesses.Select(b => b.Domain).ShouldBe([DomainCodes.Design, DomainCodes.Execution]);
 
         await Boqs.AgreeAsync(superAdmin.AccessToken, boq.Id);
@@ -118,8 +119,31 @@ public class PipelineTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactor
         pipeline.Leads.ShouldBeNull();
         pipeline.Basis.LeftOut.ShouldContain(l => l.StartsWith("Execution"));
         pipeline.Basis.LeftOut.ShouldContain(l => l.StartsWith("Leads"));
+        pipeline.Opportunities.ShouldBeNull();
+        pipeline.Basis.LeftOut.ShouldContain(l => l.StartsWith("Opportunities"));
         pipeline.DueSoonDays.ShouldBe(30);
         pipeline.ChaseQuoteDays.ShouldBe(21);
+    }
+
+    [Fact]
+    public async Task Open_opportunities_are_counted_by_stage_for_whoever_sees_the_board()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var before = (await PipelineAsync(superAdmin)).Opportunities.ShouldNotBeNull();
+        foreach (var stage in new[] { "research", "meeting", "proposal" })
+        {
+            var added = await Client.PostJsonAsync("/api/opportunities",
+                new { details = new { name = $"Pipeline {Guid.NewGuid():N}", organisation = "Marsa Hotels", source = "referral" }, stage }, superAdmin.AccessToken);
+            added.StatusCode.ShouldBe(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+        }
+
+        // other classes may add their own meanwhile, so the counts grew by at least this test's
+        var after = (await PipelineAsync(superAdmin)).Opportunities.ShouldNotBeNull();
+        (after.Research - before.Research).ShouldBeGreaterThanOrEqualTo(1);
+        (after.Meeting - before.Meeting).ShouldBeGreaterThanOrEqualTo(1);
+        (after.Proposal - before.Proposal).ShouldBeGreaterThanOrEqualTo(1);
+        (after.WithoutNextStep - before.WithoutNextStep).ShouldBeGreaterThanOrEqualTo(3);
+        after.Open.ShouldBe(after.Research + after.Contacted + after.Meeting + after.Proposal);
     }
 
     [Fact]
@@ -135,6 +159,7 @@ public class PipelineTests(ProtonApiFactory api) : IClassFixture<ProtonApiFactor
 
         var result = JsonNode.Parse(api.Anthropic.ToolResults(1).Single()["content"]!.GetValue<string>())!["data"]!;
         result["figures"]!["businesses"]!.AsArray().Count.ShouldBe(2);
+        result["figures"]!["opportunities"]!["open"].ShouldNotBeNull();
         result["note"]!.GetValue<string>().ShouldContain("A quote is a price sent, not work won");
         reply.Sources.ShouldContain(s => s.Label == "The company's pipeline");
     }

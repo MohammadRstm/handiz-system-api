@@ -108,6 +108,11 @@ public static class ProtonPlaces
             return hidden;
         }
 
+        if (spec.Endpoint is { } needed && !context.ShowsEndpoint(needed))
+        {
+            return NotHere(spec.Label);
+        }
+
         if (spec.EmployeeOnly && context.Access.Role != RoleCodes.Employee)
         {
             return Not($"{spec.Label} is an employee's page.{(page == ProtonPage.MyProfile ? " An admin's own profile is company_profile." : "")}");
@@ -165,6 +170,11 @@ public static class ProtonPlaces
         if (NotShown(context, spec.OnlyIn, spec.Company ? null : domain) is { } hidden)
         {
             return hidden;
+        }
+
+        if (spec.Endpoint is { } needed && !context.ShowsEndpoint(needed))
+        {
+            return NotHere(spec.Label);
         }
 
         if (spec.EmployeeOnly && context.Access.Role != RoleCodes.Employee)
@@ -225,6 +235,10 @@ public static class ProtonPlaces
     internal static string? OnlyIn(ProtonRecordKind kind)
         => kind.Area ?? (kind.Surface is { } window ? ProtonTargets.Surfaces[window].OnlyIn : null);
 
+    /// <summary>Whether this app shows the tab at all: the BOA's hangs on a permission of its own.</summary>
+    internal static bool ShowsSection(ProtonProjectSection section, ProtonToolContext context)
+        => section != ProtonProjectSection.Boa || context.ShowsEndpoint(Boa);
+
     /// <summary>
     /// The person's side of the project page's rules for its tabs, for the projects of <paramref name="domain"/>: why the
     /// tab doesn't open for them, null when it does. Whether this very project has it (a client, a portal) is
@@ -232,6 +246,11 @@ public static class ProtonPlaces
     /// </summary>
     public static async Task<ProtonClosed?> SectionAsync(ProtonProjectSection section, string? domain, ProtonToolContext context)
     {
+        if (!ShowsSection(section, context))
+        {
+            return NotHere($"a project's {Words(section)} tab");
+        }
+
         var design = domain == DomainCodes.Design;
         if (!design && !SiteSections.Contains(section))
         {
@@ -395,6 +414,10 @@ public static class ProtonPlaces
         => domain is null ? $"{label}, in the businesses" : $"{label}, in {ServiceAreas.GetValueOrDefault(domain, domain)}";
 
     private static ProtonClosed Not(string reason) => new(Capital(reason), false);
+
+    /// <summary>A part of the app it doesn't show (<c>Proton:HiddenPermissions</c>): the same for everyone, whoever holds its permission.</summary>
+    private static ProtonClosed NotHere(string what)
+        => Not($"{what} isn't available here. Tell the user so, and don't try another way to open it.");
 
     /// <summary>A business this app doesn't show reads the same for everyone, whatever they may do in it.</summary>
     private static ProtonClosed? NotShown(ProtonToolContext context, string? onlyIn, string? domain)

@@ -286,7 +286,7 @@ public sealed class ProposePermissionsTool(
         var changes = input.Changes.Select(c => new PermissionChangeRequest { Code = c.Code.Trim(), Action = c.Action, Reason = reason }).ToList();
 
         var catalog = await permissions.GetCatalogAsync(cancellationToken);
-        if (changes.Select(c => c.Code).Where(code => catalog.All(p => p.Code != code)).ToList() is { Count: > 0 } unknown)
+        if (changes.Select(c => c.Code).Where(code => !context.ShowsPermission(code) || catalog.All(p => p.Code != code)).ToList() is { Count: > 0 } unknown)
         {
             throw new ProtonToolInputException($"Unknown permission: {string.Join(", ", unknown)}. get_permissions lists the codes.");
         }

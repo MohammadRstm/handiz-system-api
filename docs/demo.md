@@ -39,6 +39,8 @@ With it on:
 - Execution isn't shown. The client offers no way into it (`src/app/permissions/shownDomains.ts`), and Proton says it
   isn't available and opens nothing of it (`Proton:HiddenDomains`, [proton.md](proton.md#navigation-stage-4)). The
   domain itself, its data and its endpoints stay.
+- Nor is a Design project's BOA tab: the same client file hides it with its permission, and Proton doesn't know of it
+  (`Proton:HiddenPermissions`). The endpoints, the table and the permission stay.
 - `GET /api/demo` answers `{ "enabled": true }`, with no sign-in, so the client shows its demo-only parts. With the
   switch off its controller isn't part of the app and the address answers like one that doesn't exist.
 - `GET /api/demo/presentation` answers the lead's self-playing presentation, a JSON script kept with its files at

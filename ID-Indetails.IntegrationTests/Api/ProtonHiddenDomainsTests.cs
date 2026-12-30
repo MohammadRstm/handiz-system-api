@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ID_Indetails.api.Constants;
 using ID_Indetails.api.DTO.Response.Auth;
 using ID_Indetails.api.DTO.Response.Proton;
@@ -8,13 +9,15 @@ using Shouldly;
 
 namespace ID_Indetails.IntegrationTests.Api;
 
-/// <summary>The app as the demo runs it: Execution isn't shown.</summary>
+/// <summary>The app as the demo runs it: Execution isn't shown, nor a Design project's BOA.</summary>
 public sealed class ProtonHiddenDomainsApiFactory : ProtonApiFactory
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("Proton:HiddenDomains:0", DomainCodes.Execution);
+        builder.UseSetting("Proton:HiddenPermissions:0", PermissionCodes.BoaManage);
+        builder.UseSetting("Proton:Actions:Access", "true");
     }
 }
 
@@ -62,6 +65,46 @@ public class ProtonHiddenDomainsTests(ProtonHiddenDomainsApiFactory api) : IClas
 
         var (shown, _) = await CallAsync(superAdmin, "open_record", new { type = "project", id = design.Id });
         shown.ShouldNotBeNull().Id.ShouldBe(design.Id);
+    }
+
+    [Fact]
+    public async Task A_part_of_the_app_that_is_not_shown_is_never_named_and_does_not_open()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var project = await new ProjectTestSteps(_steps).CreateProjectAsync(superAdmin.AccessToken, DomainCodes.Design);
+
+        // the project still opens, on its first tab
+        var (opened, _) = await CallAsync(superAdmin, "open_record", new { type = "project", id = project.Id, section = "boa" });
+        opened.ShouldNotBeNull().Id.ShouldBe(project.Id);
+        opened.Section.ShouldBeNull();
+        // the tools, the prompt and the context of a question, all that Proton is told
+        Regex.IsMatch(api.Anthropic.Requests[0].ToJsonString(), "(?<![a-z])boa(?![a-z])", RegexOptions.IgnoreCase).ShouldBeFalse();
+
+        var (window, refused) = await CallAsync(superAdmin, "open_surface", new { surface = "boa_entry", id = project.Id });
+        window.ShouldBeNull();
+        refused["status"]!.GetValue<string>().ShouldBe("invalid", refused.ToJsonString());
+        refused["message"]!.GetValue<string>().ShouldContain("isn't available here");
+
+        (await CallAsync(superAdmin, "get_project_boa", new { project_id = project.Id })).Result["status"]!.GetValue<string>().ShouldBe("forbidden");
+    }
+
+    [Fact]
+    public async Task Its_permission_is_neither_listed_nor_given()
+    {
+        var (_, _, superAdmin) = await _steps.ActiveSuperAdminAsync();
+        var (_, _, admin) = await _steps.InviteAndAcceptAsync(superAdmin, RoleCodes.Admin, DomainCodes.Design);
+
+        var (_, listed) = await CallAsync(superAdmin, "get_permissions", new { user_id = superAdmin.User.Id });
+        listed["status"]!.GetValue<string>().ShouldBe("ok", listed.ToJsonString());
+        listed.ToJsonString().ShouldNotContain(PermissionCodes.BoaManage);
+
+        var (_, given) = await CallAsync(superAdmin, "propose_permissions", new
+        {
+            user_id = admin.User.Id,
+            reason = "Asked for it",
+            changes = new[] { new { code = PermissionCodes.BoaManage, action = "grant" } },
+        });
+        given["message"]!.GetValue<string>().ShouldStartWith($"Unknown permission: {PermissionCodes.BoaManage}");
     }
 
     [Fact]

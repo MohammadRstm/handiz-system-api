@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using FluentValidation;
+using ID_Indetails.api.Authorization;
 using ID_Indetails.api.Business.Auth;
 using ID_Indetails.api.Business.Proton;
 using ID_Indetails.api.Constants;
@@ -38,7 +39,8 @@ public sealed class ProtonToolContext(
     IServiceProvider services,
     DateOnly today,
     DayOfWeek firstDayOfWeek,
-    IReadOnlyCollection<string>? hiddenDomains = null)
+    IReadOnlyCollection<string>? hiddenDomains = null,
+    IReadOnlyCollection<string>? hiddenPermissions = null)
 {
     private readonly Dictionary<string, bool> _policies = new(StringComparer.Ordinal);
 
@@ -66,6 +68,13 @@ public sealed class ProtonToolContext(
 
     /// <summary>Whether this app shows the business or area at all (<c>Proton:HiddenDomains</c>), whatever the user may see.</summary>
     public bool Shows(string? domain) => domain is null || hiddenDomains?.Contains(domain) != true;
+
+    /// <summary>Whether this app shows what the permission is for (<c>Proton:HiddenPermissions</c>), whoever holds it.</summary>
+    public bool ShowsPermission(string code) => hiddenPermissions?.Contains(code) != true;
+
+    /// <summary>Whether this app shows what the endpoint is for: not when it needs a permission whose part isn't shown.</summary>
+    public bool ShowsEndpoint(ProtonEndpoint endpoint)
+        => hiddenPermissions?.Any(code => endpoint.Policies.Contains(AuthorizationPolicies.PermissionPrefix + code)) != true;
 
     public DayOfWeek FirstDayOfWeek => firstDayOfWeek;
 
@@ -280,9 +289,16 @@ public sealed class ProtonToolContext(
     /// <summary>What this user can open in the app, worked out once a question.</summary>
     public async Task<Ui.Targets.ProtonReach> ReachAsync() => _reach ??= await Ui.Targets.ProtonReach.OfAsync(this);
 
-    /// <summary>Whether the caller passes every authorization policy of <paramref name="endpoint"/>.</summary>
+    /// <summary>
+    /// Whether the caller passes every authorization policy of <paramref name="endpoint"/>, and the app shows what it is for.
+    /// </summary>
     public async Task<bool> CanCallAsync(ProtonEndpoint endpoint)
     {
+        if (!ShowsEndpoint(endpoint))
+        {
+            return false;
+        }
+
         foreach (var policy in endpoint.Policies)
         {
             if (!_policies.TryGetValue(policy, out var allowed))

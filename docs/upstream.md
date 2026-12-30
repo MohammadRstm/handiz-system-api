@@ -49,9 +49,10 @@ and open a normal PR in ID-Indetails-api.
 
 - The demo-mode code (`Demo:Enabled`, the access code, Sign in as, Reset demo, the made-up Meta and analytics) is in
   both repositories. It is off in ID unless its `.env` turns it on, which it never does.
-- The demo's name ("BAD.") and what it hides (Execution) are the demo's own: the client's `brand.ts`, `index.html`, offline page and
-  manifest, and the names and `Proton:HiddenDomains` in `deploy/docker-compose.demo.yml` ([demo.md](demo.md)). Keep them when ID
-  changes the same lines. The setting itself is off by default.
+- The demo's name ("BAD.") and what it hides (Execution, and a Design project's BOA) are the demo's own: the client's
+  `brand.ts`, `shownDomains.ts`, `index.html`, offline page and manifest, and the names, `Proton:HiddenDomains` and
+  `Proton:HiddenPermissions` in `deploy/docker-compose.demo.yml` ([demo.md](demo.md)). Keep them when ID changes the same
+  lines. Both settings are off by default.
 - Proton searching the web for a person, a company or a project by name when asked (23 Dec 2026, `persona.md`, "Beyond the company") is the demo's own
   for now: ID's Proton keeps every name out of its searches.
 - So are the tools shown by name and the answers typed out (23 Dec 2026): `ProtonToolNames.cs` and the status event's `tool`

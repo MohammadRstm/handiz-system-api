@@ -144,6 +144,12 @@ public sealed class ProtonOptions
     /// and opens nothing of theirs. The demo hides Execution, as its client does (docs/demo.md).
     /// </summary>
     public string[] HiddenDomains { get; init; } = [];
+
+    /// <summary>
+    /// The permissions whose part of the app its client doesn't show (<c>boa:manage</c> on the demo): Proton has no
+    /// tool, tab or window that needs one, and never lists it among the permissions.
+    /// </summary>
+    public string[] HiddenPermissions { get; init; } = [];
 }
 
 /// <summary>

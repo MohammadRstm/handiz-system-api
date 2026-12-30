@@ -51,7 +51,10 @@ internal static class ProtonTestPeople
             [.. (give ?? []).Select(c => new EffectivePermissions.Override(c, PermissionEffect.Grant)),
              .. (take ?? []).Select(c => new EffectivePermissions.Override(c, PermissionEffect.Revoke))]);
 
-    public static ProtonToolContext Context(UserAccess access, params string[] hidden)
+    public static ProtonToolContext Context(UserAccess access, params string[] hidden) => Context(access, hidden, []);
+
+    /// <summary>In an app that doesn't show these businesses, nor what these permissions are for.</summary>
+    public static ProtonToolContext Context(UserAccess access, string[] hiddenDomains, string[] hiddenPermissions)
     {
         var permissions = new Mock<IPermissionService>();
         permissions.Setup(p => p.GetAccessAsync(access.UserId, It.IsAny<CancellationToken>())).ReturnsAsync(access);
@@ -63,7 +66,8 @@ internal static class ProtonTestPeople
         var provider = services.BuildServiceProvider();
         var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(AuthClaimTypes.UserId, access.UserId.ToString())], "test"));
         return new ProtonToolContext(
-            caller, access, provider.GetRequiredService<IAuthorizationService>(), provider, new DateOnly(2026, 12, 25), DayOfWeek.Monday, hidden);
+            caller, access, provider.GetRequiredService<IAuthorizationService>(), provider, new DateOnly(2026, 12, 25), DayOfWeek.Monday,
+            hiddenDomains, hiddenPermissions);
     }
 
     /// <summary>The tools they have and the ones their access leaves out, as a question opens them.</summary>
@@ -78,6 +82,7 @@ internal static class ProtonTestPeople
             }
         }
 
-        return (open, context.Access.IsSuperAdmin ? [] : ProtonTestTools.All.Except(open).Where(t => context.Shows(ID_Indetails.api.Proton.Agent.ProtonToolList.DomainOf(t))).ToList());
+        return (open, context.Access.IsSuperAdmin ? [] : ProtonTestTools.All.Except(open)
+            .Where(t => context.Shows(ID_Indetails.api.Proton.Agent.ProtonToolList.DomainOf(t)) && context.ShowsEndpoint(t.Endpoint)).ToList());
     }
 }

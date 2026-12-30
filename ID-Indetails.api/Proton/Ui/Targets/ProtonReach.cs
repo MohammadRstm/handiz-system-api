@@ -72,20 +72,21 @@ public sealed class ProtonReach
     /// </summary>
     private static ProtonReach OfSuperAdmin(ProtonToolContext context)
     {
-        bool Shown(bool company, string? onlyIn, bool everywhere)
-            => context.Shows(onlyIn) && (company || onlyIn is not null || everywhere || context.Businesses.Count > 0);
+        bool Shown(bool company, string? onlyIn, bool everywhere, ProtonEndpoint? endpoint)
+            => context.Shows(onlyIn) && ShowsEndpoint(endpoint) && (company || onlyIn is not null || everywhere || context.Businesses.Count > 0);
+        bool ShowsEndpoint(ProtonEndpoint? endpoint) => endpoint is null || context.ShowsEndpoint(endpoint);
 
         var pages = ProtonTargets.Pages
-            .Where(p => !p.Value.EmployeeOnly && p.Value.Refuses?.Invoke(context.Access) is null && Shown(p.Value.Company, p.Value.OnlyIn, p.Value.Everywhere))
-            .ToDictionary(p => p.Key, p => (IReadOnlyList<ProtonPageTab>)p.Value.Tabs.Keys.ToList());
+            .Where(p => !p.Value.EmployeeOnly && p.Value.Refuses?.Invoke(context.Access) is null && Shown(p.Value.Company, p.Value.OnlyIn, p.Value.Everywhere, p.Value.Endpoint))
+            .ToDictionary(p => p.Key, p => (IReadOnlyList<ProtonPageTab>)p.Value.Tabs.Where(t => ShowsEndpoint(t.Value)).Select(t => t.Key).ToList());
         var records = ProtonTargets.Records.Where(r => context.Shows(ProtonPlaces.OnlyIn(r.Value))).Select(r => r.Key).ToHashSet();
         var surfaces = ProtonTargets.Surfaces
-            .Where(s => !s.Value.EmployeeOnly && Shown(s.Value.Company, s.Value.OnlyIn, s.Value.Everywhere)
+            .Where(s => !s.Value.EmployeeOnly && Shown(s.Value.Company, s.Value.OnlyIn, s.Value.Everywhere, s.Value.Endpoint)
                 && (s.Value.Record is not { } kind || s.Value.RecordOptional || records.Contains(kind)))
             .Select(s => s.Key).ToHashSet();
         // a Design project's overview is a person's own work: they have the tabs with everyone's instead
         var sections = Enum.GetValues<ProtonProjectSection>()
-            .Where(s => s != ProtonProjectSection.Overview)
+            .Where(s => s != ProtonProjectSection.Overview && ProtonPlaces.ShowsSection(s, context))
             .Select(s => (Section: s, Businesses: context.Businesses.Where(d => d == DomainCodes.Design || ProtonPlaces.SiteSections.Contains(s)).ToList()))
             .Where(s => s.Businesses.Count > 0)
             .ToDictionary(s => s.Section, s => (IReadOnlyList<string>)s.Businesses);

@@ -305,6 +305,98 @@ public class ProtonReachTests
         closed.ShouldNotBeEmpty();
     }
 
+    // ---------------------------------------------------------------- a part of the app it doesn't show
+
+    /// <summary>The demo app: Execution isn't shown, nor a Design project's BOA.</summary>
+    private static ProtonToolContext Demo(string person)
+        => ProtonTestPeople.Context(ProtonTestPeople.All[person], [DomainCodes.Execution], [PermissionCodes.BoaManage]);
+
+    private static bool NamesTheBoa(string text) => Regex.IsMatch(text, "(?<![a-z])boa(?![a-z])", RegexOptions.IgnoreCase);
+
+    [Fact]
+    public async Task A_super_admin_has_the_BOA_where_the_app_shows_it()
+    {
+        var context = Context("super admin", withoutExecution: true);
+        var reach = await context.ReachAsync();
+        reach.Sections.ShouldContainKey(ProtonProjectSection.Boa);
+        reach.Surfaces.ShouldContain(ProtonSurface.BoaEntry);
+        (await ProtonTestPeople.ToolsAsync(context)).Open.ShouldContain(t => t.Name == "get_project_boa");
+        OpenTools.ShouldContain(t => NamesTheBoa(t.DescriptionFor(reach)));
+    }
+
+    /// <summary>Whoever asks, nothing Proton reads names it: no tool, tab or window, and nothing said to be closed to them.</summary>
+    [Theory]
+    [MemberData(nameof(Everyone))]
+    public async Task What_the_app_does_not_show_is_named_to_no_one(string person, bool _)
+    {
+        var context = Demo(person);
+        var reach = await context.ReachAsync();
+        var (open, closed) = await ProtonTestPeople.ToolsAsync(context);
+
+        open.Concat(closed).ShouldNotContain(t => t.Name == "get_project_boa", person);
+        reach.Sections.ShouldNotContainKey(ProtonProjectSection.Boa, person);
+        reach.Surfaces.ShouldNotContain(ProtonSurface.BoaEntry, person);
+        reach.ClosedSurfaces.ShouldNotContain(ProtonSurface.BoaEntry, person);
+        NamesTheBoa(ProtonAccessNote.Write(context, reach, open, closed)).ShouldBeFalse(person);
+        NamesTheBoa(ProtonToolList.Write(open, [DomainCodes.Execution])).ShouldBeFalse(person);
+        foreach (var tool in open)
+        {
+            var text = tool is IProtonPlacesTool places
+                ? $"{places.DescriptionFor(reach)} {places.SchemaFor(reach).ToJsonString()}"
+                : $"{tool.Description} {tool.InputSchema.ToJsonString()}";
+            NamesTheBoa(text).ShouldBeFalse($"{person}: {tool.Name}");
+        }
+    }
+
+    [Fact]
+    public void The_prompt_does_not_name_a_part_the_app_may_not_show()
+        => NamesTheBoa(ProtonPrompts.ChatFor("Handiz")).ShouldBeFalse();
+
+    [Fact]
+    public async Task A_super_admins_shortcut_leaves_out_what_the_app_does_not_show_as_the_full_check_does()
+    {
+        var context = Demo("super admin");
+        var shortcut = await ProtonReach.OfAsync(context);
+        var full = await ProtonReach.CheckedAsync(context);
+
+        shortcut.Pages.Keys.ShouldBe(full.Pages.Keys, ignoreOrder: true);
+        shortcut.Pages.ShouldAllBe(p => p.Value.SequenceEqual(full.Pages[p.Key]));
+        shortcut.Surfaces.ShouldBe(full.Surfaces, ignoreOrder: true);
+        shortcut.Sections.Keys.ShouldBe(full.Sections.Keys, ignoreOrder: true);
+        shortcut.Spots.ShouldBe(full.Spots, ignoreOrder: true);
+        full.ClosedSurfaces.ShouldBeEmpty();
+    }
+
+    /// <summary>A refusal says it isn't there, never that their access leaves it out.</summary>
+    [Theory]
+    [InlineData("super admin")]
+    [InlineData("design admin")]
+    public async Task Asked_to_open_what_the_app_does_not_show_it_says_so(string person)
+    {
+        var context = Demo(person);
+        foreach (var closed in new[]
+        {
+            await ProtonPlaces.SectionAsync(ProtonProjectSection.Boa, DomainCodes.Design, context),
+            await ProtonPlaces.SurfaceAsync(ProtonSurface.BoaEntry, DomainCodes.Design, context),
+        })
+        {
+            closed.ShouldNotBeNull().Reason.ShouldContain("isn't available here");
+            closed.ByAccess.ShouldBeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task Its_permission_is_not_among_the_ones_listed()
+    {
+        var management = new Mock<IPermissionManagementService>();
+        async Task<MyPermissionsResult> Find(ProtonToolContext context)
+            => (await new GetMyPermissionsTool(management.Object).RunAsync(
+                JsonSerializer.SerializeToElement(new { query = "boa" }), context, CancellationToken.None)).Data.ShouldBeOfType<MyPermissionsResult>();
+
+        (await Find(Context("super admin"))).Matches!.ShouldContain(m => NamesTheBoa(m.Allows));
+        (await Find(Demo("super admin"))).Matches!.ShouldBeEmpty();
+    }
+
     // ---------------------------------------------------------------- get_my_permissions
 
     private static async Task<MyPermissionsResult> MineAsync(UserAccess access, string? search, IPermissionManagementService permissions, params string[] hidden)
